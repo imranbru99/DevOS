@@ -45,7 +45,10 @@ APP_TITLE = "DevOS AI"
 
 def start_model_preload(name):
     """Warm the model when supported, without blocking chat startup."""
-    preload = getattr(engine, "preload_chat_model", None)
+    method = "preload_voice_model" if name == "devos-llm-warm" else "preload_chat_model"
+    preload = getattr(engine, method, None)
+    if not callable(preload):
+        preload = getattr(engine, "preload_chat_model", None)
     if not callable(preload):
         preload = getattr(engine, "ensure_model_warm", None)
     if not callable(preload):
