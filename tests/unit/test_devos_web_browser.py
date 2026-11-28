@@ -18,6 +18,10 @@ class TestDevOSWebBrowser(unittest.TestCase):
         self.assertIn('self.new_tab_button.setText("+")', text)
         self.assertIn("Search the web. Find your next idea.", text)
         self.assertNotIn("Private browsing · Local bookmarks · Always on DevOS", text)
+        self.assertIn("self.centralWidget().layout().insertWidget(0, title)", text)
+        self.assertNotIn("self.setMenuWidget(title)", text)
+        self.assertIn('command("New window", self.open_window, "Ctrl+N")', text)
+        self.assertIn('new_window.setText("New window")', text)
 
     def test_launcher_opens_the_devos_window(self):
         text = read("build/includes.chroot/usr/local/bin/devos-web-browser")

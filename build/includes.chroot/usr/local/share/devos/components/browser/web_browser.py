@@ -369,6 +369,7 @@ QToolBar QToolButton {{
 }}
 QToolBar QToolButton:hover {{ background: {hover}; }}
 QToolBar QToolButton:disabled {{ color: {muted}; }}
+QToolButton#newWindowBtn {{ font-size: 12px; padding: 5px 9px; }}
 QToolButton::menu-indicator {{ image: none; width: 0px; height: 0px; }}
 QToolButton#tabPicker, QToolButton#newTabBtn {{
   background: transparent; color: {ink}; border: none; border-radius: 9px;
@@ -754,7 +755,10 @@ class BrowserWindow(QMainWindow):
             button.setFixedSize(44, 38)
             button.clicked.connect(callback)
             row.addWidget(button)
-        self.setMenuWidget(title)
+        # KDE's global-menu integration may hide QMainWindow.menuWidget().
+        # Window controls must stay inside the regular browser layout.
+        self.title_bar = title
+        self.centralWidget().layout().insertWidget(0, title)
 
     def _build_nav(self):
         nav = QToolBar("Navigation", self)
@@ -804,6 +808,13 @@ class BrowserWindow(QMainWindow):
         self.act_bookmark.setToolTip("Bookmark this page (Ctrl+D)")
         self.act_bookmark.setShortcut("Ctrl+D")
 
+        new_window = QToolButton(nav)
+        new_window.setObjectName("newWindowBtn")
+        new_window.setText("New window")
+        new_window.setToolTip("New window (Ctrl+N)")
+        new_window.clicked.connect(self.open_window)
+        nav.addWidget(new_window)
+
         self.tab_picker = QToolButton(nav)
         self.tab_picker.setObjectName("tabPicker")
         self.tab_picker.setToolTip("Show open tabs")
@@ -832,7 +843,7 @@ class BrowserWindow(QMainWindow):
             menu.addAction(action)
 
         menu.addAction(self.new_tab_action)
-        menu.addAction("New window", self.open_window)
+        command("New window", self.open_window, "Ctrl+N")
         command("New private window", self.open_private, "Ctrl+Shift+N")
         menu.addSeparator()
         command("Find in page…", self.show_find, "Ctrl+F")
@@ -1284,7 +1295,7 @@ def main():
     for url in args.urls or [None]:
         window.new_tab(url)
     if QT_MAJOR == 5:
-        show_window(window, "devos-browser")
+        show_window(window, "devos-browser", allow_frameless=True)
     else:
         window.show()
     result = run_dialog(app)
