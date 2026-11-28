@@ -713,7 +713,8 @@ class TestEngine(unittest.TestCase):
         self.assertGreater(m.kwargs.get("temperature"), 0.5)
         system = m.calls[0][0]["content"]
         self.assertIn("talking partner", system)
-        self.assertIn("cricket", system.lower())
+        self.assertEqual(system, engine.TALK_PROMPT)
+        self.assertIn("cricket", m.calls[0][-1]["content"].lower())
         self.assertNotIn("Optimizer", system)
         roles = [msg["role"] for msg in m.calls[0]]
         self.assertEqual(roles[0], "system")

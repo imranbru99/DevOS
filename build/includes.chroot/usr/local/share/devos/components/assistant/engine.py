@@ -220,7 +220,7 @@ def stream_preview(text: str) -> str:
     if cut > 0:
         return scrub(text[:cut])
     raw = (text or "").strip()
-    if len(raw) >= 3:
+    if len(raw) >= 1:
         return scrub(raw)
     return ""
 
@@ -335,7 +335,7 @@ def nudge_session_model() -> bool:
 
 
 _PRELOAD_LOCK = threading.Lock()
-_PRELOAD_AT = 0.0
+_PRELOAD_AT = {}
 
 # A normal spoken question stays short so the CPU finishes. A hard or open
 # question gets enough room for a real answer, still far below a long essay.
@@ -388,24 +388,18 @@ def reply_max_tokens(text: str) -> int:
     return 220
 
 
-def preload_chat_model(timeout: float = 120.0) -> bool:
-    """Load the on-device model and its system prompt before the user asks.
-
-    One token is generated with the same system text chat() sends. The next
-    real question reuses that work and only reads the new words. Safe from a
-    background thread. A second call within a few minutes does nothing.
-    """
-    global _PRELOAD_AT
+def _preload_model(system: str, timeout: float) -> bool:
+    """Warm each stable prompt separately, without duplicate requests."""
     now = time.time()
     with _PRELOAD_LOCK:
-        if now - _PRELOAD_AT < 180:
+        if now - _PRELOAD_AT.get(system, 0.0) < 180:
             return True
-        _PRELOAD_AT = now
+        _PRELOAD_AT[system] = now
     start_ai_service()
     model = LocalModel(timeout=timeout)
     try:
         model.chat(
-            [{"role": "system", "content": chat_system_prompt()},
+            [{"role": "system", "content": system},
              {"role": "user", "content": "ok"}],
             max_tokens=1,
             temperature=0,
@@ -414,8 +408,18 @@ def preload_chat_model(timeout: float = 120.0) -> bool:
         return True
     except Exception:
         with _PRELOAD_LOCK:
-            _PRELOAD_AT = 0.0
+            _PRELOAD_AT.pop(system, None)
         return False
+
+
+def preload_chat_model(timeout: float = 120.0) -> bool:
+    """Prepare the same stable prompt used by text chat."""
+    return _preload_model(chat_system_prompt(), timeout)
+
+
+def preload_voice_model(timeout: float = 120.0) -> bool:
+    """Prepare the voice conversation prompt before the first spoken question."""
+    return _preload_model(TALK_PROMPT, timeout)
 
 
 def ensure_model_warm(timeout: float = 120.0) -> bool:
@@ -771,12 +775,17 @@ _RE_THANKS = re.compile(
 _RE_ACK = re.compile(
     r"^(?:ok|okay|alright|got\s+it|fine|cool|great|awesome|perfect|thik\s+ache|ঠিক\s+আছে|accha|আচ্ছা|done)[\s!.,:;]*$", re.I)
 
+_RE_GREETING = re.compile(
+    r"^(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|হ্যালো|সালাম|"
+    r"আসসালামু\s+আলাইকুম)[\s!?,.]*$", re.I)
+
 _RE_STATUS = re.compile(
     r"^(?:how\s+are\s+you(?:\s+doing)?(?:\s+today)?|"
     r"kemon\s+(?:acho|aco|achho|achhen|achen|asen|aso|ase)|"
     r"(?:ami\s+)?kemon\s+(?:acho|aco|achho)|"
     r"কেমন\s+(?:আছো|আছ|আছেন|আছো\??)|"
-    r"valoni|bhalo\s+(?:acho|aco)|how's\s+it\s+going|how\s+r\s+u)"
+    r"valoni|bhalo\s+(?:acho|aco)|how's\s+it\s+going|how\s+r\s+u|"
+    r"are\s+you\s+(?:ok|okay|all\s+right)(?:\s+today)?)"
     r"[\s!?,.:;]*$",
     re.I,
 )
@@ -810,6 +819,10 @@ def fast_chat_reply(text: str, history: Optional[History] = None) -> Optional[Re
         return None
 
     is_bn = bool(re.search(r"[\u0980-\u09FF]|kemon|dhonno|thik|accha|bhalo|shukriya|shob", t, re.I))
+
+    if _RE_GREETING.fullmatch(t):
+        answer = "হ্যালো। আজ কী নিয়ে কথা বলতে চান?" if is_bn else "Hello! What would you like to talk about today?"
+        return Reply(answer, source="model")
 
     if _RE_THANKS.match(t):
         if is_bn:
@@ -998,13 +1011,14 @@ class Assistant:
         if talk:
             system = TALK_PROMPT
             if lang == "bn":
-                system += "\n\nReply only in বাংলা, as spoken sentences."
+                instruction = "Reply only in বাংলা, as spoken sentences."
             elif lang == "en":
-                system += "\n\nReply only in spoken English."
+                instruction = "Reply only in spoken English."
             else:
-                system += "\n\nReply in the same language they used, as spoken sentences."
-            system += talk_topic(text, history)
-            asked = text
+                instruction = "Reply in the same language they used, as spoken sentences."
+            # Keep the cached prefix identical to voice warm-up. Per-turn
+            # language and topic context belong after the conversation history.
+            asked = text + "\n\n" + instruction + talk_topic(text, history)
             budget = TALK_MAX_TOKENS
             temp = TALK_TEMPERATURE
             past = history.for_model(limit=4, chars=280, assistant_chars=160) if history is not None else []
