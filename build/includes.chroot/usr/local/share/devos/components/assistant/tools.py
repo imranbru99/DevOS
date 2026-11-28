@@ -1626,6 +1626,26 @@ def _modesty_action(c: str) -> Optional[Action]:
     return None
 
 
+def is_app_inventory_request(text: str) -> bool:
+    """Recognize an inventory question without consuming ordinary app discussion."""
+    polite = r"(?:(?:please|can you|could you|would you)\s+)*"
+    qualifier = r"(?:(?:all|the|my|our|installed|available|windows|android|linux)\s+)*"
+    noun = r"(?:apps?|applications?|programs?|softwares?)"
+    ending = r"(?:\s+(?:are|is|do|i|we|have|got|installed|available|on|in|this|my|our|pc|computer|system|laptop|device))*[?.!]*"
+    request = r"(?:list|show(?: me)?|count|total|number of|how many|what|which)"
+    english = polite + request + r"\s+" + qualifier + noun + ending
+    inventory_label = polite + r"(?:all\s+)?installed\s+" + noun + r"[?.!]*"
+    installed = polite + qualifier + noun + r"\s+(?:are\s+)?installed" + ending
+    bengali = r"(?:আমার|এই|পিসিতে|কম্পিউটারে|কয়টা|কতগুলো|কত|অ্যাপ|এপ|ইনস্টল|আছে|দেখাও|সব|তালিকা|করো|দাও|\s|[?।])+"
+    return bool(
+        re.fullmatch(english, text)
+        or re.fullmatch(inventory_label, text)
+        or re.fullmatch(installed, text)
+        or (re.fullmatch(bengali, text) and _has(r"অ্যাপ|এপ", text)
+            and _has(r"কয়টা|কতগুলো|কত|দেখাও|তালিকা", text))
+    )
+
+
 def route_clause(c: str, ctx: Optional[ToolContext] = None, context: Optional[List[str]] = None) -> Optional[List[Action]]:
     if not c:
         return None
@@ -1722,9 +1742,7 @@ def route_clause(c: str, ctx: Optional[ToolContext] = None, context: Optional[Li
 
     if _has(r"^" + _OPEN_VERB + r"\s+(?:the\s+)?(?:apps?(?: window| manager)?|installed apps(?: window)?|app manager|apps manager)$", c):
         return [Action("open_tool", {"tool": "apps"}, label="Open Apps")]
-    if _has(r"\b(?:apps?|applications?|programs?|software|softwares)\b|অ্যাপ|এপ", c) and \
-            _has(r"\b(?:how many|count|total|number of|list|show|which|what|installed|all|my|have i got|do i have)\b|কয়টা|কতগুলো|কত", c) \
-            and not _has(r"^(?:open|launch|start|run)\b", c) and not _has(r"\b(?:uninstall|install)\s+\w", c):
+    if is_app_inventory_request(c):
         platform = ""
         if _has(r"\bwindows\b|উইন্ডোজ", c):
             platform = "windows"
