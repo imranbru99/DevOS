@@ -811,16 +811,7 @@ Exec={devos_bin} --guest --class=chrome-guest
 
 
 def _launcher_icon_line(home_dir) -> str:
-    """Icon the Chrome button should keep. A badge already on disk wins."""
-    marker = os.path.join(home_dir, ".local/share/icons/hicolor/.devos-chrome-badge")
-    try:
-        if os.path.isfile(marker):
-            with open(marker, encoding="utf-8") as handle:
-                pointed = handle.read().strip()
-            if pointed and os.path.isfile(pointed):
-                return pointed
-    except OSError:
-        pass
+    """Shared Chrome launchers always use the stock icon."""
     return "google-chrome"
 
 
@@ -1669,7 +1660,7 @@ def _is_profile_browser_window(window) -> bool:
 
 
 def _is_chrome_launcher(entry: str) -> bool:
-    """True for idle Chrome/DevOS Browser pins and per-profile/per-window chrome-* pins."""
+    """True for Chrome pins; the native DevOS Browser has a separate identity."""
     e = (entry or "").strip().lower()
     if (
         "windows.cloud.microsoft" in e
@@ -1681,8 +1672,6 @@ def _is_chrome_launcher(entry: str) -> bool:
     return (
         "google-chrome.desktop" in e
         or "com.google.chrome.desktop" in e
-        or "devos-browser.desktop" in e
-        or "devos-web-browser.desktop" in e
         or re.search(r"(^|/)chrome-[a-z0-9-]+\.desktop$", e) is not None
         or "applications:chrome-" in e
     )
@@ -1703,32 +1692,11 @@ def _remember_idle_pin(pin: str, home_dir=None) -> None:
 
 
 def _idle_chrome_launcher(existing, home_dir=None):
-    """Prefer the pin the user already had (DevOS Browser or Google Chrome)."""
-    home = home_dir or os.path.expanduser("~")
+    """Never substitute the native browser for a Chrome pin."""
     for entry in existing or []:
-        el = entry.lower()
-        if "google-chrome.desktop" in el or "devos-browser.desktop" in el:
-            pin = entry if entry.startswith("applications:") else f"applications:{entry}"
-            _remember_idle_pin(pin, home)
-            return pin
-    # Profiles are open → idle browser pin was removed; restore the last one.
-    try:
-        remembered = _idle_pin_state_path(home).read_text(encoding="utf-8").strip()
-        if remembered and (
-            "google-chrome.desktop" in remembered or "devos-browser.desktop" in remembered
-        ):
-            return remembered
-    except OSError:
-        pass
-    # Chrome installed → pin Google Chrome; else keep DevOS Browser tile.
-    if (
-        os.path.isfile("/usr/bin/google-chrome-stable")
-        or os.path.isfile("/usr/bin/google-chrome")
-        or os.path.isfile("/opt/google/chrome/google-chrome")
-        or os.path.isfile(os.path.join(home, ".local/share/applications/google-chrome.desktop"))
-    ):
-        return "applications:google-chrome.desktop"
-    return "applications:devos-browser.desktop"
+        if entry.split(":")[-1] in ("google-chrome.desktop", "com.google.chrome.desktop"):
+            return entry if entry.startswith("applications:") else f"applications:{entry}"
+    return "applications:google-chrome.desktop"
 
 
 def apply_plasma_launchers_live(launcher_csv: str, grouping: str = "1", launchers_only: bool = False) -> bool:
@@ -1842,63 +1810,18 @@ _PUBLISHED_LAUNCHERS = None
 
 
 def _reconcile_launcher_entries(existing, chrome_wins, idle_pin: str) -> list:
-    """Launcher list after Chrome windows open or close.
-
-    Plasma draws the task button from the .desktop file the window is
-    matched to, not from a second pin. A window that is still Google Chrome
-    stays on the default Chrome button. That button's picture is the
-    account photo. A private chrome-*-w pin next to it was the plain logo.
-
-    A window that already has its own class keeps that button. A closed
-    window's pin is dropped. When Chrome is closed, every browser pin goes.
-    Other apps stay.
-    """
-    preserved = [e for e in (existing or []) if not _is_chrome_launcher(e)]
-    wins = list(chrome_wins or [])
-    if not wins:
-        return preserved
-    unique = []
-    seen = set()
-    for win in wins:
-        wc = (win.get("wm_class") or "").lower()
-        tokens = {part for part in re.split(r"[\s.,]+", wc) if part}
-        desk = (win.get("task_desktop") or "").strip()
-        names = []
-        if desk:
-            names.append(desk)
-        for token in tokens:
-            if token.startswith("chrome-") and "-w" in token:
-                names.append(token)
-        for name in names:
-            base = name.split(":")[-1]
-            if not base.endswith(".desktop"):
-                base = f"{base}.desktop"
-            stem = base[: -len(".desktop")].lower()
-            # The window is still the normal Chrome class. Do not pin a
-            # second desktop the task is not using.
-            if stem not in tokens:
-                continue
-            entry = f"applications:{base}"
-            if entry not in seen:
-                seen.add(entry)
-                unique.append(entry)
-    if unique:
-        return preserved + unique
-    pin = (idle_pin or "").strip()
-    if pin and not pin.startswith("applications:"):
-        pin = f"applications:{pin}"
-    if not pin:
-        pin = "applications:devos-browser.desktop"
-    return preserved + [pin]
+    """Keep user pins stable and migrate obsolete window pins to Chrome."""
+    result = []
+    for entry in existing or []:
+        if re.search(r"(?:^|[:/])chrome-[a-z0-9-]+-w[0-9a-f]+\.desktop$", entry.lower()):
+            entry = "applications:google-chrome.desktop"
+        if entry not in result:
+            result.append(entry)
+    return result
 
 
 def sync_plasma_profile_launchers(home_dir=None, active_slugs=None, window_desktops=None):
-    """
-    Windows-like Chrome pins:
-      - No Chrome windows → idle browser pin (DevOS Browser / Google Chrome)
-      - Windows open → pin each window's unique .desktop (badged Icon= path)
-        so Plasma shows OUR icon, not Chrome's gray person badge
-    """
+    """Preserve explicit browser pins while repairing old transient pins."""
     home = home_dir or os.path.expanduser("~")
     cfg = Path(home) / ".config/plasma-org.kde.plasma.desktop-appletsrc"
     if not cfg.is_file():
@@ -1930,42 +1853,7 @@ def sync_plasma_profile_launchers(home_dir=None, active_slugs=None, window_deskt
                 existing = [x.strip() for x in line.split("=", 1)[1].split(",") if x.strip()]
                 break
     idle_pin = _idle_chrome_launcher(existing, home)
-    preserved = [e for e in existing if not _is_chrome_launcher(e)]
-
-    apps_dir = os.path.join(home, ".local/share/applications")
-    active = [(s or "").strip().lower() for s in (active_slugs or []) if (s or "").strip()]
-    win_desks = []
-    for d in window_desktops or []:
-        name = (d or "").strip()
-        if not name:
-            continue
-        if not name.endswith(".desktop"):
-            name = f"{name}.desktop"
-        if os.path.isfile(os.path.join(apps_dir, name)):
-            win_desks.append(f"applications:{name}")
-
-    chrome_launchers = []
-    if win_desks:
-        # Prefer per-window launchers — Icon Tasks then paints our badged PNG.
-        chrome_launchers = win_desks
-    elif active:
-        # Fallback: one pin per open profile (avatar).
-        seen = set()
-        for slug in active:
-            if slug in seen:
-                continue
-            desktop = f"chrome-{slug}.desktop"
-            if not os.path.isfile(os.path.join(apps_dir, desktop)):
-                continue
-            chrome_launchers.append(f"applications:{desktop}")
-            seen.add(slug)
-        if not chrome_launchers and idle_pin:
-            chrome_launchers = [idle_pin]
-    else:
-        # Browser is closed. Do not put the shortcut back on the footer.
-        chrome_launchers = []
-
-    launchers = preserved + chrome_launchers
+    launchers = _reconcile_launcher_entries(existing, [], idle_pin)
     launcher_csv = ",".join(launchers)
     # Always Do Not Group on DevOS Icon Tasks. Plasma "By program name" merges
     # Chrome windows that share a binary even after avatar badging.
@@ -2145,7 +2033,7 @@ def publish_chrome_task_launchers(home_dir, chrome_wins) -> bool:
     desired = _reconcile_launcher_entries(existing, chrome_wins, idle)
     csv = ",".join(desired)
     current = ",".join(existing)
-    if csv == current or csv == _PUBLISHED_LAUNCHERS:
+    if csv == current:
         _PUBLISHED_LAUNCHERS = csv
         return True
     # Write the file and notify. Do not run a shell script against Icon Tasks:
@@ -3248,6 +3136,14 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
         ensure_window_task_desktop(home_dir, prof_name, slug, class_name, class_name)
         w["task_class"] = class_name
         w["task_desktop"] = f"{class_name}.desktop"
+        # A user pin created from a running task must launch that profile
+        # next time, rather than retaining a desktop tied to a dead window id.
+        profile_desk = f"chrome-{slug}.desktop"
+        profile_path = os.path.join(home_dir, ".local/share/applications", profile_desk)
+        desk = profile_desk if os.path.isfile(profile_path) else w["task_desktop"]
+        if _APPLIED_CLASS.get(f"desk:{wid}") != desk:
+            set_window_desktop_file(wid, desk, home_dir=home_dir)
+            _APPLIED_CLASS[f"desk:{wid}"] = desk
         set_window_icon(wid, win_icon, win_icon_128)
         shown = win_icon_128 if os.path.isfile(win_icon_128) else win_icon
         open_badges.append({
@@ -3255,8 +3151,7 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
             "icon": shown if os.path.isfile(shown) else "",
             "avatar": avatar if avatar and _accept_account_photo(avatar) else "",
         })
-    # The default Chrome button and the DevOS Browser shortcut use this
-    # photo. Another open account does not put the plain logo back.
+    # Account badges belong to windows, never the shared launcher.
     _apply_shared_launcher_icon(home_dir, open_badges)
 
 
@@ -3548,27 +3443,21 @@ def _restore_theme_chrome_icon(home_dir: str) -> None:
         os.remove(marker)
     except OSError:
         pass
-    repair_user_icon_theme(home_dir)
+    if not repair_user_icon_theme(home_dir):
+        _nudge_icon_theme()
 
 
 def _apply_shared_launcher_icon(home_dir, rows) -> None:
-    """Put the account photo on the default Chrome button and the desktop shortcut."""
+    """Repair old global overrides; photos belong only to individual windows."""
     global _PHOTO_PUSHED
     restore_devos_browser_identity(home_dir)
-    target = _shared_launcher_icon(rows)
-    if target:
-        _install_theme_chrome_icon(home_dir, target)
-        if target != _PHOTO_PUSHED:
-            if _point_shared_launchers(home_dir, target):
-                _refresh_service_cache()
-            _PHOTO_PUSHED = target
-        return
-    if _PHOTO_PUSHED or _DESKTOP_ICON_BACKUP:
-        _release_shared_chrome_icons(home_dir)
-        if _DESKTOP_ICON_BACKUP:
-            _restore_desktop_icons()
-        _PHOTO_PUSHED = None
+    if _release_shared_chrome_icons(home_dir):
+        _refresh_service_cache()
+        _nudge_icon_theme()
+    if _DESKTOP_ICON_BACKUP:
+        _restore_desktop_icons()
     _restore_theme_chrome_icon(home_dir)
+    _PHOTO_PUSHED = None
 
 
 def restore_devos_browser_identity(home_dir):
@@ -3603,19 +3492,29 @@ def restore_devos_browser_identity(home_dir):
         _nudge_icon_theme()
 
 
-def _release_shared_chrome_icons(home_dir: str) -> None:
+def _release_shared_chrome_icons(home_dir: str) -> bool:
     """Stop the plain Chrome launcher from showing one account's photo.
 
     Each open window has its own button. The shared launcher is only the
     Chrome logo, and it is not the picture for every profile.
     """
     apps = os.path.join(home_dir, ".local/share/applications")
-    for name, icon in (
+    changed = False
+    targets = [(os.path.join(apps, name), icon) for name, icon in (
         ("google-chrome.desktop", "google-chrome"),
         ("com.google.chrome.desktop", "google-chrome"),
         ("devos-browser.desktop", "devos-browser"),
-    ):
-        path = os.path.join(apps, name)
+    )]
+    for folder in _user_desktop_dirs(home_dir):
+        for path in Path(folder).glob("*.desktop"):
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            command = re.search(r"(?m)^Exec=(.*)$", text)
+            if command and "google-chrome" in command.group(1) and "--profile-directory" not in command.group(1):
+                targets.append((str(path), "google-chrome"))
+    for path, icon in targets:
         if not os.path.isfile(path):
             continue
         try:
@@ -3635,8 +3534,11 @@ def _release_shared_chrome_icons(home_dir: str) -> None:
         try:
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(text)
+            changed = True
         except OSError:
             continue
+
+    return changed
 
 
 def bind_each_chrome_window_once(home_dir, chrome_wins) -> None:
@@ -3763,6 +3665,7 @@ def watch_chrome_windows(home_dir=None, poll_interval=None):
         keep_footer_visible(home_dir)
         repair_windows_app_launcher(home_dir)
         repair_user_icon_theme(home_dir)
+        _apply_shared_launcher_icon(home_dir, [])
     except Exception:
         pass
     last_ident = None
