@@ -14,6 +14,34 @@ ROOT = Path(__file__).resolve().parents[2]
 MODULE = runpy.run_path(str(ROOT / 'build/includes.chroot/usr/local/bin/devos-files'))
 
 class ExplorerStateTests(unittest.TestCase):
+    def test_column_width_and_visibility_survive_reopening(self):
+        w = self.window(self.temp.name)
+        header = w.table_view.horizontalHeader()
+        self.assertEqual(header.sectionResizeMode(0), MODULE["QHeaderView"].Interactive)
+        w.table_view.setColumnWidth(0, 555)
+        w.table_view.setColumnWidth(1, 240)
+        w._set_column_visible(2, False)
+        w.close()
+        restored = self.window(self.temp.name)
+        self.assertEqual(restored.table_view.columnWidth(0), 555)
+        self.assertEqual(restored.table_view.columnWidth(1), 240)
+        self.assertTrue(restored.table_view.isColumnHidden(2))
+        restored._set_column_visible(0, False)
+        self.assertFalse(restored.table_view.isColumnHidden(0))
+        restored._reset_detail_columns()
+        self.assertFalse(restored.table_view.isColumnHidden(2))
+        self.assertEqual(restored.table_view.columnWidth(0), 420)
+
+    def test_column_menu_toggles_optional_fields(self):
+        w = self.window(self.temp.name)
+        menu = MODULE["QMenu"]()
+        w._populate_columns_menu(menu)
+        self.assertFalse(menu.actions()[0].isEnabled())
+        menu.actions()[1].trigger()
+        self.assertTrue(w.table_view.isColumnHidden(1))
+        menu.actions()[1].trigger()
+        self.assertFalse(w.table_view.isColumnHidden(1))
+
     @classmethod
     def setUpClass(cls):
         cls.app = MODULE['QApplication'].instance() or MODULE['QApplication']([])

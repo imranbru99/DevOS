@@ -5250,6 +5250,8 @@ class WindowsFileExplorer(QMainWindow):
         view_menu.addSeparator()
         view_menu.addAction(get_win_icon("view", 16), "List", lambda: self.set_view_mode("icons", 32))
         view_menu.addAction(get_win_icon("file-doc", 16), "Details", lambda: self.set_view_mode("details"))
+        columns_menu = view_menu.addMenu("Columns")
+        columns_menu.aboutToShow.connect(lambda: self._populate_columns_menu(columns_menu))
         view_menu.addAction(get_win_icon("view", 16), "Tiles", lambda: self.set_view_mode("icons", 80))
         view_menu.addSeparator()
 
@@ -5514,10 +5516,18 @@ class WindowsFileExplorer(QMainWindow):
         self.table_view.setColumnCount(4)
         self.table_view.setHorizontalHeaderLabels(["Name", "Date modified", "Type", "Size"])
         self.table_view.horizontalHeader().setStretchLastSection(False)
-        self.table_view.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.table_view.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.table_view.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.table_view.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header = self.table_view.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        header.setMinimumSectionSize(64)
+        header.setToolTip("Drag column edges to resize. Right-click to choose columns.")
+        header.setContextMenuPolicy(Qt.CustomContextMenu)
+        header.customContextMenuRequested.connect(self._show_columns_menu)
+        self._columns_save_timer = QTimer(self)
+        self._columns_save_timer.setSingleShot(True)
+        self._columns_save_timer.setInterval(300)
+        self._columns_save_timer.timeout.connect(self._save_detail_columns)
+        self._restore_detail_columns()
+        header.sectionResized.connect(lambda *_: self._columns_save_timer.start())
         self.table_view.verticalHeader().setVisible(False)
         self.table_view.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -6431,6 +6441,68 @@ class WindowsFileExplorer(QMainWindow):
                 pass
         self.table_view.verticalHeader().setDefaultSectionSize(28 if self._settings.get("compact", False) else 40)
         self.status.setVisible(self._settings.get("status_bar", True))
+
+    def _restore_detail_columns(self):
+        config = self._settings.get("details_columns", {})
+        if not isinstance(config, dict):
+            config = {}
+        widths = config.get("widths", {})
+        if not isinstance(widths, dict):
+            widths = {}
+        hidden = config.get("hidden", [])
+        if not isinstance(hidden, list):
+            hidden = []
+        header = self.table_view.horizontalHeader()
+        header.blockSignals(True)
+        for index, default in enumerate((420, 180, 120, 100)):
+            width = widths.get(str(index), default)
+            if not isinstance(width, int) or isinstance(width, bool):
+                width = default
+            header.resizeSection(index, max(64, min(width, 4000)))
+            self.table_view.setColumnHidden(index, index != 0 and index in hidden)
+        header.blockSignals(False)
+
+    def _save_detail_columns(self):
+        previous = self._settings.get("details_columns", {})
+        if not isinstance(previous, dict):
+            previous = {}
+        saved_widths = previous.get("widths", {})
+        widths = dict(saved_widths) if isinstance(saved_widths, dict) else {}
+        hidden = []
+        for index in range(self.table_view.columnCount()):
+            if self.table_view.isColumnHidden(index):
+                hidden.append(index)
+            else:
+                widths[str(index)] = self.table_view.columnWidth(index)
+        self._settings["details_columns"] = {"widths": widths, "hidden": hidden}
+        self.save_settings()
+
+    def _set_column_visible(self, index, visible):
+        self.table_view.setColumnHidden(index, index != 0 and not visible)
+        self._save_detail_columns()
+
+    def _reset_detail_columns(self):
+        self._columns_save_timer.stop()
+        self._settings.pop("details_columns", None)
+        self._restore_detail_columns()
+        self._save_detail_columns()
+
+    def _populate_columns_menu(self, menu):
+        menu.clear()
+        for index in range(self.table_view.columnCount()):
+            action = menu.addAction(self.table_view.horizontalHeaderItem(index).text())
+            action.setCheckable(True)
+            action.setChecked(not self.table_view.isColumnHidden(index))
+            action.setEnabled(index != 0)
+            action.toggled.connect(lambda visible, column=index: self._set_column_visible(column, visible))
+        menu.addSeparator()
+        menu.addAction("Reset columns", self._reset_detail_columns)
+
+    def _show_columns_menu(self, position):
+        header = self.table_view.horizontalHeader()
+        menu = make_menu(header)
+        self._populate_columns_menu(menu)
+        polish_menu(menu).exec_(header.mapToGlobal(position))
 
     def load_settings(self):
         try:
@@ -8500,6 +8572,9 @@ class WindowsFileExplorer(QMainWindow):
             QMessageBox.critical(self, "Error", f"Failed to create file: {err.strerror}")
 
     def closeEvent(self, event):
+        if self._columns_save_timer.isActive():
+            self._columns_save_timer.stop()
+            self._save_detail_columns()
         if self._picker_mode and not self._picker_accepted:
             QApplication.instance().exit(1)
         event.accept()
