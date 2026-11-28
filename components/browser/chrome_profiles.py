@@ -960,7 +960,7 @@ Exec={exec_cmd} %U
 StartupNotify=true
 StartupWMClass={wm_class}
 Terminal=false
-Icon={icon_name}
+Icon={icon_file_128}
 Type=Application
 Categories=Network;WebBrowser;
 NoDisplay=true
@@ -1398,20 +1398,25 @@ def kwin_chrome_desktop_script(by_window, by_pid=None, by_title=None) -> str:
     def obj(mapping):
         parts = []
         for key, desk in (mapping or {}).items():
-            parts.append(f"{json.dumps(str(key))}: {json.dumps(str(desk))}")
+            parts.append(f"{json.dumps(str(key))}: {json.dumps(_kde_desktop_file_name(str(desk)))}")
         return "{" + ",".join(parts) + "}"
 
     return f"""var byWindow = {obj(by_window)};
 var byPid = {obj(by_pid)};
 var byTitle = {obj(by_title)};
-function devosChromeDesk(win) {{
+function devosChromeDesk(win, forcedDesk) {{
   if (!win) return;
-  var desk = "";
-  try {{
+  var app = String(win.resourceClass || "").toLowerCase();
+  if (app && (app.indexOf("chrome") < 0 || app.indexOf("crx_") >= 0 || app.indexOf("windows.cloud.microsoft") >= 0)) return;
+  var desk = forcedDesk || "";
+  if (!desk) try {{
     var id = win.windowId;
     if (typeof id === "function") id = id();
     id = String(id || 0);
-    if (id && id !== "0" && byWindow[id]) desk = byWindow[id];
+    if (id && id !== "0") {{
+      if (byWindow[id]) desk = byWindow[id];
+      else if (Object.keys(byWindow).length) return;
+    }}
   }} catch (e) {{}}
   if (!desk) {{
     try {{
@@ -1431,6 +1436,14 @@ function devosChromeDesk(win) {{
   }} catch (e4) {{}}
 }}
 function devosChromeApplyAll() {{
+  // Plasma 6 Window exposes internalId (UUID), not necessarily windowId.
+  // Resolve the X11 id via the documented Workspace API instead of guessing
+  // from a shared PID or identical tab titles.
+  if (typeof workspace.getClient === "function") {{
+    for (var xid in byWindow) {{
+      try {{ devosChromeDesk(workspace.getClient(Number(xid)), byWindow[xid]); }} catch (e) {{}}
+    }}
+  }}
   var list = [];
   try {{
     if (typeof workspace.windowList === "function") list = workspace.windowList();
@@ -1446,77 +1459,42 @@ try {{
 """
 
 
+_KWIN_APPLIED_MAPS = {}
+
+
 def apply_kwin_window_desktops(rows, home_dir=None) -> bool:
-    """Load the KWin script that gives every Chrome window its own footer icon."""
+    """Apply desktop identities using only our own KWin script instance."""
+    import subprocess
     home = home_dir or os.path.expanduser("~")
     by_window, by_pid, by_title = kwin_assignment_maps(rows)
-    script = kwin_chrome_desktop_script(by_window, by_pid, by_title)
-    folder = os.path.join(home, ".config", "devos")
-    try:
-        os.makedirs(folder, exist_ok=True)
-        path = os.path.join(folder, "kwin-chrome-taskbar.js")
-        previous = ""
-        if os.path.isfile(path):
-            with open(path, encoding="utf-8") as handle:
-                previous = handle.read()
-        # Same map as last time. Reloading KWin here is what blanks the footer
-        # when a Chrome title changes (a chat click, or switching apps).
-        if previous == script:
-            return True
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(script)
-    except OSError:
-        return False
-    bus = None
-    for name in ("qdbus6", "qdbus", "qdbus-qt6"):
-        if shutil.which(name):
-            bus = name
-            break
+    # Titles may change on every tab switch. Window/profile identities do not.
+    fingerprint = (tuple(sorted(by_window.items())), tuple(sorted(by_pid.items())),
+                   () if by_window else tuple(sorted(by_title.items())))
+    if _KWIN_APPLIED_MAPS.get(home) == fingerprint:
+        return True
+    bus = next((name for name in ("qdbus6", "qdbus", "qdbus-qt6") if shutil.which(name)), None)
     if not bus:
         return False
+    folder = Path(home) / ".config/devos"
+    path = folder / "kwin-chrome-taskbar.js"
     plugin = "devoschrometasks"
     try:
-        import subprocess
-        subprocess.run(
-            [bus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", plugin],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=4,
-        )
-        if not by_window and not by_pid and not by_title:
-            return True
-        subprocess.run(
-            [bus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript", path, plugin],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=4,
-        )
-        try:
-            listed = subprocess.check_output(
-                [bus, "org.kde.KWin"],
-                text=True,
-                stderr=subprocess.DEVNULL,
-                timeout=4,
-            )
-        except Exception:
-            listed = ""
-        for line in listed.splitlines():
-            obj = line.strip()
-            if not obj.startswith("/Scripting/") or obj == "/Scripting":
-                continue
-            subprocess.run(
-                [bus, "org.kde.KWin", obj, "org.kde.kwin.Script.run"],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=4,
-            )
-        # Do not call Scripting.start. That restarts every KWin script and
-        # the footer disappears while the desktop reloads.
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(kwin_chrome_desktop_script(by_window, by_pid, by_title), encoding="utf-8")
+        subprocess.run([bus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", plugin],
+                       check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+        if by_window or by_pid or by_title:
+            loaded = subprocess.check_output(
+                [bus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript", str(path), plugin],
+                text=True, stderr=subprocess.DEVNULL, timeout=4).strip()
+            if not loaded.isdigit():
+                return False
+            # loadScript returns exactly our script id. Never run other scripts.
+            subprocess.run([bus, "org.kde.KWin", f"/Scripting/Script{loaded}", "org.kde.kwin.Script.run"],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+        _KWIN_APPLIED_MAPS[home] = fingerprint
         return True
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return False
 
 
@@ -3090,6 +3068,7 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
     os.makedirs(icons_48, exist_ok=True)
     os.makedirs(icons_128, exist_ok=True)
     open_badges = []
+    kwin_rows = []
     for w in chrome_wins:
         wid = w.get("id")
         forced = (w.get("forced_key") or "").strip()
@@ -3144,6 +3123,7 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
         if _APPLIED_CLASS.get(f"desk:{wid}") != desk:
             set_window_desktop_file(wid, desk, home_dir=home_dir)
             _APPLIED_CLASS[f"desk:{wid}"] = desk
+        kwin_rows.append({"id": wid, "pid": _window_pid(wid), "title": w.get("title", ""), "desktop": desk})
         set_window_icon(wid, win_icon, win_icon_128)
         shown = win_icon_128 if os.path.isfile(win_icon_128) else win_icon
         open_badges.append({
@@ -3151,6 +3131,9 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
             "icon": shown if os.path.isfile(shown) else "",
             "avatar": avatar if avatar and _accept_account_photo(avatar) else "",
         })
+    # X11 hints alone do not update Plasma's compositor-owned app identity.
+    # The unchanged map is a no-op, including when only a tab title changes.
+    apply_kwin_window_desktops(kwin_rows, home_dir)
     # Account badges belong to windows, never the shared launcher.
     _apply_shared_launcher_icon(home_dir, open_badges)
 
@@ -3685,9 +3668,8 @@ def watch_chrome_windows(home_dir=None, poll_interval=None):
             except Exception:
                 pass
 
-            # A window opened or closed. Drop every browser button once Chrome
-            # is gone. Title changes are not part of ident. If the running bar
-            # does not accept the list, try again on the next pass.
+            # Repair legacy transient pins when windows change. Explicit user
+            # pins remain stable; the watcher never synthesizes running pins.
             # Wayland Chrome has no X11 window. Publishing "closed" would
             # remove the button while the browser is still open.
             if chrome_wins or not _open_chrome_profile_keys():
@@ -3727,6 +3709,7 @@ if __name__ == "__main__":
     action = sys.argv[1] if len(sys.argv) > 1 else "sync"
     if action == "sync":
         created = sync_all_profiles()
+        _refresh_service_cache()
         print(f"Synced {len(created)} Chrome profile launchers and badged icons.")
     elif action == "apply":
         n = apply_window_profiles()
