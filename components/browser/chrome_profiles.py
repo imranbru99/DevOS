@@ -3263,12 +3263,12 @@ def _user_desktop_dirs(home_dir: str):
 
 
 def _icon_is_default_chrome(icon: str) -> bool:
-    """True for the plain Chrome / DevOS Browser icon, not another app."""
+    """True for a Chrome icon eligible for an account badge."""
     current = (icon or "").strip()
-    if current in ("devos-browser", "google-chrome", "com.google.chrome"):
+    if current in ("google-chrome", "com.google.chrome"):
         return True
     base = os.path.basename(current)
-    if base in ("devos-browser.png", "google-chrome.png", "com.google.chrome.png"):
+    if base in ("google-chrome.png", "com.google.chrome.png"):
         return True
     return base.startswith("chrome-") and base.endswith(".png")
 
@@ -3281,11 +3281,13 @@ def _point_shared_launchers(home_dir: str, target: str) -> bool:
     _text, _section, existing = _read_launcher_entries(home_dir)
     apps = os.path.join(home_dir, ".local/share/applications")
     os.makedirs(apps, exist_ok=True)
-    names = ["google-chrome.desktop", "devos-browser.desktop", "com.google.chrome.desktop"]
+    names = ["google-chrome.desktop", "com.google.chrome.desktop"]
     for entry in existing or []:
         if not _is_chrome_launcher(entry):
             continue
         base = entry.split(":")[-1]
+        if base == "devos-browser.desktop":
+            continue
         if "-w" in base.lower():
             continue
         if base not in names:
@@ -3318,6 +3320,8 @@ def _point_shared_launchers(home_dir: str, target: str) -> bool:
             except OSError:
                 continue
             found = re.search(r"(?m)^Icon=(.*)$", text)
+            if name in ("browser.desktop", "devos-browser.desktop") or "devos-web-browser" in text:
+                continue
             if not found or not _icon_is_default_chrome(found.group(1)):
                 continue
             if _swap_desktop_icon(path, target):
@@ -3437,7 +3441,6 @@ def _install_theme_chrome_icon(home_dir: str, badge_path: str) -> None:
     marker = os.path.join(root, ".devos-chrome-badge")
     samples = [
         os.path.join(root, "48x48", "apps", "google-chrome.png"),
-        os.path.join(root, "48x48", "apps", "devos-browser.png"),
     ]
     try:
         if os.path.isfile(marker) and all(os.path.isfile(path) for path in samples):
@@ -3458,7 +3461,7 @@ def _install_theme_chrome_icon(home_dir: str, badge_path: str) -> None:
             os.makedirs(dest_dir, exist_ok=True)
         except OSError:
             return
-        for icon_name in ("google-chrome.png", "devos-browser.png"):
+        for icon_name in ("google-chrome.png",):
             dest = os.path.join(dest_dir, icon_name)
             bak = dest + ".devos-bak"
             if os.path.isfile(dest) and not os.path.isfile(bak) and not os.path.isfile(marker):
@@ -3508,6 +3511,7 @@ def _restore_theme_chrome_icon(home_dir: str) -> None:
 def _apply_shared_launcher_icon(home_dir, rows) -> None:
     """Put the account photo on the default Chrome button and the desktop shortcut."""
     global _PHOTO_PUSHED
+    restore_devos_browser_identity(home_dir)
     target = _shared_launcher_icon(rows)
     if target:
         _install_theme_chrome_icon(home_dir, target)
@@ -3522,6 +3526,38 @@ def _apply_shared_launcher_icon(home_dir, rows) -> None:
             _restore_desktop_icons()
         _PHOTO_PUSHED = None
     _restore_theme_chrome_icon(home_dir)
+
+
+def restore_devos_browser_identity(home_dir):
+    """Remove Chrome-generated overrides from the native browser's identity."""
+    root = Path(home_dir) / ".local/share/icons/hicolor"
+    changed = False
+    for size in ("48x48", "128x128", "256x256"):
+        path = root / size / "apps/devos-browser.png"
+        backup = Path(str(path) + ".devos-bak")
+        if backup.is_file():
+            os.replace(backup, path)
+            changed = True
+        elif path.is_file() and (root / ".devos-chrome-badge").is_file():
+            path.unlink()
+            changed = True
+    paths = [Path(home_dir) / ".local/share/applications/devos-browser.desktop"]
+    for folder in _user_desktop_dirs(home_dir):
+        paths.extend(Path(folder).glob("*.desktop"))
+    for path in paths:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if path.name not in ("browser.desktop", "devos-browser.desktop") and "devos-web-browser" not in text:
+            continue
+        restored = re.sub(r"(?m)^Icon=.*$", "Icon=devos-browser", text, count=1)
+        _DESKTOP_ICON_BACKUP.pop(str(path), None)
+        if restored != text:
+            path.write_text(restored, encoding="utf-8")
+            changed = True
+    if changed:
+        _refresh_service_cache()
+        _nudge_icon_theme()
 
 
 def _release_shared_chrome_icons(home_dir: str) -> None:

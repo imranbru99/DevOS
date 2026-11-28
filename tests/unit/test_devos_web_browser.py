@@ -12,6 +12,13 @@ def read(path):
 
 
 class TestDevOSWebBrowser(unittest.TestCase):
+    def test_compact_navigation_has_no_duplicate_menu_arrows(self):
+        text = read("components/browser/web_browser.py")
+        self.assertIn("QToolButton::menu-indicator { image: none;", text)
+        self.assertIn('self.new_tab_button.setText("+")', text)
+        self.assertIn("Search the web. Find your next idea.", text)
+        self.assertNotIn("Private browsing · Local bookmarks · Always on DevOS", text)
+
     def test_launcher_opens_the_devos_window(self):
         text = read("build/includes.chroot/usr/local/bin/devos-web-browser")
         self.assertNotIn("google-chrome", text)

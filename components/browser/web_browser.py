@@ -94,7 +94,7 @@ _NTP_CSS_SHARED = """
     overflow-x: hidden;
   }
   main {
-    width: min(720px, 100%);
+    width: min(640px, 100%);
     text-align: center;
     position: relative;
     z-index: 1;
@@ -110,7 +110,7 @@ _NTP_CSS_SHARED = """
     margin: 0 auto 8px;
   }
   .mark {
-    width: 64px; height: 64px; border-radius: 20px;
+    width: 56px; height: 56px; border-radius: 17px;
     display: grid; place-items: center;
     position: relative;
   }
@@ -121,20 +121,20 @@ _NTP_CSS_SHARED = """
     -webkit-mask-composite: xor; mask-composite: exclude;
   }
   .mark span {
-    font-family: "Fraunces", "Noto Serif", Georgia, serif;
+    font-family: "Outfit", "Noto Sans", "Segoe UI", sans-serif;
     font-size: 30px; font-weight: 700; letter-spacing: -.04em;
   }
   h1 {
-    margin: 0; font-family: "Fraunces", "Noto Serif", Georgia, serif;
-    font-size: clamp(36px, 5vw, 48px); font-weight: 700;
+    margin: 0; font-family: "Outfit", "Noto Sans", "Segoe UI", sans-serif;
+    font-size: clamp(30px, 4vw, 42px); font-weight: 700;
     letter-spacing: -.035em; line-height: 1.05;
   }
   .tag {
     margin: 12px 0 0; font-size: 15px; font-weight: 500; letter-spacing: .01em;
   }
   form.omni {
-    margin-top: 34px; display: flex; align-items: stretch; gap: 0;
-    border-radius: 22px; overflow: hidden;
+    margin-top: 28px; display: flex; align-items: stretch; gap: 0;
+    border-radius: 16px; overflow: hidden;
     backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
     transition: transform .25s ease, box-shadow .25s ease;
   }
@@ -156,7 +156,7 @@ _NTP_CSS_SHARED = """
   }
   form.omni button:hover { filter: brightness(1.06); transform: translateY(-1px); }
   .rail {
-    margin-top: 36px;
+    margin-top: 28px;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
@@ -165,7 +165,7 @@ _NTP_CSS_SHARED = """
     .rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .tile {
-    text-decoration: none; border-radius: 18px; padding: 16px 12px 14px;
+    text-decoration: none; border-radius: 14px; padding: 14px 12px;
     display: flex; flex-direction: column; align-items: center; gap: 10px;
     transition: transform .2s ease, background .2s ease, border-color .2s ease;
   }
@@ -239,7 +239,7 @@ HOME_HTML_DARK = f"""<!doctype html>
       <div class="mark" aria-hidden="true"><span>D</span></div>
     </div>
     <h1>DevOS Browser</h1>
-    <p class="tag">Fast, private search on this PC — type a site or ask the web.</p>
+    <p class="tag">Search the web. Find your next idea.</p>
     <form class="omni" action="https://duckduckgo.com/" method="get" role="search">
       <div class="lens" aria-hidden="true">⌕</div>
       <input name="q" placeholder="Search the web" autocomplete="off" spellcheck="false">
@@ -251,7 +251,7 @@ HOME_HTML_DARK = f"""<!doctype html>
       <a class="tile" href="https://news.google.com/"><span class="icon">N</span><span class="name">News</span></a>
       <a class="tile" href="https://maps.google.com/"><span class="icon">M</span><span class="name">Maps</span></a>
     </div>
-    <p class="foot">Private browsing · Local bookmarks · Always on DevOS</p>
+
   </main>
 </body></html>
 """
@@ -266,12 +266,12 @@ HOME_HTML_LIGHT = f"""<!doctype html>
   body {{
     color: #0b1220;
     background:
-      radial-gradient(1100px 480px at 14% -12%, rgba(14, 165, 233, .22), transparent 55%),
-      radial-gradient(900px 460px at 90% 0%, rgba(125, 211, 252, .28), transparent 52%),
+      radial-gradient(1100px 480px at 14% -12%, rgba(99, 102, 241, .07), transparent 55%),
+      radial-gradient(900px 460px at 90% 0%, rgba(125, 211, 252, .09), transparent 52%),
       linear-gradient(168deg, #f4f8fc 0%, #e8f1f8 42%, #e2ebf4 100%);
   }}
-  .glow.a {{ background: rgba(56, 189, 248, .28); }}
-  .glow.b {{ background: rgba(14, 165, 233, .16); }}
+  .glow.a {{ background: rgba(99, 102, 241, .08); }}
+  .glow.b {{ background: rgba(14, 165, 233, .06); }}
   .mark {{
     background: linear-gradient(145deg, #38bdf8 0%, #0369a1 100%);
     box-shadow: 0 18px 48px rgba(14, 165, 233, .28), inset 0 1px 0 rgba(255,255,255,.45);
@@ -314,7 +314,7 @@ HOME_HTML_LIGHT = f"""<!doctype html>
       <div class="mark" aria-hidden="true"><span>D</span></div>
     </div>
     <h1>DevOS Browser</h1>
-    <p class="tag">Fast, private search on this PC — type a site or ask the web.</p>
+    <p class="tag">Search the web. Find your next idea.</p>
     <form class="omni" action="https://duckduckgo.com/" method="get" role="search">
       <div class="lens" aria-hidden="true">⌕</div>
       <input name="q" placeholder="Search the web" autocomplete="off" spellcheck="false">
@@ -326,7 +326,7 @@ HOME_HTML_LIGHT = f"""<!doctype html>
       <a class="tile" href="https://news.google.com/"><span class="icon">N</span><span class="name">News</span></a>
       <a class="tile" href="https://maps.google.com/"><span class="icon">M</span><span class="name">Maps</span></a>
     </div>
-    <p class="foot">Private browsing · Local bookmarks · Always on DevOS</p>
+
   </main>
 </body></html>
 """
@@ -354,10 +354,10 @@ QMainWindow { background: #e8eef5; }
 QToolBar#nav {
   background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #f7fafc, stop:1 #eef3f8);
   border: none;
-  padding: 8px 10px 4px; spacing: 5px;
+  padding: 6px 10px 4px; spacing: 3px;
 }
 QLabel#brandMark {
-  color: #04202c; background: #22d3ee; border-radius: 9px;
+  color: #ffffff; background: #7254b8; border-radius: 9px;
   padding: 3px 9px; font-weight: 800; letter-spacing: 0.8px;
 }
 QMainWindow::separator { width: 0px; height: 0px; border: none; background: #e8eef5; }
@@ -368,23 +368,24 @@ QWidget#bookmarks QToolButton {
 }
 QWidget#bookmarks QToolButton:hover { background: rgba(14,165,233,0.12); }
 QToolBar QToolButton {
-  color: #1e293b; background: transparent; border: 0; border-radius: 11px;
-  padding: 7px 11px; font-weight: 600; min-width: 34px;
+  color: #1e293b; background: transparent; border: 0; border-radius: 8px;
+  padding: 5px 7px; font-weight: 500; min-width: 26px;
 }
+QToolBar QToolButton::menu-indicator { image: none; width: 0px; height: 0px; }
 QToolBar QToolButton:hover { background: rgba(14,165,233,0.12); }
 QToolBar QToolButton:pressed { background: rgba(14,165,233,0.20); }
 QToolBar QToolButton:disabled { color: #94a3b8; }
 QToolBar QToolButton#menuBtn {
-  background: rgba(15,23,42,0.05); border-radius: 12px; padding: 7px 12px;
+  background: rgba(15,23,42,0.05); border-radius: 8px; padding: 5px 9px;
 }
 QToolBar QToolButton#newTabBtn {
   color: #075985; background: #e0f2fe; border: 1px solid #bae6fd;
-  border-radius: 10px; padding: 6px 11px; min-width: 76px;
+  border-radius: 8px; padding: 5px 9px; min-width: 28px;
 }
 QToolBar QToolButton#newTabBtn:hover { background: #bae6fd; }
 QFrame#omnibox {
   background: #ffffff; border: 1px solid rgba(15,23,42,0.10);
-  border-radius: 16px;
+  border-radius: 11px;
 }
 QFrame#omnibox[focused="true"] {
   border-color: #0ea5e9;
@@ -393,7 +394,7 @@ QLabel#secureIcon { color: #059669; font-size: 12px; font-weight: 700; padding-l
 QLabel#secureIcon[insecure="true"] { color: #64748b; }
 QLineEdit#address {
   background: transparent; color: #0f172a; border: 0;
-  padding: 9px 12px 9px 4px; selection-background-color: #bae6fd;
+  padding: 7px 12px 7px 4px; selection-background-color: #bae6fd;
   font-size: 13px; font-weight: 500;
 }
 QTabWidget::pane { border: none; background: #e8eef5; top: 0px; }
@@ -401,7 +402,7 @@ QTabBar { qproperty-drawBase: 0; background: transparent; border: none; }
 QTabBar::tab {
   background: transparent; color: #64748b; border: 0;
   border-top-left-radius: 12px; border-top-right-radius: 12px;
-  padding: 8px 12px; margin: 4px 2px 0; min-width: 72px; max-width: 180px;
+  padding: 7px 12px; margin: 3px 2px 0; min-width: 96px; max-width: 200px;
   font-weight: 600;
 }
 QTabBar::tab:selected {
@@ -432,10 +433,10 @@ QMainWindow { background: #070b14; }
 QToolBar#nav {
   background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #121a2b, stop:1 #0e1624);
   border: none;
-  padding: 8px 10px 4px; spacing: 5px;
+  padding: 6px 10px 4px; spacing: 3px;
 }
 QLabel#brandMark {
-  color: #04202c; background: #22d3ee; border-radius: 9px;
+  color: #ffffff; background: #7254b8; border-radius: 9px;
   padding: 3px 9px; font-weight: 800; letter-spacing: 0.8px;
 }
 QMainWindow::separator { width: 0px; height: 0px; border: none; background: #070b14; }
@@ -446,23 +447,24 @@ QWidget#bookmarks QToolButton {
 }
 QWidget#bookmarks QToolButton:hover { background: rgba(34,211,238,0.12); }
 QToolBar QToolButton {
-  color: #e8eef8; background: transparent; border: 0; border-radius: 11px;
-  padding: 7px 11px; font-weight: 600; min-width: 34px;
+  color: #e8eef8; background: transparent; border: 0; border-radius: 8px;
+  padding: 5px 7px; font-weight: 500; min-width: 26px;
 }
+QToolBar QToolButton::menu-indicator { image: none; width: 0px; height: 0px; }
 QToolBar QToolButton:hover { background: rgba(34,211,238,0.12); }
 QToolBar QToolButton:pressed { background: rgba(34,211,238,0.20); }
 QToolBar QToolButton:disabled { color: #5b6b82; }
 QToolBar QToolButton#menuBtn {
-  background: rgba(255,255,255,0.05); border-radius: 12px; padding: 7px 12px;
+  background: rgba(255,255,255,0.05); border-radius: 8px; padding: 5px 9px;
 }
 QToolBar QToolButton#newTabBtn {
   color: #a5f3fc; background: #153244; border: 1px solid #245469;
-  border-radius: 10px; padding: 6px 11px; min-width: 76px;
+  border-radius: 8px; padding: 5px 9px; min-width: 28px;
 }
 QToolBar QToolButton#newTabBtn:hover { background: #20485e; }
 QFrame#omnibox {
   background: #0a1220; border: 1px solid rgba(255,255,255,0.10);
-  border-radius: 16px;
+  border-radius: 11px;
 }
 QFrame#omnibox[focused="true"] {
   border-color: #22d3ee;
@@ -471,7 +473,7 @@ QLabel#secureIcon { color: #34d399; font-size: 12px; font-weight: 700; padding-l
 QLabel#secureIcon[insecure="true"] { color: #7f91a8; }
 QLineEdit#address {
   background: transparent; color: #e8eef8; border: 0;
-  padding: 9px 12px 9px 4px; selection-background-color: #0284c7;
+  padding: 7px 12px 7px 4px; selection-background-color: #0284c7;
   font-size: 13px; font-weight: 500;
 }
 QTabWidget::pane { border: none; background: #070b14; top: 0px; }
@@ -479,7 +481,7 @@ QTabBar { qproperty-drawBase: 0; background: transparent; border: none; }
 QTabBar::tab {
   background: transparent; color: #7f91a8; border: 0;
   border-top-left-radius: 12px; border-top-right-radius: 12px;
-  padding: 8px 12px; margin: 4px 2px 0; min-width: 72px; max-width: 180px;
+  padding: 7px 12px; margin: 3px 2px 0; min-width: 96px; max-width: 200px;
   font-weight: 600;
 }
 QTabBar::tab:selected {
@@ -730,7 +732,7 @@ class BrowserWindow(QMainWindow):
         nav.setAttribute(Qt.WA_StyledBackground, True)
         self.centralWidget().layout().insertWidget(0, nav)
 
-        brand = QLabel("DevOS")
+        brand = QLabel("D")
         brand.setObjectName("brandMark")
         brand.setToolTip("DevOS Browser")
         nav.addWidget(brand)
@@ -754,7 +756,7 @@ class BrowserWindow(QMainWindow):
         self.new_tab_button = QToolButton(nav)
         self.new_tab_button.setObjectName("newTabBtn")
         self.new_tab_button.setDefaultAction(self.new_tab_action)
-        self.new_tab_button.setText("+ New tab")
+        self.new_tab_button.setText("+")
         self.new_tab_button.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self.new_tab_button.setToolTip("New tab (Ctrl+T)")
         nav.addWidget(self.new_tab_button)
@@ -774,6 +776,7 @@ class BrowserWindow(QMainWindow):
         self.act_bookmark.setShortcut("Ctrl+D")
 
         self.tab_picker = QToolButton(nav)
+        self.tab_picker.setObjectName("tabPicker")
         self.tab_picker.setToolTip("Show open tabs")
         self.tab_picker.setAccessibleName("Show open tabs")
         self.tab_picker.setPopupMode(QToolButton.InstantPopup)
@@ -937,7 +940,7 @@ class BrowserWindow(QMainWindow):
             self.tabs.setCurrentIndex((self.tabs.currentIndex() + step) % count)
 
     def _update_tab_count(self):
-        self.tab_picker.setText(f"Tabs {self.tabs.count()}")
+        self.tab_picker.setText(f"{self.tabs.count()} tabs")
 
     def _fill_tab_menu(self):
         menu = self.tab_picker.menu()
