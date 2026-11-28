@@ -397,7 +397,7 @@ class TestChromeProfiles(unittest.TestCase):
         self.assertIn("publish_chrome_task_launchers", watch_src)
         self.assertIn("if publish_chrome_task_launchers", watch_src)
 
-    def test_desktop_shortcut_uses_the_profile_photo(self):
+    def test_native_browser_shortcut_keeps_its_own_icon(self):
         from PIL import Image as PILImage
 
         with tempfile.TemporaryDirectory() as tmp_home:
@@ -410,9 +410,9 @@ class TestChromeProfiles(unittest.TestCase):
                 handle.write(
                     "[Desktop Entry]\nName=DevOS Browser\nIcon=devos-browser\nType=Application\n"
                 )
-            self.assertTrue(chrome_profiles._point_shared_launchers(tmp_home, badge))
+            chrome_profiles._point_shared_launchers(tmp_home, badge)
             text = open(path, encoding="utf-8").read()
-            self.assertIn(f"Icon={os.path.abspath(badge)}", text)
+            self.assertIn("Icon=devos-browser", text)
             other = os.path.join(tmp_home, "other.png")
             self.assertEqual(
                 chrome_profiles._shared_launcher_icon([
@@ -421,6 +421,28 @@ class TestChromeProfiles(unittest.TestCase):
                 ]),
                 os.path.abspath(badge),
             )
+
+    def test_native_browser_repairs_old_chrome_overrides(self):
+        with tempfile.TemporaryDirectory() as home, \
+             patch.object(chrome_profiles, "_refresh_service_cache"), \
+             patch.object(chrome_profiles, "_nudge_icon_theme"):
+            icons = os.path.join(home, ".local/share/icons/hicolor")
+            folder = os.path.join(icons, "48x48/apps")
+            os.makedirs(folder)
+            icon = os.path.join(folder, "devos-browser.png")
+            with open(icon, "wb") as handle:
+                handle.write(b"old Chrome photo")
+            with open(os.path.join(icons, ".devos-chrome-badge"), "w") as handle:
+                handle.write("old photo")
+            desktop = os.path.join(home, "Desktop")
+            os.makedirs(desktop)
+            shortcut = os.path.join(desktop, "browser.desktop")
+            with open(shortcut, "w") as handle:
+                handle.write("[Desktop Entry]\nIcon=/tmp/chrome-imran.png\nExec=devos-web-browser\n")
+            chrome_profiles.restore_devos_browser_identity(home)
+            self.assertFalse(os.path.exists(icon))
+            with open(shortcut) as handle:
+                self.assertIn("Icon=devos-browser", handle.read())
 
     def test_same_pins_do_not_rewrite_the_panel(self):
         with tempfile.TemporaryDirectory() as tmp_home:
