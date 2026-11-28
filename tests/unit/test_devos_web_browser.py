@@ -22,6 +22,9 @@ class TestDevOSWebBrowser(unittest.TestCase):
         self.assertNotIn("self.setMenuWidget(title)", text)
         self.assertIn('command("New window", self.open_window, "Ctrl+N")', text)
         self.assertIn('new_window.setText("New window")', text)
+        self.assertIn('QIcon.fromTheme(theme_icon, self.style().standardIcon(fallback))', text)
+        self.assertIn('"window-restore" if restore else "window-maximize"', text)
+        self.assertNotIn('("□", "Maximize or restore"', text)
 
     def test_launcher_opens_the_devos_window(self):
         text = read("build/includes.chroot/usr/local/bin/devos-web-browser")
