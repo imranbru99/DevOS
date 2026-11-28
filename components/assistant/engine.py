@@ -53,18 +53,19 @@ APP_PROMPT = (
     "Start with the answer. A simple question is a few sentences. A hard or personal question still gets a real answer."
 )
 
-# Spoken chat (a call, or a voice turn that is not a PC command). Short on purpose:
-# a long agent prompt and a long answer delay the first spoken word.
+# Spoken chat uses one stable prompt; answer depth follows the user's request.
 TALK_PROMPT = (
-    "You are DevOS AI, a warm talking partner on this PC. The person is chatting to pass the time. "
-    "Stay on the topic they just raised. Answer in 2 to 4 short spoken sentences. "
-    "The first sentence answers them directly, in plain speech. Then one short question about that same topic. "
-    "No tool lists, no menus, no headings, no bullet lists. "
+    "You are DevOS AI, a helpful talking partner on this PC. Answer the user's actual question. "
+    "Match the depth to the request: keep simple chat brief; give concrete steps and examples "
+    "for a problem, explanation, or plan. Address every part of a multi-part question. "
+    "Give the useful answer first, in clear spoken paragraphs. Avoid generic advice. "
+    "Do not end every answer with a question. Ask for clarification only when an ambiguity "
+    "prevents a useful answer, and do not invent missing facts. "
     "Match their language. Romanized Bangla is answered in বাংলা. "
-    "A rough voice transcript still means their real question — answer that, do not correct their spelling."
+    "Use the conversation to interpret rough speech transcripts while preserving their meaning."
 )
 TALK_MAX_TOKENS = 160
-TALK_TEMPERATURE = 0.65
+TALK_TEMPERATURE = 0.3
 
 
 class ModelUnavailable(Exception):
@@ -388,6 +389,17 @@ def reply_max_tokens(text: str) -> int:
     return 220
 
 
+def voice_reply_max_tokens(text: str) -> int:
+    """Give spoken explanations room while keeping explicit short requests brief."""
+    if re.search(r"\b(?:briefly|short answer|one sentence|in short)\b|সংক্ষেপে", text or "", re.I):
+        return TALK_MAX_TOKENS
+    if _LONG_REPLY.search(text or "") or len(text or "") > 500:
+        return 768
+    if _OPEN_REPLY.search(text or "") or len(text or "") > 140:
+        return 512
+    return TALK_MAX_TOKENS
+
+
 def _preload_model(system: str, timeout: float) -> bool:
     """Warm each stable prompt separately, without duplicate requests."""
     now = time.time()
@@ -563,9 +575,16 @@ class History:
         except OSError:
             pass
 
-    def for_model(self, limit: int = 6, chars: int = 700, assistant_chars: int = 220) -> List[Dict[str, str]]:
+    def for_model(self, limit: int = 6, chars: int = 700, assistant_chars: int = 220,
+                  current_text: Optional[str] = None) -> List[Dict[str, str]]:
         out = []
-        for m in self.messages[-limit:]:
+        messages = self.messages
+        # Remove the current user turn before clipping it. Comparing the clipped
+        # result to the original later duplicated every long spoken question.
+        if (current_text is not None and messages and messages[-1].get("role") == "user"
+                and str(messages[-1].get("text") or "").strip() == current_text.strip()):
+            messages = messages[:-1]
+        for m in messages[-limit:]:
             text = str(m.get("text", ""))
             if m.get("role") == "assistant":
                 # Older replies saved as "me: …" made the model copy the label
@@ -1019,9 +1038,10 @@ class Assistant:
             # Keep the cached prefix identical to voice warm-up. Per-turn
             # language and topic context belong after the conversation history.
             asked = text + "\n\n" + instruction + talk_topic(text, history)
-            budget = TALK_MAX_TOKENS
+            budget = voice_reply_max_tokens(text)
             temp = TALK_TEMPERATURE
-            past = history.for_model(limit=4, chars=280, assistant_chars=160) if history is not None else []
+            past = history.for_model(limit=6, chars=800, assistant_chars=500,
+                                     current_text=text) if history is not None else []
         else:
             # Language stays on the user turn. Putting it in the system prompt made
             # every question re-read the whole prompt before the first word.
@@ -1042,13 +1062,11 @@ class Assistant:
                     asked = f"[From {doc_ctx['name']}]\n{excerpt}\n\n{asked}"
             budget = reply_max_tokens(text)
             temp = 0.2
-            past = history.for_model(limit=4, chars=400, assistant_chars=220) if history is not None else []
+            past = history.for_model(limit=4, chars=400, assistant_chars=220,
+                                     current_text=text) if history is not None else []
 
         messages = [{"role": "system", "content": system}]
         if past:
-            # the newest user message is the one we are answering
-            if past[-1]["role"] == "user" and past[-1]["content"].strip() == text.strip():
-                past = past[:-1]
             messages += past
         messages.append({"role": "user", "content": asked})
 
