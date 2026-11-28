@@ -810,6 +810,18 @@ Exec={devos_bin} --guest --class=chrome-guest
         f.write(full_content)
 
 
+def taskbar_icon_path(path) -> str:
+    """Content-addressed PNG paths prevent Qt/Plasma reusing stale badge pixels."""
+    source = Path(path)
+    if not source.is_file():
+        return str(path)
+    body = source.read_bytes()
+    digest = hashlib.sha256(body).hexdigest()[:16]
+    target = source.with_name(source.stem + "-" + digest + source.suffix)
+    _write_icon_bytes(target, body)
+    return str(target)
+
+
 def _launcher_icon_line(home_dir) -> str:
     """Shared Chrome launchers always use the stock icon."""
     return "google-chrome"
@@ -960,7 +972,7 @@ Exec={exec_cmd} %U
 StartupNotify=true
 StartupWMClass={wm_class}
 Terminal=false
-Icon={icon_file_128}
+Icon={taskbar_icon_path(icon_file_128)}
 Type=Application
 Categories=Network;WebBrowser;
 NoDisplay=true
@@ -1244,6 +1256,16 @@ def _kde_desktop_file_name(desktop_slug: str) -> str:
 _IDENTITY_ERRORS = set()
 
 
+def desktop_hint_identity(desktop_slug, home_dir=None):
+    """An absolute existing launcher bypasses ambiguous application-cache matches."""
+    home = home_dir or os.path.expanduser("~")
+    slug = desktop_slug if desktop_slug.endswith(".desktop") else desktop_slug + ".desktop"
+    local = Path(home) / ".local/share/applications" / slug
+    if local.is_file():
+        return str(local.with_suffix(""))
+    return _kde_desktop_file_name(slug)
+
+
 def set_window_desktop_file(wid, desktop_slug, home_dir=None) -> bool:
     """Publish the UTF8_STRING hint KWin actually reads for each X11 window."""
     import subprocess
@@ -1257,7 +1279,7 @@ def set_window_desktop_file(wid, desktop_slug, home_dir=None) -> bool:
     error_key = (int(wid), slug)
     try:
         for atom, fmt, value in (
-            ("_KDE_NET_WM_DESKTOP_FILE", "8u", _kde_desktop_file_name(slug)),
+            ("_KDE_NET_WM_DESKTOP_FILE", "8u", desktop_hint_identity(slug, home)),
             ("BAMF_DESKTOP_FILE_HINT", "8s", absolute),
         ):
             # 8s creates STRING. KWin silently ignores that type for the KDE
@@ -1322,6 +1344,7 @@ def ensure_window_task_desktop(home_dir, prof_name: str, slug: str, wm_class: st
         icon_abs = os.path.join(home, ".local/share/icons/hicolor/48x48/apps", f"{wm_class}.png")
     if not os.path.isfile(icon_abs):
         icon_abs = wm_class
+    icon_abs = taskbar_icon_path(icon_abs)
     content = f"""[Desktop Entry]
 Version=1.0
 Name=Google Chrome ({label})
@@ -1431,7 +1454,7 @@ def apply_kwin_window_desktops(rows, home_dir=None) -> bool:
         active.add(key)
         identity = (home, desk)
         if (_APPLIED_CLASS.get(key) == identity
-                and read_window_desktop_hint(wid) == _kde_desktop_file_name(desk)):
+                and read_window_desktop_hint(wid) == desktop_hint_identity(desk, home)):
             continue
         if set_window_desktop_file(wid, desk, home):
             _APPLIED_CLASS[key] = identity
@@ -3647,6 +3670,59 @@ def class_for_profile_key(profile_key: str, home_dir=None) -> str:
     return f"chrome-{slugify(name)}"
 
 
+def kwin_identity_snapshot(window_ids):
+    """Read compositor identities through a one-shot, read-only KWin script."""
+    import subprocess
+    bus_tool = next((name for name in ("qdbus6", "qdbus", "qdbus-qt6") if shutil.which(name)), None)
+    if not bus_tool or not window_ids:
+        return {"available": False, "reason": "No KWin tool or X11 windows"}
+    plugin = "devos-profile-readback-" + str(os.getpid())
+    reporter = None
+    try:
+        import dbus
+        import dbus.service
+        from dbus.mainloop.glib import DBusGMainLoop
+        from gi.repository import GLib
+        bus = dbus.SessionBus(mainloop=DBusGMainLoop())
+        received = []
+        class Reporter(dbus.service.Object):
+            @dbus.service.method("org.devos.ProfileReadback", in_signature="s", out_signature="")
+            def Report(self, body):
+                received.append(json.loads(str(body)))
+        reporter = Reporter(bus, "/ProfileReadback")
+        script = "var rows=[]; var ids=" + json.dumps([int(wid) for wid in window_ids]) + ";"
+        script += "ids.forEach(function(id){var w=workspace.getClient(id); if(w) rows.push({id:id, desktop:String(w.desktopFileName), resourceName:String(w.resourceName), resourceClass:String(w.resourceClass)});});"
+        script += "callDBus(" + json.dumps(bus.get_unique_name()) + ', "/ProfileReadback", "org.devos.ProfileReadback", "Report", JSON.stringify(rows));'
+        with tempfile.TemporaryDirectory(prefix="devos-profile-readback-") as folder:
+            path = Path(folder) / "readback.js"
+            path.write_text(script, encoding="utf-8")
+            sid = subprocess.check_output([bus_tool, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript", str(path), plugin],
+                                          text=True, stderr=subprocess.DEVNULL, timeout=3).strip()
+            if not sid.isdigit():
+                raise RuntimeError("KWin rejected readback script")
+            subprocess.run([bus_tool, "org.kde.KWin", "/Scripting/Script" + sid, "org.kde.kwin.Script.run"],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+            context = GLib.MainContext.default()
+            deadline = time.monotonic() + 3
+            while not received and time.monotonic() < deadline:
+                while context.pending():
+                    context.iteration(False)
+                time.sleep(.02)
+            if not received:
+                raise RuntimeError("No KWin readback received")
+            return {"available": True, "windows": received[0]}
+    except Exception as error:
+        return {"available": False, "reason": str(error)}
+    finally:
+        if reporter is not None:
+            reporter.remove_from_connection()
+        try:
+            subprocess.run([bus_tool, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", plugin],
+                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
 def profile_diagnostics(home_dir=None):
     """Read-only report: no page titles, URLs, cookies or account tokens."""
     import subprocess
@@ -3664,6 +3740,7 @@ def profile_diagnostics(home_dir=None):
                      for value in details.values()],
         "windows": [],
     }
+    result["kwin"] = kwin_identity_snapshot([window["id"] for window in windows])
     for window in windows:
         name = names.get(window["id"], "Chrome")
         slug = "chrome-" + slugify(name)
@@ -3671,9 +3748,11 @@ def profile_diagnostics(home_dir=None):
         text = desktop.read_text(encoding="utf-8", errors="replace") if desktop.is_file() else ""
         icon = re.search(r"(?m)^Icon=(.*)$", text)
         result["windows"].append({"id": hex(window["id"]), "class": window.get("wm_class"),
-                                  "matched_profile": name, "expected_desktop": slug,
+                                  "matched_profile": name, "expected_desktop": slug, "expected_hint": desktop_hint_identity(slug, home),
                                   "actual_utf8_hint": read_window_desktop_hint(window["id"]),
-                                  "desktop_exists": desktop.is_file(), "icon": icon.group(1) if icon else ""})
+                                  "desktop_exists": desktop.is_file(), "icon": icon.group(1) if icon else "",
+                                  "icon_exists": bool(icon and Path(icon.group(1)).is_file()),
+                                  "icon_sha256": hashlib.sha256(Path(icon.group(1)).read_bytes()).hexdigest() if icon and Path(icon.group(1)).is_file() else ""})
     try:
         checked = subprocess.run(["systemctl", "--user", "is-active", "devos-browser-profiles.service"],
                                  text=True, capture_output=True, timeout=5)

@@ -329,7 +329,7 @@ class TestChromeProfiles(unittest.TestCase):
             work = open(os.path.join(tmp_home, ".local/share/applications/chrome-work.desktop"), encoding="utf-8").read()
             self.assertIn("StartupWMClass=chrome-work", work)
             self.assertIn("--class=chrome-work", work)
-            self.assertIn("Icon=" + os.path.join(tmp_home, ".local/share/icons/hicolor/128x128/apps/chrome-work.png"), work)
+            self.assertIn("Icon=" + chrome_profiles.taskbar_icon_path(os.path.join(tmp_home, ".local/share/icons/hicolor/128x128/apps/chrome-work.png")), work)
             # Profile launchers are for the taskbar only — never Start menu.
             self.assertIn("NoDisplay=true", work)
             guest = open(os.path.join(tmp_home, ".local/share/applications/chrome-guest.desktop"), encoding="utf-8").read()
@@ -488,6 +488,27 @@ class TestChromeProfiles(unittest.TestCase):
         self.assertNotIn('["title"]', ident_src)
         self.assertNotIn('.get("title")', ident_src)
 
+    def test_badge_content_changes_the_icon_path_without_deleting_old_badges(self):
+        with tempfile.TemporaryDirectory() as home:
+            source = Path(home) / "chrome-work.png"
+            source.write_bytes(b"first rendered badge")
+            first = chrome_profiles.taskbar_icon_path(source)
+            self.assertEqual(chrome_profiles.taskbar_icon_path(source), first)
+            source.write_bytes(b"new profile photo")
+            second = chrome_profiles.taskbar_icon_path(source)
+            self.assertNotEqual(first, second)
+            self.assertEqual(Path(first).read_bytes(), b"first rendered badge")
+            self.assertEqual(Path(second).read_bytes(), b"new profile photo")
+
+    def test_existing_profile_desktop_uses_unambiguous_absolute_identity(self):
+        with tempfile.TemporaryDirectory() as home:
+            desktop = Path(home) / ".local/share/applications/chrome-work.desktop"
+            desktop.parent.mkdir(parents=True)
+            desktop.write_text("[Desktop Entry]\nType=Application\n")
+            with patch("subprocess.run") as run:
+                self.assertTrue(chrome_profiles.set_window_desktop_file(17, "chrome-work.desktop", home))
+                self.assertEqual(run.call_args_list[0].args[0][-1], str(desktop.with_suffix("")))
+
     def test_profile_hint_uses_required_utf8_type(self):
         with patch("subprocess.run") as run:
             self.assertTrue(chrome_profiles.set_window_desktop_file(17, "chrome-work.desktop", "/home/dev"))
@@ -528,6 +549,7 @@ class TestChromeProfiles(unittest.TestCase):
                  patch.object(chrome_profiles, "get_chrome_profile_details", return_value={"Default": {"name": "Work", "avatar": ""}}), \
                  patch.object(chrome_profiles, "window_icon_profile_names", return_value={17: "Work"}), \
                  patch.object(chrome_profiles, "read_window_desktop_hint", return_value="chrome-work"), \
+                 patch.object(chrome_profiles, "kwin_identity_snapshot", return_value={"available": False}), \
                  patch("subprocess.run", return_value=Mock(stdout="active\n")):
                 report = chrome_profiles.profile_diagnostics(home)
             self.assertEqual(report["windows"][0]["actual_utf8_hint"], "chrome-work")
