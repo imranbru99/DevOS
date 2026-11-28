@@ -14,6 +14,41 @@ import chrome_profiles
 
 
 class TestChromeProfiles(unittest.TestCase):
+    def test_watcher_refresh_and_repaint_keep_shared_process_profiles_separate(self):
+        windows = [
+            {"id": 9101, "title": "Inbox - Google Chrome", "wm_class": "google-chrome"},
+            {"id": 9102, "title": "BlogCutter Dashboard - Google Chrome", "wm_class": "google-chrome"},
+        ]
+        details = {
+            "Default": {"name": "IMRAN", "avatar": ""},
+            "Profile 1": {"name": "Mirza", "avatar": ""},
+        }
+        session = {
+            "Default": {"titles": {"inbox"}, "domains": {"gmail"}, "mtime": 10},
+            "Profile 1": {"titles": {"blogcutter dashboard"}, "domains": {"blogcutter"}, "mtime": 20},
+        }
+        with tempfile.TemporaryDirectory() as home, \
+             patch.object(chrome_profiles, "get_chrome_profile_details", return_value=details), \
+             patch.object(chrome_profiles, "get_profile_session_data", return_value=session), \
+             patch.object(chrome_profiles, "get_open_browser_profile_keys", return_value=list(details)), \
+             patch.object(chrome_profiles, "get_last_used_profile_key", return_value="Default"), \
+             patch.object(chrome_profiles, "_root_active_window", return_value=9102), \
+             patch.object(chrome_profiles, "_window_pid", return_value=7), \
+             patch.object(chrome_profiles, "_cmdline_profile_key", return_value="Default"), \
+             patch.object(chrome_profiles, "_badge_is_current", return_value=True), \
+             patch.object(chrome_profiles, "ensure_window_task_desktop"), \
+             patch.object(chrome_profiles, "_apply_shared_launcher_icon"), \
+             patch.object(chrome_profiles, "set_window_icon") as paint:
+            for refresh in (chrome_profiles.refresh_open_profile_icons, chrome_profiles.paint_chrome_icons):
+                paint.reset_mock()
+                chrome_profiles.WINDOW_PROFILE_CACHE.update({9101: "IMRAN", 9102: "IMRAN"})
+                refresh(home, windows)
+                icons = {call.args[0]: os.path.basename(call.args[1]) for call in paint.call_args_list}
+                self.assertIn("imran", icons[9101])
+                self.assertIn("mirza", icons[9102])
+        for window in windows:
+            chrome_profiles.WINDOW_PROFILE_CACHE.pop(window["id"], None)
+
     def test_get_chrome_profiles_empty_when_no_chrome_data(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             profiles = chrome_profiles.get_chrome_profiles(tmpdir)

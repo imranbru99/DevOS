@@ -2404,12 +2404,6 @@ def assign_chrome_window_profiles(chrome_wins, profiles, open_keys, prof_session
         return names
 
     last_used_name = profile_name_for_key(last_used_key, profiles) if last_used_key else None
-    if active_wid and last_used_name:
-        for window in rest:
-            if window["id"] == active_wid:
-                names[window["id"]] = last_used_name
-                break
-
     for window in rest:
         if window["id"] in names:
             continue
@@ -2418,6 +2412,12 @@ def assign_chrome_window_profiles(chrome_wins, profiles, open_keys, prof_session
         )
         if unique:
             names[window["id"]] = unique
+
+    if active_wid and last_used_name and active_wid not in names:
+        for window in rest:
+            if window["id"] == active_wid:
+                names[window["id"]] = last_used_name
+                break
 
     used = set(names.values())
     unused = [name for name in open_names if name not in used]
@@ -3097,6 +3097,30 @@ def _restore_desktop_icons() -> None:
     _PHOTO_PUSHED = None
 
 
+def window_icon_profile_names(home_dir, chrome_wins, profiles):
+    """Resolve the batch before painting; shared process flags identify no window."""
+    chrome_dir = os.path.join(home_dir, ".config/google-chrome")
+    session = get_profile_session_data(chrome_dir)
+    open_keys = get_open_browser_profile_keys(chrome_dir, profiles)
+    names = assign_chrome_window_profiles(
+        chrome_wins, profiles, open_keys, session,
+        get_last_used_profile_key(chrome_dir), _root_active_window(),
+    )
+    pids = [_window_pid(w["id"]) for w in chrome_wins if w.get("id")]
+    shared = {pid for pid in pids if pid and pids.count(pid) > 1}
+    for window in chrome_wins:
+        wid = window.get("id")
+        if wid is None:
+            continue
+        if wid not in names:
+            names[wid] = detect_window_profile(
+                window, profiles, home_dir, prof_session_data=session,
+                shared_pids=shared, allow_fallback=False, trust_class=False,
+            ) or "Chrome"
+        WINDOW_PROFILE_CACHE[wid] = names[wid]
+    return names
+
+
 def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
     """Windows task button: Chrome logo with this account's photo on the corner.
 
@@ -3129,6 +3153,7 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
     details = get_chrome_profile_details(chrome_dir)
     profiles = {k: v["name"] for k, v in details.items()}
     name_to_key = {v["name"]: k for k, v in details.items()}
+    names = window_icon_profile_names(home_dir, chrome_wins, profiles)
     icons_48 = os.path.join(home_dir, ".local/share/icons/hicolor/48x48/apps")
     icons_128 = os.path.join(home_dir, ".local/share/icons/hicolor/128x128/apps")
     os.makedirs(icons_48, exist_ok=True)
@@ -3136,21 +3161,13 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
     open_badges = []
     for w in chrome_wins:
         wid = w.get("id")
-        # The process flag is the profile this window actually opened. A cached
-        # name can belong to a different account, and the button then shows
-        # that account's face.
         forced = (w.get("forced_key") or "").strip()
-        pid = _window_pid(wid) if wid else 0
-        prof_key = forced or (_cmdline_profile_key(pid) if pid else "")
-        if prof_key and prof_key in details and (prof_key or "").lower() != "guest":
+        prof_key = forced if not wid else ""
+        if prof_key and prof_key in details and prof_key.lower() != "guest":
             prof_name = details[prof_key]["name"]
             avatar = (details.get(prof_key) or {}).get("avatar")
-            if wid:
-                WINDOW_PROFILE_CACHE[wid] = prof_name
         else:
-            prof_name = WINDOW_PROFILE_CACHE.get(wid) if wid else None
-            if not prof_name:
-                prof_name = detect_window_profile(w, profiles, home_dir, None, None)
+            prof_name = names.get(wid, "Chrome")
             slug_guess = slugify(prof_name or "")
             is_guest = (prof_name or "").lower() == "guest" or slug_guess == "guest"
             prof_key = None if is_guest else name_to_key.get(prof_name)
@@ -3592,25 +3609,17 @@ def paint_chrome_icons(home_dir, chrome_wins):
     details = get_chrome_profile_details(chrome_dir)
     profiles = {k: v["name"] for k, v in details.items()}
     name_to_key = {v["name"]: k for k, v in details.items()}
+    names = window_icon_profile_names(home_dir, chrome_wins, profiles)
     icons_48 = os.path.join(home_dir, ".local/share/icons/hicolor/48x48/apps")
     icons_128 = os.path.join(home_dir, ".local/share/icons/hicolor/128x128/apps")
     os.makedirs(icons_48, exist_ok=True)
     os.makedirs(icons_128, exist_ok=True)
     for w in chrome_wins:
         wid = w["id"]
-        pid = _window_pid(wid) if wid else 0
-        prof_key = _cmdline_profile_key(pid) if pid else ""
-        if prof_key and prof_key in details and str(prof_key).lower() != "guest":
-            prof_name = details[prof_key]["name"]
-            avatar = (details.get(prof_key) or {}).get("avatar")
-        else:
-            prof_name = WINDOW_PROFILE_CACHE.get(wid)
-            if not prof_name:
-                prof_name = detect_window_profile(w, profiles, home_dir, None, None)
-            slug = slugify(prof_name)
-            is_guest = (prof_name or "").lower() == "guest" or slug == "guest"
-            prof_key = None if is_guest else name_to_key.get(prof_name)
-            avatar = None if is_guest else ((details.get(prof_key) or {}).get("avatar") if prof_key else None)
+        prof_name = names.get(wid, "Chrome")
+        is_guest = prof_name.lower() == "guest"
+        prof_key = None if is_guest else name_to_key.get(prof_name)
+        avatar = None if is_guest else ((details.get(prof_key) or {}).get("avatar") if prof_key else None)
         slug = slugify(prof_name or "")
         if (prof_name or "").lower() == "guest" or slug == "guest":
             avatar = None
