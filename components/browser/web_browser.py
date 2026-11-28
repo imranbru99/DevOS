@@ -15,23 +15,23 @@ from urllib.parse import urlencode
 try:
     from PyQt6 import sip
     from PyQt6.QtCore import QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl
-    from PyQt6.QtGui import QAction, QDesktopServices, QFont, QKeySequence, QShortcut
+    from PyQt6.QtGui import QAction, QDesktopServices, QFont, QIcon, QKeySequence, QShortcut
     from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
     from PyQt6.QtWebEngineWidgets import QWebEngineView
     from PyQt6.QtWidgets import (
         QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QTabBar,
+        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QTabBar, QStyle,
         QSizePolicy, QStatusBar, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
     )
     QT_MAJOR = 6
 except ImportError:
     from PyQt5 import sip
     from PyQt5.QtCore import QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl
-    from PyQt5.QtGui import QDesktopServices, QFont, QKeySequence
+    from PyQt5.QtGui import QDesktopServices, QFont, QIcon, QKeySequence
     from PyQt5.QtWebEngineWidgets import QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineView
     from PyQt5.QtWidgets import (
         QAction, QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QShortcut, QTabBar,
+        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QShortcut, QTabBar, QStyle,
         QSizePolicy, QStatusBar, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
     )
     QT_MAJOR = 5
@@ -732,6 +732,28 @@ class BrowserWindow(QMainWindow):
         else:
             self.showMaximized()
 
+    def changeEvent(self, event):
+        state_change = QEvent.Type.WindowStateChange if QT_MAJOR == 6 else QEvent.WindowStateChange
+        if event.type() == state_change and hasattr(self, "window_buttons"):
+            self._update_window_control_icons()
+        super().changeEvent(event)
+
+    def _update_window_control_icons(self):
+        standard = QStyle.StandardPixmap if QT_MAJOR == 6 else QStyle
+        restore = self.isMaximized()
+        controls = (
+            ("minimize", "window-minimize", standard.SP_TitleBarMinButton, "Minimize"),
+            ("maximize", "window-restore" if restore else "window-maximize",
+             standard.SP_TitleBarNormalButton if restore else standard.SP_TitleBarMaxButton,
+             "Restore" if restore else "Maximize"),
+            ("close", "window-close", standard.SP_TitleBarCloseButton, "Close window"),
+        )
+        for name, theme_icon, fallback, label in controls:
+            button = self.window_buttons[name]
+            button.setIcon(QIcon.fromTheme(theme_icon, self.style().standardIcon(fallback)))
+            button.setToolTip(label)
+            button.setAccessibleName(label)
+
     def _build_title_bar(self):
         title = BrowserTitleBar(self)
         row = QHBoxLayout(title)
@@ -742,19 +764,20 @@ class BrowserWindow(QMainWindow):
         self.new_tab_button.setParent(title)
         row.addWidget(self.new_tab_button)
         row.addStretch(1)
-        for text, tip, callback in (
-            ("−", "Minimize", self.showMinimized),
-            ("□", "Maximize or restore", self.toggle_maximized),
-            ("×", "Close window", self.close),
+        self.window_buttons = {}
+        for name, callback in (
+            ("minimize", self.showMinimized),
+            ("maximize", self.toggle_maximized),
+            ("close", self.close),
         ):
             button = QToolButton(title)
-            button.setText(text)
-            button.setToolTip(tip)
-            button.setAccessibleName(tip)
-            button.setObjectName("windowClose" if text == "×" else "windowControl")
-            button.setFixedSize(44, 38)
+            button.setObjectName("windowClose" if name == "close" else "windowControl")
+            button.setIconSize(QSize(16, 16))
+            button.setFixedSize(36, 38)
             button.clicked.connect(callback)
+            self.window_buttons[name] = button
             row.addWidget(button)
+        self._update_window_control_icons()
         # KDE's global-menu integration may hide QMainWindow.menuWidget().
         # Window controls must stay inside the regular browser layout.
         self.title_bar = title
