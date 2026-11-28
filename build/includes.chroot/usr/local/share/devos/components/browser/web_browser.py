@@ -20,7 +20,7 @@ try:
     from PyQt6.QtWebEngineWidgets import QWebEngineView
     from PyQt6.QtWidgets import (
         QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton,
+        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QTabBar,
         QSizePolicy, QStatusBar, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
     )
     QT_MAJOR = 6
@@ -31,7 +31,7 @@ except ImportError:
     from PyQt5.QtWebEngineWidgets import QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineView
     from PyQt5.QtWidgets import (
         QAction, QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QShortcut,
+        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QShortcut, QTabBar,
         QSizePolicy, QStatusBar, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
     )
     QT_MAJOR = 5
@@ -356,6 +356,28 @@ QToolBar#nav {
   border: none;
   padding: 6px 10px 4px; spacing: 3px;
 }
+
+QWidget#browserTitleBar { background: transparent; }
+QToolButton#windowControl, QToolButton#windowClose {
+  background: transparent; border: none; border-radius: 5px;
+  color: #334155; font-size: 18px;
+}
+QToolButton#windowControl:hover { background: rgba(15,23,42,0.08); }
+QToolButton#windowClose:hover { background: #c42b3c; color: white; }
+QToolButton#newTabBtn { background: transparent; border: none; border-radius: 8px; padding: 5px 9px; }
+QToolButton#newTabBtn:hover { background: rgba(15,23,42,0.08); }
+
+
+QWidget#browserTitleBar { background: transparent; }
+QToolButton#windowControl, QToolButton#windowClose {
+  background: transparent; border: none; border-radius: 5px;
+  color: #e2e8f0; font-size: 18px;
+}
+QToolButton#windowControl:hover { background: rgba(255,255,255,0.10); }
+QToolButton#windowClose:hover { background: #c42b3c; color: white; }
+QToolButton#newTabBtn { background: transparent; border: none; border-radius: 8px; padding: 5px 9px; }
+QToolButton#newTabBtn:hover { background: rgba(255,255,255,0.10); }
+
 QLabel#brandMark {
   color: #ffffff; background: #7254b8; border-radius: 9px;
   padding: 3px 9px; font-weight: 800; letter-spacing: 0.8px;
@@ -638,6 +660,71 @@ class BrowserView(QWebEngineView):
         return self.window.new_tab(load_home=False)
 
 
+class BrowserTabs(QTabWidget):
+    """Keep the page stack's existing API while displaying tabs in the title row."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.strip = QTabBar()
+        self.strip.setExpanding(False)
+        self.strip.setTabsClosable(True)
+        self.strip.setMovable(True)
+        self.strip.setElideMode(Qt.ElideRight)
+        self.strip.setUsesScrollButtons(True)
+        self.strip.setDrawBase(False)
+        self.tabBar().hide()
+        self.strip.currentChanged.connect(self.setCurrentIndex)
+        self.currentChanged.connect(self.strip.setCurrentIndex)
+        self.strip.tabCloseRequested.connect(self.tabCloseRequested.emit)
+        self.strip.tabMoved.connect(self.tabBar().moveTab)
+
+    def addTab(self, widget, label):
+        index = super().addTab(widget, label)
+        self.tabBar().hide()
+        self.strip.addTab(label)
+        self.strip.setCurrentIndex(self.currentIndex())
+        return index
+
+    def removeTab(self, index):
+        self.strip.blockSignals(True)
+        self.strip.removeTab(index)
+        super().removeTab(index)
+        self.strip.setCurrentIndex(self.currentIndex())
+        self.strip.blockSignals(False)
+
+    def setTabText(self, index, text):
+        super().setTabText(index, text)
+        self.strip.setTabText(index, text)
+
+    def setTabIcon(self, index, icon):
+        super().setTabIcon(index, icon)
+        self.strip.setTabIcon(index, icon)
+
+    def setTabToolTip(self, index, text):
+        super().setTabToolTip(index, text)
+        self.strip.setTabToolTip(index, text)
+
+
+class BrowserTitleBar(QWidget):
+    def __init__(self, window):
+        super().__init__(window)
+        self.window = window
+        self.setObjectName("browserTitleBar")
+        self.setFixedHeight(40)
+
+    def mousePressEvent(self, event):
+        button = Qt.MouseButton.LeftButton if QT_MAJOR == 6 else Qt.LeftButton
+        if event.button() == button and self.window.windowHandle():
+            self.window.windowHandle().startSystemMove()
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        button = Qt.MouseButton.LeftButton if QT_MAJOR == 6 else Qt.LeftButton
+        if event.button() == button:
+            self.window.toggle_maximized()
+        super().mouseDoubleClickEvent(event)
+
+
 class BrowserWindow(QMainWindow):
     def __init__(self, private):
         super().__init__()
@@ -648,6 +735,8 @@ class BrowserWindow(QMainWindow):
         self.resize(1240, 820)
         self.setMinimumSize(760, 480)
         self.setWindowTitle("DevOS Browser" + (" — Private" if self.private else ""))
+        frameless = Qt.WindowType.FramelessWindowHint if QT_MAJOR == 6 else Qt.FramelessWindowHint
+        self.setWindowFlag(frameless, True)
         self.setStyleSheet(chrome_style(self.light))
         app = QApplication.instance()
         if self.private:
@@ -670,7 +759,7 @@ class BrowserWindow(QMainWindow):
         shell_lay.setContentsMargins(0, 0, 0, 0)
         shell_lay.setSpacing(0)
 
-        self.tabs = QTabWidget(shell)
+        self.tabs = BrowserTabs(shell)
         self.tabs.setDocumentMode(True)
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
@@ -717,9 +806,40 @@ class BrowserWindow(QMainWindow):
         self.setCentralWidget(shell)
 
         self._build_nav()
+        self._build_title_bar()
         self._build_bookmarks()
         self._build_shortcuts()
         self._build_status()
+
+    def toggle_maximized(self):
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    def _build_title_bar(self):
+        title = BrowserTitleBar(self)
+        row = QHBoxLayout(title)
+        row.setContentsMargins(8, 0, 0, 0)
+        row.setSpacing(4)
+        row.addWidget(self.tabs.strip)
+        self.new_tab_button.setParent(title)
+        row.addWidget(self.new_tab_button)
+        row.addStretch(1)
+        for text, tip, callback in (
+            ("−", "Minimize", self.showMinimized),
+            ("□", "Maximize or restore", self.toggle_maximized),
+            ("×", "Close window", self.close),
+        ):
+            button = QToolButton(title)
+            button.setText(text)
+            button.setToolTip(tip)
+            button.setAccessibleName(tip)
+            button.setObjectName("windowClose" if text == "×" else "windowControl")
+            button.setFixedSize(44, 36)
+            button.clicked.connect(callback)
+            row.addWidget(button)
+        self.setMenuWidget(title)
 
     def _build_nav(self):
         nav = QToolBar("Navigation", self)
@@ -759,7 +879,6 @@ class BrowserWindow(QMainWindow):
         self.new_tab_button.setText("+")
         self.new_tab_button.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self.new_tab_button.setToolTip("New tab (Ctrl+T)")
-        nav.addWidget(self.new_tab_button)
 
         self.omnibox = Omnibox(nav)
         self.address = self.omnibox.edit
