@@ -14,7 +14,7 @@ def read(path):
 class TestDevOSWebBrowser(unittest.TestCase):
     def test_compact_navigation_has_no_duplicate_menu_arrows(self):
         text = read("components/browser/web_browser.py")
-        self.assertIn("QToolButton::menu-indicator { image: none;", text)
+        self.assertIn("QToolButton::menu-indicator {{ image: none;", text)
         self.assertIn('self.new_tab_button.setText("+")', text)
         self.assertIn("Search the web. Find your next idea.", text)
         self.assertNotIn("Private browsing · Local bookmarks · Always on DevOS", text)
@@ -34,7 +34,7 @@ class TestDevOSWebBrowser(unittest.TestCase):
         self.assertIn("WebGLEnabled", text)
         self.assertIn("QT_MAJOR", text)
         self.assertIn("from PyQt6.QtWebEngineWidgets import QWebEngineView", text)
-        self.assertIn('brand.setObjectName("brandMark")', text)
+        self.assertIn('self.setObjectName("browserTitleBar")', text)
         self.assertNotIn("DevOSBrowser/2.0", text)
         self.assertNotIn('setText("Sec"', text)
         desktop = read("build/includes.chroot/usr/share/applications/devos-browser.desktop")

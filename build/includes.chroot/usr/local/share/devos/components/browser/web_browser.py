@@ -348,189 +348,89 @@ HOME_HTML = HOME_HTML_DARK  # legacy alias for imports/tests
 
 
 def chrome_style(light: bool) -> str:
-    if light:
-        return """
-QMainWindow { background: #e8eef5; }
-QToolBar#nav {
-  background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #f7fafc, stop:1 #eef3f8);
-  border: none;
-  padding: 6px 10px 4px; spacing: 3px;
-}
-
-QWidget#browserTitleBar { background: transparent; }
-QToolButton#windowControl, QToolButton#windowClose {
-  background: transparent; border: none; border-radius: 5px;
-  color: #334155; font-size: 18px;
-}
-QToolButton#windowControl:hover { background: rgba(15,23,42,0.08); }
-QToolButton#windowClose:hover { background: #c42b3c; color: white; }
-QToolButton#newTabBtn { background: transparent; border: none; border-radius: 8px; padding: 5px 9px; }
-QToolButton#newTabBtn:hover { background: rgba(15,23,42,0.08); }
-
-
-QWidget#browserTitleBar { background: transparent; }
-QToolButton#windowControl, QToolButton#windowClose {
-  background: transparent; border: none; border-radius: 5px;
-  color: #e2e8f0; font-size: 18px;
-}
-QToolButton#windowControl:hover { background: rgba(255,255,255,0.10); }
-QToolButton#windowClose:hover { background: #c42b3c; color: white; }
-QToolButton#newTabBtn { background: transparent; border: none; border-radius: 8px; padding: 5px 9px; }
-QToolButton#newTabBtn:hover { background: rgba(255,255,255,0.10); }
-
-QLabel#brandMark {
-  color: #ffffff; background: #7254b8; border-radius: 9px;
-  padding: 3px 9px; font-weight: 800; letter-spacing: 0.8px;
-}
-QMainWindow::separator { width: 0px; height: 0px; border: none; background: #e8eef5; }
-QWidget#bookmarks { background: transparent; border: none; }
-QWidget#bookmarks QToolButton {
-  color: #1e293b; background: transparent; border: none; border-radius: 8px;
-  padding: 4px 8px; font-weight: 600;
-}
-QWidget#bookmarks QToolButton:hover { background: rgba(14,165,233,0.12); }
-QToolBar QToolButton {
-  color: #1e293b; background: transparent; border: 0; border-radius: 8px;
-  padding: 5px 7px; font-weight: 500; min-width: 26px;
-}
-QToolBar QToolButton::menu-indicator { image: none; width: 0px; height: 0px; }
-QToolBar QToolButton:hover { background: rgba(14,165,233,0.12); }
-QToolBar QToolButton:pressed { background: rgba(14,165,233,0.20); }
-QToolBar QToolButton:disabled { color: #94a3b8; }
-QToolBar QToolButton#menuBtn {
-  background: rgba(15,23,42,0.05); border-radius: 8px; padding: 5px 9px;
-}
-QToolBar QToolButton#newTabBtn {
-  color: #075985; background: #e0f2fe; border: 1px solid #bae6fd;
-  border-radius: 8px; padding: 5px 9px; min-width: 28px;
-}
-QToolBar QToolButton#newTabBtn:hover { background: #bae6fd; }
-QFrame#omnibox {
-  background: #ffffff; border: 1px solid rgba(15,23,42,0.10);
-  border-radius: 11px;
-}
-QFrame#omnibox[focused="true"] {
-  border-color: #0ea5e9;
-}
-QLabel#secureIcon { color: #059669; font-size: 12px; font-weight: 700; padding-left: 10px; }
-QLabel#secureIcon[insecure="true"] { color: #64748b; }
-QLineEdit#address {
-  background: transparent; color: #0f172a; border: 0;
-  padding: 7px 12px 7px 4px; selection-background-color: #bae6fd;
-  font-size: 13px; font-weight: 500;
-}
-QTabWidget::pane { border: none; background: #e8eef5; top: 0px; }
-QTabBar { qproperty-drawBase: 0; background: transparent; border: none; }
-QTabBar::tab {
-  background: transparent; color: #64748b; border: 0;
-  border-top-left-radius: 12px; border-top-right-radius: 12px;
-  padding: 7px 12px; margin: 3px 2px 0; min-width: 96px; max-width: 200px;
-  font-weight: 600;
-}
-QTabBar::tab:selected {
-  background: #ffffff; color: #0f172a;
-  border: 1px solid rgba(15,23,42,0.08); border-top: 2px solid #0284c7; border-bottom: 0;
-}
-QTabBar::tab:hover:!selected { background: rgba(255,255,255,0.55); color: #334155; }
-QTabBar::close-button { margin: 2px; }
-QStatusBar { background: #eef3f8; color: #64748b; border-top: 1px solid rgba(15,23,42,0.06); }
-QLabel#privateBadge {
-  background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa;
-  border-radius: 9px; padding: 3px 9px; font-size: 11px; font-weight: 700;
-}
-QProgressBar#loadBar {
-  border: 0; background: transparent; max-height: 2px; min-height: 2px;
-}
-QProgressBar#loadBar::chunk { background: #0ea5e9; border-radius: 1px; }
-QFrame#findBar {
-  background: #ffffff; border-top: 1px solid rgba(15,23,42,0.08); padding: 8px 12px;
-}
-QLineEdit#findInput {
-  background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 10px;
-  padding: 7px 12px; color: #0f172a;
-}
+    surface = "#f5f6fa" if light else "#151722"
+    header = "#e8e9f2" if light else "#10121c"
+    ink = "#262638" if light else "#e8e7f1"
+    muted = "#6b6c80" if light else "#9697af"
+    field = "#ffffff" if light else "#222432"
+    line = "#dddde9" if light else "#35374a"
+    hover = "#dcddea" if light else "#2b2d40"
+    accent = "#7051ba" if light else "#b49be9"
+    return f"""
+QMainWindow {{ background: {surface}; }}
+QMainWindow::separator {{ width: 0px; height: 0px; border: none; }}
+QWidget#browserTitleBar {{ background: {header}; }}
+QToolBar#nav {{
+  background: {surface}; border: none; padding: 5px 9px; spacing: 3px;
+}}
+QToolBar QToolButton {{
+  background: transparent; border: none; border-radius: 8px;
+  color: {ink}; font-size: 16px; font-weight: 400; padding: 4px; min-width: 24px;
+}}
+QToolBar QToolButton:hover {{ background: {hover}; }}
+QToolBar QToolButton:disabled {{ color: {muted}; }}
+QToolButton::menu-indicator {{ image: none; width: 0px; height: 0px; }}
+QToolButton#tabPicker, QToolButton#newTabBtn {{
+  background: transparent; color: {ink}; border: none; border-radius: 9px;
+  font-size: 19px; padding: 0px; min-width: 28px; min-height: 28px;
+}}
+QToolButton#tabPicker:hover, QToolButton#newTabBtn:hover {{ background: {hover}; }}
+QToolButton#windowControl, QToolButton#windowClose {{
+  background: transparent; border: none; border-radius: 0px;
+  color: {ink}; font-size: 18px; font-weight: 400;
+}}
+QToolButton#windowControl:hover {{ background: {hover}; }}
+QToolButton#windowClose:hover {{ background: #c42b3c; color: white; }}
+QLabel#brandMark {{
+  color: {accent}; background: transparent; font-size: 13px; font-weight: 700;
+  padding: 0px 7px;
+}}
+QFrame#omnibox {{ background: {field}; border: 1px solid {line}; border-radius: 16px; }}
+QFrame#omnibox[focused="true"] {{ border-color: {accent}; }}
+QLabel#secureIcon {{ color: {muted}; padding-left: 10px; font-size: 12px; }}
+QLabel#secureIcon[insecure="true"] {{ color: {muted}; }}
+QLineEdit#address {{
+  background: transparent; border: none; color: {ink}; font-size: 13px;
+  font-weight: 400; padding: 6px 12px 6px 4px; selection-background-color: {hover};
+}}
+QTabWidget::pane {{ border: none; background: {surface}; }}
+QTabBar {{ background: transparent; border: none; }}
+QTabBar::tab {{
+  background: transparent; color: {muted}; border: none;
+  border-top-left-radius: 9px; border-top-right-radius: 9px;
+  font-size: 12px; font-weight: 400;
+  padding: 6px 12px; margin: 3px 2px 0px; min-width: 80px; max-width: 200px;
+}}
+QTabBar::tab:selected {{ background: {surface}; color: {ink}; }}
+QTabBar::tab:hover:!selected {{ background: {hover}; color: {ink}; }}
+QTabBar::close-button {{ margin: 0px 2px; }}
+QToolButton#tabClose {{
+  background: transparent; color: {muted}; border: none; border-radius: 7px;
+  font-size: 16px; padding: 0px;
+}}
+QToolButton#tabClose:hover {{ background: {hover}; color: {ink}; }}
+QWidget#bookmarks {{ background: {surface}; border: none; }}
+QWidget#bookmarks QToolButton {{
+  background: transparent; border: none; color: {muted}; border-radius: 6px;
+  font-size: 12px; padding: 3px 8px;
+}}
+QWidget#bookmarks QToolButton:hover {{ background: {hover}; color: {ink}; }}
+QMenu {{
+  background: {field}; color: {ink}; border: 1px solid {line};
+  border-radius: 8px; padding: 5px; font-size: 13px;
+}}
+QMenu::item {{ padding: 6px 24px 6px 12px; border-radius: 4px; }}
+QMenu::item:selected {{ background: {hover}; }}
+QStatusBar {{ background: {surface}; color: {muted}; border: none; font-size: 11px; }}
+QLabel#privateBadge {{ color: {accent}; padding: 2px 8px; font-size: 10px; }}
+QProgressBar#loadBar {{ border: none; background: transparent; }}
+QProgressBar#loadBar::chunk {{ background: {accent}; }}
+QFrame#findBar {{ background: {surface}; border-top: 1px solid {line}; }}
+QLineEdit#findInput {{
+  background: {field}; border: 1px solid {line}; border-radius: 8px;
+  padding: 5px 10px; color: {ink};
+}}
 """
-    return """
-QMainWindow { background: #070b14; }
-QToolBar#nav {
-  background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #121a2b, stop:1 #0e1624);
-  border: none;
-  padding: 6px 10px 4px; spacing: 3px;
-}
-QLabel#brandMark {
-  color: #ffffff; background: #7254b8; border-radius: 9px;
-  padding: 3px 9px; font-weight: 800; letter-spacing: 0.8px;
-}
-QMainWindow::separator { width: 0px; height: 0px; border: none; background: #070b14; }
-QWidget#bookmarks { background: transparent; border: none; }
-QWidget#bookmarks QToolButton {
-  color: #e8eef8; background: transparent; border: none; border-radius: 8px;
-  padding: 4px 8px; font-weight: 600;
-}
-QWidget#bookmarks QToolButton:hover { background: rgba(34,211,238,0.12); }
-QToolBar QToolButton {
-  color: #e8eef8; background: transparent; border: 0; border-radius: 8px;
-  padding: 5px 7px; font-weight: 500; min-width: 26px;
-}
-QToolBar QToolButton::menu-indicator { image: none; width: 0px; height: 0px; }
-QToolBar QToolButton:hover { background: rgba(34,211,238,0.12); }
-QToolBar QToolButton:pressed { background: rgba(34,211,238,0.20); }
-QToolBar QToolButton:disabled { color: #5b6b82; }
-QToolBar QToolButton#menuBtn {
-  background: rgba(255,255,255,0.05); border-radius: 8px; padding: 5px 9px;
-}
-QToolBar QToolButton#newTabBtn {
-  color: #a5f3fc; background: #153244; border: 1px solid #245469;
-  border-radius: 8px; padding: 5px 9px; min-width: 28px;
-}
-QToolBar QToolButton#newTabBtn:hover { background: #20485e; }
-QFrame#omnibox {
-  background: #0a1220; border: 1px solid rgba(255,255,255,0.10);
-  border-radius: 11px;
-}
-QFrame#omnibox[focused="true"] {
-  border-color: #22d3ee;
-}
-QLabel#secureIcon { color: #34d399; font-size: 12px; font-weight: 700; padding-left: 10px; }
-QLabel#secureIcon[insecure="true"] { color: #7f91a8; }
-QLineEdit#address {
-  background: transparent; color: #e8eef8; border: 0;
-  padding: 7px 12px 7px 4px; selection-background-color: #0284c7;
-  font-size: 13px; font-weight: 500;
-}
-QTabWidget::pane { border: none; background: #070b14; top: 0px; }
-QTabBar { qproperty-drawBase: 0; background: transparent; border: none; }
-QTabBar::tab {
-  background: transparent; color: #7f91a8; border: 0;
-  border-top-left-radius: 12px; border-top-right-radius: 12px;
-  padding: 7px 12px; margin: 3px 2px 0; min-width: 96px; max-width: 200px;
-  font-weight: 600;
-}
-QTabBar::tab:selected {
-  background: #121a2b; color: #eef4fb;
-  border: 1px solid rgba(255,255,255,0.09); border-top: 2px solid #22d3ee; border-bottom: 0;
-}
-QTabBar::tab:hover:!selected { background: rgba(255,255,255,0.04); color: #c9d7ea; }
-QStatusBar { background: #070b14; color: #7f91a8; border-top: 1px solid rgba(255,255,255,0.06); }
-QLabel#privateBadge {
-  background: #422006; color: #fbbf24; border-radius: 9px; padding: 3px 9px;
-  font-size: 11px; font-weight: 700;
-}
-QProgressBar#loadBar {
-  border: 0; background: transparent; max-height: 2px; min-height: 2px;
-}
-QProgressBar#loadBar::chunk { background: #22d3ee; border-radius: 1px; }
-QFrame#findBar {
-  background: #121a2b; border-top: 1px solid rgba(255,255,255,0.08); padding: 8px 12px;
-}
-QLineEdit#findInput {
-  background: #0a1220; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px;
-  padding: 7px 12px; color: #e8eef8;
-}
-"""
-
-
-STYLE = chrome_style(False)  # legacy default
 
 
 def address_url(text):
@@ -611,6 +511,7 @@ class Omnibox(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("omnibox")
+        self.setFixedHeight(34)
         self.setProperty("focused", False)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(2, 0, 2, 0)
@@ -666,6 +567,7 @@ class BrowserTabs(QTabWidget):
     def __init__(self, parent):
         super().__init__(parent)
         self.strip = QTabBar()
+        self.strip.setObjectName("browserTabs")
         self.strip.setExpanding(False)
         self.strip.setTabsClosable(True)
         self.strip.setMovable(True)
@@ -682,6 +584,17 @@ class BrowserTabs(QTabWidget):
         index = super().addTab(widget, label)
         self.tabBar().hide()
         self.strip.addTab(label)
+        close = QToolButton(self.strip)
+        close.setObjectName("tabClose")
+        close.setText("×")
+        close.setToolTip("Close tab")
+        close.setAccessibleName("Close tab")
+        close.setFixedSize(18, 18)
+        close.clicked.connect(
+            lambda: self.tabCloseRequested.emit(self.strip.tabAt(close.geometry().center()))
+        )
+        side = QTabBar.ButtonPosition.RightSide if QT_MAJOR == 6 else QTabBar.RightSide
+        self.strip.setTabButton(index, side, close)
         self.strip.setCurrentIndex(self.currentIndex())
         return index
 
@@ -710,7 +623,8 @@ class BrowserTitleBar(QWidget):
         super().__init__(window)
         self.window = window
         self.setObjectName("browserTitleBar")
-        self.setFixedHeight(40)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setFixedHeight(38)
 
     def mousePressEvent(self, event):
         button = Qt.MouseButton.LeftButton if QT_MAJOR == 6 else Qt.LeftButton
@@ -820,8 +734,9 @@ class BrowserWindow(QMainWindow):
     def _build_title_bar(self):
         title = BrowserTitleBar(self)
         row = QHBoxLayout(title)
-        row.setContentsMargins(8, 0, 0, 0)
-        row.setSpacing(4)
+        row.setContentsMargins(5, 0, 0, 0)
+        row.setSpacing(2)
+        row.addWidget(self.tab_picker)
         row.addWidget(self.tabs.strip)
         self.new_tab_button.setParent(title)
         row.addWidget(self.new_tab_button)
@@ -836,7 +751,7 @@ class BrowserWindow(QMainWindow):
             button.setToolTip(tip)
             button.setAccessibleName(tip)
             button.setObjectName("windowClose" if text == "×" else "windowControl")
-            button.setFixedSize(44, 36)
+            button.setFixedSize(44, 38)
             button.clicked.connect(callback)
             row.addWidget(button)
         self.setMenuWidget(title)
@@ -848,14 +763,9 @@ class BrowserWindow(QMainWindow):
         nav.setFloatable(False)
         nav.setIconSize(QSize(18, 18))
         # Not a window toolbar. QMainWindow draws a line under those.
-        nav.setStyleSheet("QToolBar#nav { border: none; background: transparent; }")
+        nav.setFixedHeight(44)
         nav.setAttribute(Qt.WA_StyledBackground, True)
         self.centralWidget().layout().insertWidget(0, nav)
-
-        brand = QLabel("D")
-        brand.setObjectName("brandMark")
-        brand.setToolTip("DevOS Browser")
-        nav.addWidget(brand)
 
         self.act_back = nav.addAction("←", lambda: self.current_view() and self.current_view().back())
         self.act_back.setToolTip("Back (Alt+Left)")
@@ -902,7 +812,6 @@ class BrowserWindow(QMainWindow):
         tab_menu = QMenu(self.tab_picker)
         tab_menu.aboutToShow.connect(self._fill_tab_menu)
         self.tab_picker.setMenu(tab_menu)
-        nav.addWidget(self.tab_picker)
         self._update_tab_count()
 
         menu_btn = QToolButton(nav)
@@ -1059,7 +968,8 @@ class BrowserWindow(QMainWindow):
             self.tabs.setCurrentIndex((self.tabs.currentIndex() + step) % count)
 
     def _update_tab_count(self):
-        self.tab_picker.setText(f"{self.tabs.count()} tabs")
+        self.tab_picker.setText("⌄")
+        self.tab_picker.setToolTip(f"Search open tabs ({self.tabs.count()})")
 
     def _fill_tab_menu(self):
         menu = self.tab_picker.menu()
