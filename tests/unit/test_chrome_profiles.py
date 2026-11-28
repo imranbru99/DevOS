@@ -507,7 +507,46 @@ class TestChromeProfiles(unittest.TestCase):
             desktop.write_text("[Desktop Entry]\nType=Application\n")
             with patch("subprocess.run") as run:
                 self.assertTrue(chrome_profiles.set_window_desktop_file(17, "chrome-work.desktop", home))
-                self.assertEqual(run.call_args_list[0].args[0][-1], str(desktop.with_suffix("")))
+                self.assertEqual(run.call_args_list[0].args[0][-1], str(desktop))
+
+    def test_profile_class_write_has_two_strings_and_drains_x11_errors(self):
+        x11 = Mock()
+        x11.XOpenDisplay.return_value = 123
+        x11.XInternAtom.return_value = 1
+        x11.XSetErrorHandler.side_effect = [None, None]
+        bodies = []
+        def changed(*args):
+            bodies.append(chrome_profiles.ctypes.string_at(args[6], args[7]))
+        x11.XChangeProperty.side_effect = changed
+        with patch.object(chrome_profiles.ctypes, "CDLL", return_value=x11):
+            self.assertTrue(chrome_profiles.set_window_wm_class(17, "Google-chrome", "chrome-work"))
+        self.assertEqual(bodies, [b"chrome-work\0Google-chrome\0"])
+        calls = [call[0] for call in x11.mock_calls]
+        self.assertLess(calls.index("XChangeProperty"), calls.index("XSync"))
+        self.assertLess(calls.index("XSync"), calls.index("XCloseDisplay"))
+        self.assertEqual(x11.XSetErrorHandler.call_count, 2)
+
+    def test_profile_instances_are_stable_and_distinct_with_a_shared_process(self):
+        rows = [{"id": 11, "wm_class": "google-chrome.chrome-imran-w1", "profile_instance": "chrome-imran"},
+                {"id": 12, "wm_class": "google-chrome.chrome-imran-w1", "profile_instance": "chrome-life"}]
+        with patch.object(chrome_profiles, "set_window_wm_class", return_value=True) as write:
+            for row in rows:
+                self.assertTrue(chrome_profiles.ensure_profile_window_instance(row))
+            self.assertEqual([call.args for call in write.call_args_list], [(11, "Google-chrome", "chrome-imran"), (12, "Google-chrome", "chrome-life")])
+            for row in rows:
+                row["title"] = "Changed tab"
+                self.assertTrue(chrome_profiles.ensure_profile_window_instance(row))
+            self.assertEqual(write.call_count, 2)
+            self.assertTrue(chrome_profiles.ensure_profile_window_instance({"id": 13, "wm_class": "devos-browser"}))
+            self.assertEqual(write.call_count, 2)
+
+    def test_failed_instance_update_is_retried(self):
+        row = {"id": 11, "wm_class": "google-chrome.Google-chrome", "profile_instance": "chrome-work"}
+        with patch.object(chrome_profiles, "set_window_wm_class", side_effect=[False, True]) as write:
+            self.assertFalse(chrome_profiles.ensure_profile_window_instance(row))
+            self.assertEqual(row["wm_class"], "google-chrome.Google-chrome")
+            self.assertTrue(chrome_profiles.ensure_profile_window_instance(row))
+            self.assertEqual(write.call_count, 2)
 
     def test_profile_hint_uses_required_utf8_type(self):
         with patch("subprocess.run") as run:

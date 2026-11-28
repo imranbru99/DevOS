@@ -1262,7 +1262,10 @@ def desktop_hint_identity(desktop_slug, home_dir=None):
     slug = desktop_slug if desktop_slug.endswith(".desktop") else desktop_slug + ".desktop"
     local = Path(home) / ".local/share/applications" / slug
     if local.is_file():
-        return str(local.with_suffix(""))
+        # Both forms are accepted by KWin. Use the complete existing filename
+        # so migration from the old suffix-less hint emits appIdChanged and
+        # invalidates Plasma's cached generic launcher after WM_CLASS changes.
+        return str(local)
     return _kde_desktop_file_name(slug)
 
 
@@ -1450,6 +1453,8 @@ def apply_kwin_window_desktops(rows, home_dir=None) -> bool:
         wid, desk = row.get("id"), row.get("desktop")
         if not wid or not desk:
             continue
+        if not ensure_profile_window_instance(row):
+            success = False
         key = f"desk:{wid}"
         active.add(key)
         identity = (home, desk)
@@ -1466,53 +1471,61 @@ def apply_kwin_window_desktops(rows, home_dir=None) -> bool:
     return success
 
 
-def set_window_wm_class(wid, class_name, class_inst=None):
-    """Set a proper two-part WM_CLASS (instance + class) via XSetClassHint / xdotool / xprop."""
-    inst_s = class_inst or class_name or "chrome"
-    cls_s = class_name or "chrome"
-    inst = inst_s.encode("utf-8")
-    cls = cls_s.encode("utf-8")
+def set_window_wm_class(wid, class_name, class_inst=None) -> bool:
+    """Write a valid two-string WM_CLASS with scoped X11 error handling."""
+    instance = class_inst or class_name or "chrome"
+    resource_class = class_name or "Google-chrome"
+    body = (instance + "\0" + resource_class + "\0").encode("utf-8")
     try:
         x11 = ctypes.CDLL("libX11.so.6")
+        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
         x11.XOpenDisplay.restype = ctypes.c_void_p
-        disp_name = os.environ.get("DISPLAY")
-        display = x11.XOpenDisplay(disp_name.encode() if disp_name else None)
-        if display:
-            class XClassHint(ctypes.Structure):
-                _fields_ = [("res_name", ctypes.c_char_p), ("res_class", ctypes.c_char_p)]
-
-            hint = XClassHint(inst, cls)
-            x11.XSetClassHint(display, ctypes.c_ulong(wid), ctypes.byref(hint))
-            x11.XFlush(display)
+        x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        x11.XInternAtom.restype = ctypes.c_ulong
+        x11.XChangeProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong,
+                                       ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+        x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        x11.XSetErrorHandler.argtypes = [ctypes.c_void_p]
+        x11.XSetErrorHandler.restype = ctypes.c_void_p
+        display_name = os.environ.get("DISPLAY")
+        display = x11.XOpenDisplay(display_name.encode() if display_name else None)
+        if not display:
+            return False
+        failed = []
+        callback_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+        def on_error(_display, _error):
+            failed.append(True)
+            return 0
+        callback = callback_type(on_error)
+        previous = x11.XSetErrorHandler(ctypes.cast(callback, ctypes.c_void_p))
+        try:
+            atom = x11.XInternAtom(display, b"WM_CLASS", False)
+            string = x11.XInternAtom(display, b"STRING", False)
+            data = ctypes.create_string_buffer(body)
+            x11.XChangeProperty(display, ctypes.c_ulong(int(wid)), atom, string, 8, 0,
+                                ctypes.cast(data, ctypes.c_void_p), len(body))
+            x11.XSync(display, False)
+            return not failed
+        finally:
             x11.XCloseDisplay(display)
-    except Exception:
-        pass
-    try:
-        import subprocess
-        subprocess.run(
-            [
-                "xdotool",
-                "set_window",
-                "--classname",
-                inst_s,
-                "--class",
-                cls_s,
-                str(wid),
-            ],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        # Plasma often re-reads WM_CLASS from the property; set both ways.
-        prop = "%s\0%s" % (inst_s, cls_s)
-        subprocess.run(
-            ["xprop", "-id", hex(wid), "-f", "WM_CLASS", "8s", "-set", "WM_CLASS", prop],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except Exception:
-        pass
+            x11.XSetErrorHandler(previous)
+    except (OSError, ValueError, ctypes.ArgumentError):
+        return False
+
+
+def ensure_profile_window_instance(row):
+    """Only correct an observed mismatching instance; tab changes are irrelevant."""
+    instance = row.get("profile_instance") or ""
+    if not instance or not instance.startswith("chrome-"):
+        return True
+    current = (row.get("wm_class") or "").split(".", 1)[0]
+    if current.lower() == instance.lower():
+        return True
+    if not set_window_wm_class(row["id"], "Google-chrome", instance):
+        return False
+    row["wm_class"] = instance + ".Google-chrome"
+    return True
 
 
 def _find_icontasks_general_section(text: str):
@@ -3088,7 +3101,9 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
         profile_desk = f"chrome-{slug}.desktop"
         profile_path = os.path.join(home_dir, ".local/share/applications", profile_desk)
         desk = profile_desk if os.path.isfile(profile_path) else w["task_desktop"]
-        kwin_rows.append({"id": wid, "pid": _window_pid(wid), "title": w.get("title", ""), "desktop": desk})
+        kwin_rows.append({"id": wid, "pid": _window_pid(wid), "title": w.get("title", ""), "desktop": desk,
+                          "wm_class": w.get("wm_class", ""),
+                          "profile_instance": "chrome-" + slug if prof_key or is_guest else ""})
         set_window_icon(wid, win_icon, win_icon_128)
         shown = win_icon_128 if os.path.isfile(win_icon_128) else win_icon
         open_badges.append({
@@ -3096,7 +3111,8 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
             "icon": shown if os.path.isfile(shown) else "",
             "avatar": avatar if avatar and _accept_account_photo(avatar) else "",
         })
-    # Typed per-window hints update KWin without scripts or WM_CLASS changes.
+    # The profile instance must agree with the launcher: Plasma versions which
+    # prioritize StartupWMClass otherwise select the generic Chrome icon.
     apply_kwin_window_desktops(kwin_rows, home_dir)
     # Account badges belong to windows, never the shared launcher.
     _apply_shared_launcher_icon(home_dir, open_badges)
@@ -3628,7 +3644,7 @@ def watch_chrome_windows(home_dir=None, poll_interval=None):
             # The profile photo goes on the button as soon as the window is
             # open. Waiting here left Chrome's own logo on the footer.
             try:
-                # Do not retag WM_CLASS. That drops Windows App and the footer.
+                # Correct only known profile instances; never recreate taskbar widgets.
                 refresh_open_profile_icons(home_dir, chrome_wins)
             except Exception:
                 pass

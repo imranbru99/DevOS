@@ -44,6 +44,11 @@ time.sleep(.5)
 context = GLib.MainContext.default()
 with tempfile.TemporaryDirectory(prefix='devos-profile-probe-') as work:
     home = str(Path.home())
+    # Install the generic launcher too: Plasma 6.6 matches StartupWMClass
+    # before its explicit desktop hint. Missing this entry hid the bug.
+    generic = Path(home) / '.local/share/applications/google-chrome.desktop'
+    generic.parent.mkdir(parents=True, exist_ok=True)
+    generic.write_text('[Desktop Entry]\nType=Application\nName=Google Chrome\nExec=/usr/bin/true\nStartupWMClass=google-chrome\nIcon=applications-internet\n')
     rows = []
     expected = ['chrome-work', 'chrome-personal', 'chrome-client']
     for window, name in zip(windows, expected):
@@ -51,8 +56,22 @@ with tempfile.TemporaryDirectory(prefix='devos-profile-probe-') as work:
         icon128 = Path(home) / '.local/share/icons/hicolor/128x128/apps' / (name + '.png')
         profiles.generate_badged_icon(name, str(icon48), str(icon128))
         desktop = profiles.ensure_window_task_desktop(home, name, name, name, name)
-        rows.append({'id': int(window.winId()), 'pid': os.getpid(), 'title': 'New Tab', 'desktop': desktop})
+        rows.append({'id': int(window.winId()), 'pid': os.getpid(), 'title': 'New Tab', 'desktop': desktop, 'wm_class': 'google-chrome.Google-chrome', 'profile_instance': name})
+    # Match a live upgraded desktop: the absolute hints are already correct,
+    # but all instances are still generic and the footer has cached its icon.
+    for row in rows:
+        old_hint = str((Path(home) / '.local/share/applications' / row['desktop']).with_suffix(''))
+        subprocess.run(['xprop', '-id', hex(row['id']), '-f', '_KDE_NET_WM_DESKTOP_FILE', '8u', '-set', '_KDE_NET_WM_DESKTOP_FILE', old_hint], check=True)
     profiles._refresh_service_cache()
+    qml = '/tmp/devos-qt-taskprobe/extracted/usr/lib/qt6/bin/qml'
+    process = None
+    if os.path.isfile(qml):
+        process = subprocess.Popen([qml, str(Path(__file__).with_name('chrome-taskbar-probe.qml'))], env={**os.environ, 'QT_QPA_PLATFORM': 'wayland', 'QT_QUICK_BACKEND': 'software'}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(.02)
+    # Keep the same taskbar model alive while converting generic windows.
     assert profiles.apply_kwin_window_desktops(rows, home)
     # Reproduce Chrome overwriting a previously-correct hint with the wrong type.
     subprocess.run(['xprop', '-id', hex(rows[0]['id']), '-f', '_KDE_NET_WM_DESKTOP_FILE', '8s',
@@ -63,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix='devos-profile-probe-') as work:
         atom = subprocess.check_output(['xprop', '-id', hex(row['id']), '_KDE_NET_WM_DESKTOP_FILE'], text=True)
         assert f'(UTF8_STRING) = "{profiles.desktop_hint_identity(name, home)}"' in atom, atom
     script = Path(home) / 'probe.js'
-    script.write_text('var state = workspace.windowList().map(function(w){return String(w.desktopFileName);});'
+    script.write_text('var state = workspace.windowList().filter(function(w){return String(w.resourceClass).toLowerCase().indexOf("chrome")>=0;}).map(function(w){return String(w.desktopFileName);});'
                       + 'callDBus(' + json.dumps(bus.get_unique_name()) + ', "/Probe", "org.devos.ProfileProbe", "Report", JSON.stringify(state));')
     sid = subprocess.check_output(['qdbus6', 'org.kde.KWin', '/Scripting', 'org.kde.kwin.Scripting.loadScript', str(script), 'devosreadonlyprobe'], text=True).strip()
     subprocess.run(['qdbus6', 'org.kde.KWin', '/Scripting/Script' + sid, 'org.kde.kwin.Script.run'], check=True)
@@ -77,15 +96,14 @@ with tempfile.TemporaryDirectory(prefix='devos-profile-probe-') as work:
     assert sorted(observations[-1]) == sorted(profiles.desktop_hint_identity(name, home) for name in expected), observations[-1]
     actual = profiles.kwin_identity_snapshot([row['id'] for row in rows])
     assert actual['available'], actual
+    assert sorted(row['resourceName'] for row in actual['windows']) == sorted(expected), actual
     assert sorted(row['desktop'] for row in actual['windows']) == sorted(profiles.desktop_hint_identity(name, home) for name in expected), actual
     for window in windows:
         window.setWindowTitle('Changed tab')
     app.processEvents()
     assert profiles.apply_kwin_window_desktops(rows, home)
     assert all(window.isVisible() for window in windows)
-    qml = '/tmp/devos-qt-taskprobe/extracted/usr/lib/qt6/bin/qml'
-    if os.path.isfile(qml):
-        process = subprocess.Popen([qml, str(Path(__file__).with_name('chrome-taskbar-probe.qml'))], env={**os.environ, 'QT_QPA_PLATFORM': 'wayland', 'QT_QUICK_BACKEND': 'software'}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if process is not None:
         deadline = time.monotonic() + 8
         while process.poll() is None and time.monotonic() < deadline:
             app.processEvents()
@@ -96,9 +114,9 @@ with tempfile.TemporaryDirectory(prefix='devos-profile-probe-') as work:
         output = process.stdout.read()
         print(output, flush=True)
         assert process.returncode == 0
-        rendered = [json.loads(line.split('TASK_PROBE ', 1)[1]) for line in output.splitlines() if 'TASK_PROBE {' in line]
+        rendered = [json.loads(line.split('TASK_FINAL ', 1)[1]) for line in output.splitlines() if 'TASK_FINAL {' in line]
         for name in expected:
-            task = next(row for row in rendered if row['appId'] in (name, name + '.desktop'))
+            task = next(row for row in rendered if row['window'] and row['appId'] in (name, name + '.desktop'))
             assert 'QIcon(null)' not in task['icon'], task
             assert task['launcher'] == 'applications:' + name + '.desktop', task
-    print('PASS: three simultaneous windows with the same PID, class and title have separate KWin identities:', observations[-1], flush=True)
+    print('PASS: generic Chrome pin coexists with three profile windows; stable profile instances, icons, and launcher links verified:', actual['windows'], flush=True)
