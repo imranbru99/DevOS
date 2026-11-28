@@ -15,23 +15,23 @@ from urllib.parse import urlencode
 try:
     from PyQt6 import sip
     from PyQt6.QtCore import QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl
-    from PyQt6.QtGui import QAction, QDesktopServices, QFont, QIcon, QKeySequence, QShortcut
+    from PyQt6.QtGui import QAction, QDesktopServices, QFont, QKeySequence, QShortcut
     from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
     from PyQt6.QtWebEngineWidgets import QWebEngineView
     from PyQt6.QtWidgets import (
         QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QTabBar, QStyle,
+        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QTabBar,
         QSizePolicy, QStatusBar, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
     )
     QT_MAJOR = 6
 except ImportError:
     from PyQt5 import sip
     from PyQt5.QtCore import QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl
-    from PyQt5.QtGui import QDesktopServices, QFont, QIcon, QKeySequence
+    from PyQt5.QtGui import QDesktopServices, QFont, QKeySequence
     from PyQt5.QtWebEngineWidgets import QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineView
     from PyQt5.QtWidgets import (
         QAction, QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QShortcut, QTabBar, QStyle,
+        QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QShortcut, QTabBar,
         QSizePolicy, QStatusBar, QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
     )
     QT_MAJOR = 5
@@ -359,7 +359,7 @@ def chrome_style(light: bool) -> str:
     return f"""
 QMainWindow {{ background: {surface}; }}
 QMainWindow::separator {{ width: 0px; height: 0px; border: none; }}
-QWidget#browserTitleBar {{ background: {header}; }}
+QWidget#browserTabRow {{ background: {header}; }}
 QToolBar#nav {{
   background: {surface}; border: none; padding: 5px 9px; spacing: 3px;
 }}
@@ -376,12 +376,6 @@ QToolButton#tabPicker, QToolButton#newTabBtn {{
   font-size: 19px; padding: 0px; min-width: 28px; min-height: 28px;
 }}
 QToolButton#tabPicker:hover, QToolButton#newTabBtn:hover {{ background: {hover}; }}
-QToolButton#windowControl, QToolButton#windowClose {{
-  background: transparent; border: none; border-radius: 0px;
-  color: {ink}; font-size: 18px; font-weight: 400;
-}}
-QToolButton#windowControl:hover {{ background: {hover}; }}
-QToolButton#windowClose:hover {{ background: #c42b3c; color: white; }}
 QLabel#brandMark {{
   color: {accent}; background: transparent; font-size: 13px; font-weight: 700;
   padding: 0px 7px;
@@ -619,27 +613,6 @@ class BrowserTabs(QTabWidget):
         self.strip.setTabToolTip(index, text)
 
 
-class BrowserTitleBar(QWidget):
-    def __init__(self, window):
-        super().__init__(window)
-        self.window = window
-        self.setObjectName("browserTitleBar")
-        self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setFixedHeight(38)
-
-    def mousePressEvent(self, event):
-        button = Qt.MouseButton.LeftButton if QT_MAJOR == 6 else Qt.LeftButton
-        if event.button() == button and self.window.windowHandle():
-            self.window.windowHandle().startSystemMove()
-        super().mousePressEvent(event)
-
-    def mouseDoubleClickEvent(self, event):
-        button = Qt.MouseButton.LeftButton if QT_MAJOR == 6 else Qt.LeftButton
-        if event.button() == button:
-            self.window.toggle_maximized()
-        super().mouseDoubleClickEvent(event)
-
-
 class BrowserWindow(QMainWindow):
     def __init__(self, private):
         super().__init__()
@@ -650,8 +623,11 @@ class BrowserWindow(QMainWindow):
         self.resize(1240, 820)
         self.setMinimumSize(760, 480)
         self.setWindowTitle("DevOS Browser" + (" — Private" if self.private else ""))
-        frameless = Qt.WindowType.FramelessWindowHint if QT_MAJOR == 6 else Qt.FramelessWindowHint
-        self.setWindowFlag(frameless, True)
+        flags = Qt.WindowType if QT_MAJOR == 6 else Qt
+        self.setWindowFlags(
+            flags.Window | flags.WindowTitleHint | flags.WindowSystemMenuHint
+            | flags.WindowMinMaxButtonsHint | flags.WindowCloseButtonHint
+        )
         self.setStyleSheet(chrome_style(self.light))
         app = QApplication.instance()
         if self.private:
@@ -721,67 +697,26 @@ class BrowserWindow(QMainWindow):
         self.setCentralWidget(shell)
 
         self._build_nav()
-        self._build_title_bar()
+        self._build_tab_row()
         self._build_bookmarks()
         self._build_shortcuts()
         self._build_status()
 
-    def toggle_maximized(self):
-        if self.isMaximized():
-            self.showNormal()
-        else:
-            self.showMaximized()
-
-    def changeEvent(self, event):
-        state_change = QEvent.Type.WindowStateChange if QT_MAJOR == 6 else QEvent.WindowStateChange
-        if event.type() == state_change and hasattr(self, "window_buttons"):
-            self._update_window_control_icons()
-        super().changeEvent(event)
-
-    def _update_window_control_icons(self):
-        standard = QStyle.StandardPixmap if QT_MAJOR == 6 else QStyle
-        restore = self.isMaximized()
-        controls = (
-            ("minimize", "window-minimize", standard.SP_TitleBarMinButton, "Minimize"),
-            ("maximize", "window-restore" if restore else "window-maximize",
-             standard.SP_TitleBarNormalButton if restore else standard.SP_TitleBarMaxButton,
-             "Restore" if restore else "Maximize"),
-            ("close", "window-close", standard.SP_TitleBarCloseButton, "Close window"),
-        )
-        for name, theme_icon, fallback, label in controls:
-            button = self.window_buttons[name]
-            button.setIcon(QIcon.fromTheme(theme_icon, self.style().standardIcon(fallback)))
-            button.setToolTip(label)
-            button.setAccessibleName(label)
-
-    def _build_title_bar(self):
-        title = BrowserTitleBar(self)
-        row = QHBoxLayout(title)
-        row.setContentsMargins(5, 0, 0, 0)
+    def _build_tab_row(self):
+        tabs_row = QWidget(self)
+        tabs_row.setObjectName("browserTabRow")
+        tabs_row.setAttribute(Qt.WA_StyledBackground, True)
+        tabs_row.setFixedHeight(38)
+        row = QHBoxLayout(tabs_row)
+        row.setContentsMargins(5, 0, 5, 0)
         row.setSpacing(2)
         row.addWidget(self.tab_picker)
         row.addWidget(self.tabs.strip)
-        self.new_tab_button.setParent(title)
+        self.new_tab_button.setParent(tabs_row)
         row.addWidget(self.new_tab_button)
         row.addStretch(1)
-        self.window_buttons = {}
-        for name, callback in (
-            ("minimize", self.showMinimized),
-            ("maximize", self.toggle_maximized),
-            ("close", self.close),
-        ):
-            button = QToolButton(title)
-            button.setObjectName("windowClose" if name == "close" else "windowControl")
-            button.setIconSize(QSize(16, 16))
-            button.setFixedSize(36, 38)
-            button.clicked.connect(callback)
-            self.window_buttons[name] = button
-            row.addWidget(button)
-        self._update_window_control_icons()
-        # KDE's global-menu integration may hide QMainWindow.menuWidget().
-        # Window controls must stay inside the regular browser layout.
-        self.title_bar = title
-        self.centralWidget().layout().insertWidget(0, title)
+        self.tab_row = tabs_row
+        self.centralWidget().layout().insertWidget(0, tabs_row)
 
     def _build_nav(self):
         nav = QToolBar("Navigation", self)
@@ -1318,7 +1253,7 @@ def main():
     for url in args.urls or [None]:
         window.new_tab(url)
     if QT_MAJOR == 5:
-        show_window(window, "devos-browser", allow_frameless=True)
+        show_window(window, "devos-browser")
     else:
         window.show()
     result = run_dialog(app)
