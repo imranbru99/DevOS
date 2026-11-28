@@ -710,7 +710,7 @@ class TestEngine(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
         self.assertIn("Cricket", reply.text)
         self.assertEqual(m.kwargs.get("max_tokens"), engine.TALK_MAX_TOKENS)
-        self.assertGreater(m.kwargs.get("temperature"), 0.5)
+        self.assertLessEqual(m.kwargs.get("temperature"), 0.4)
         system = m.calls[0][0]["content"]
         self.assertIn("talking partner", system)
         self.assertEqual(system, engine.TALK_PROMPT)

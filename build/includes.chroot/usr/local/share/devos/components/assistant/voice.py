@@ -29,10 +29,10 @@ RATE = 16000
 FRAME_MS = 100
 FRAME_BYTES = RATE * 2 * FRAME_MS // 1000      # 16-bit mono
 SILENCE_STOP_S = 1.15         # a breath inside a sentence must not end it
-MAX_SECONDS = 28               # one whisper window; longer than this is cut mid-word
+MAX_SECONDS = 120              # whisper_full handles long audio in internal windows
 NO_SPEECH_TIMEOUT_S = 5
 CALL_SILENCE_STOP_S = 2.6      # send only after they have actually stopped
-CALL_MAX_SECONDS = 28
+CALL_MAX_SECONDS = 120         # allow a complete explanation before the safety limit
 LONG_UTTERANCE_S = 3.5         # at this length, compare Bangla and English
 CALL_NO_SPEECH_S = 10.0        # wait for the person to start talking
 CALL_SPEECH_HOLD_S = 0.12      # brief noise blips ignored; real words kept
@@ -584,17 +584,16 @@ class Transcriber:
                 cls.last_language = lang if lang in LANGUAGES else "en"
                 return text
 
-            if long:
-                text, lang = cls._pick_bn_en(
-                    model, audio, prefer=prefer if prefer in LANGUAGES else "auto")
-                return _finish(text, lang)
-
             # Forced language from Voice settings — single pass first (dual only if empty).
             if prefer in ("bn", "en"):
                 text = _one(prefer)
                 if text:
                     return _finish(text, prefer)
                 text, lang = cls._pick_bn_en(model, audio, prefer=prefer)
+                return _finish(text, lang)
+
+            if long:
+                text, lang = cls._pick_bn_en(model, audio, prefer="auto")
                 return _finish(text, lang)
 
             lang = cls.detect(model, audio)
