@@ -488,34 +488,51 @@ class TestChromeProfiles(unittest.TestCase):
         self.assertNotIn('["title"]', ident_src)
         self.assertNotIn('.get("title")', ident_src)
 
-    def test_kwin_runs_only_its_returned_script_and_skips_title_changes(self):
-        rows = [{"id": 5, "pid": 1, "title": "Inbox - Google Chrome", "desktop": "chrome-work.desktop"}]
-        with tempfile.TemporaryDirectory() as home, \
-             patch("shutil.which", return_value="/usr/bin/qdbus6"), \
-             patch("subprocess.check_output", return_value="17\n") as load, \
-             patch("subprocess.run") as run:
-            self.assertTrue(chrome_profiles.apply_kwin_window_desktops(rows, home))
-            self.assertEqual(run.call_count, 2)
-            self.assertEqual(run.call_args.args[0], ["qdbus6", "org.kde.KWin", "/Scripting/Script17", "org.kde.kwin.Script.run"])
-            run.reset_mock()
-            rows[0]["title"] = "Another tab"
-            self.assertTrue(chrome_profiles.apply_kwin_window_desktops(rows, home))
-            run.assert_not_called()
-            self.assertEqual(load.call_count, 1)
-            chrome_profiles._KWIN_APPLIED_MAPS.pop(home, None)
-            # A file left by an old watcher is not proof its script is running.
-            self.assertTrue(chrome_profiles.apply_kwin_window_desktops(rows, home))
-            self.assertEqual(load.call_count, 2)
+    def test_profile_hint_uses_required_utf8_type(self):
+        with patch("subprocess.run") as run:
+            self.assertTrue(chrome_profiles.set_window_desktop_file(17, "chrome-work.desktop", "/home/dev"))
+            self.assertEqual(run.call_args_list[0].args[0], ["xprop", "-id", "0x11", "-f", "_KDE_NET_WM_DESKTOP_FILE", "8u", "-set", "_KDE_NET_WM_DESKTOP_FILE", "chrome-work"])
+            self.assertEqual(run.call_args_list[1].args[0][5], "8s")
 
-    def test_failed_kwin_load_is_retried(self):
+    def test_profile_hints_skip_title_changes_and_retry_failures(self):
+        chrome_profiles._APPLIED_CLASS.clear()
+        rows = [{"id": 5, "title": "Inbox", "desktop": "chrome-work.desktop"}]
+        with patch.object(chrome_profiles, "read_window_desktop_hint", return_value="chrome-work"), \
+             patch.object(chrome_profiles, "set_window_desktop_file", side_effect=[False, True, True]) as publish:
+            self.assertFalse(chrome_profiles.apply_kwin_window_desktops(rows, "/home/dev"))
+            self.assertTrue(chrome_profiles.apply_kwin_window_desktops(rows, "/home/dev"))
+            rows[0]["title"] = "Another tab"
+            self.assertTrue(chrome_profiles.apply_kwin_window_desktops(rows, "/home/dev"))
+            self.assertEqual(publish.call_count, 2)
+            rows[0]["desktop"] = "chrome-personal.desktop"
+            self.assertTrue(chrome_profiles.apply_kwin_window_desktops(rows, "/home/dev"))
+            self.assertEqual(publish.call_count, 3)
+        chrome_profiles._APPLIED_CLASS.clear()
+
+    def test_browser_replacing_hint_is_repaired(self):
+        chrome_profiles._APPLIED_CLASS.clear()
         rows = [{"id": 5, "desktop": "chrome-work.desktop"}]
-        with tempfile.TemporaryDirectory() as home, \
-             patch("shutil.which", return_value="qdbus6"), \
-             patch("subprocess.check_output", side_effect=["-1\n", "8\n"]) as load, \
-             patch("subprocess.run"):
-            self.assertFalse(chrome_profiles.apply_kwin_window_desktops(rows, home))
-            self.assertTrue(chrome_profiles.apply_kwin_window_desktops(rows, home))
-            self.assertEqual(load.call_count, 2)
+        with patch.object(chrome_profiles, "read_window_desktop_hint", return_value="google-chrome"), \
+             patch.object(chrome_profiles, "set_window_desktop_file", return_value=True) as publish:
+            chrome_profiles.apply_kwin_window_desktops(rows, "/home/dev")
+            chrome_profiles.apply_kwin_window_desktops(rows, "/home/dev")
+            self.assertEqual(publish.call_count, 2)
+        chrome_profiles._APPLIED_CLASS.clear()
+
+    def test_diagnostics_reports_identity_without_page_titles(self):
+        with tempfile.TemporaryDirectory() as home:
+            desktop = Path(home) / ".local/share/applications/chrome-work.desktop"
+            desktop.parent.mkdir(parents=True)
+            desktop.write_text("[Desktop Entry]\nIcon=/tmp/work.png\n")
+            with patch.object(chrome_profiles, "get_x11_windows", return_value=[{"id": 17, "wm_class": "google-chrome", "title": "PRIVATE PAGE"}]), \
+                 patch.object(chrome_profiles, "get_chrome_profile_details", return_value={"Default": {"name": "Work", "avatar": ""}}), \
+                 patch.object(chrome_profiles, "window_icon_profile_names", return_value={17: "Work"}), \
+                 patch.object(chrome_profiles, "read_window_desktop_hint", return_value="chrome-work"), \
+                 patch("subprocess.run", return_value=Mock(stdout="active\n")):
+                report = chrome_profiles.profile_diagnostics(home)
+            self.assertEqual(report["windows"][0]["actual_utf8_hint"], "chrome-work")
+            self.assertTrue(report["windows"][0]["desktop_exists"])
+            self.assertNotIn("PRIVATE PAGE", json.dumps(report))
 
     def test_title_change_is_not_a_profile_switch(self):
         wins = [{
@@ -777,57 +794,15 @@ class TestChromeProfiles(unittest.TestCase):
             for window in windows:
                 chrome_profiles.WINDOW_PROFILE_CACHE.pop(window["id"], None)
 
-    def test_kwin_script_gives_each_window_its_own_desktop(self):
-        rows = [
-            {"id": 0x12A0, "pid": 40, "title": "Inbox - Google Chrome", "desktop": "chrome-imran-w12a0.desktop"},
-            {"id": 0x12B0, "pid": 41, "title": "Create Lab Dip - Neo Zipper ERP", "desktop": "chrome-mirza-w12b0.desktop"},
-        ]
-        by_window, by_pid, by_title = chrome_profiles.kwin_assignment_maps(rows)
-        self.assertEqual(by_window["4768"], "chrome-imran-w12a0.desktop")
-        self.assertEqual(by_window["4784"], "chrome-mirza-w12b0.desktop")
-        self.assertNotEqual(by_window["4768"], by_window["4784"])
-        script = chrome_profiles.kwin_chrome_desktop_script(by_window, by_pid, by_title)
-        self.assertIn('"chrome-imran-w12a0"', script)
-        self.assertNotIn("chrome-imran-w12a0.desktop", script)
-        self.assertIn('"chrome-mirza-w12b0"', script)
-        self.assertIn("win.desktopFileName = desk", script)
-        self.assertIn("Create Lab Dip - Neo Zipper ERP", script)
-
-    def test_kwin_script_assigns_distinct_profile_icons_and_leaves_other_apps_alone(self):
-        try:
-            from PyQt5.QtCore import QCoreApplication
-            from PyQt5.QtQml import QJSEngine
-        except ImportError:
-            QJSEngine = None
-        setup = """
-        var windows = [
-          {windowId: 11, pid: 7, caption: "New Tab", resourceClass: "google-chrome", desktopFileName: "google-chrome"},
-          {windowId: 12, pid: 7, caption: "New Tab", resourceClass: "google-chrome", desktopFileName: "google-chrome"},
-          {windowId: 13, pid: 7, caption: "New Tab", resourceClass: "devos-browser", desktopFileName: "devos-browser"}
-        ];
-        // Model Plasma 6: X11 ids are resolved by getClient, not Window.windowId.
-        var clients = {11: windows[0], 12: windows[1]};
-        windows.forEach(function(w) {delete w.windowId;});
-        var workspace = {windowList: function() {return windows;}, getClient: function(id) {return clients[id];}};
-        """
+    def test_multiple_profile_windows_receive_separate_hints_without_scripts(self):
+        chrome_profiles._APPLIED_CLASS.clear()
         rows = [{"id": 11, "pid": 7, "title": "New Tab", "desktop": "chrome-work.desktop"},
                 {"id": 12, "pid": 7, "title": "New Tab", "desktop": "chrome-personal.desktop"}]
-        script = chrome_profiles.kwin_chrome_desktop_script(*chrome_profiles.kwin_assignment_maps(rows))
-        result_expr = "JSON.stringify(windows.map(function(w) {return w.desktopFileName;}))"
-        if QJSEngine is not None:
-            app = QCoreApplication.instance() or QCoreApplication([])
-            engine = QJSEngine()
-            result = engine.evaluate(setup + script)
-            self.assertFalse(result.isError(), result.toString())
-            icons = engine.evaluate(result_expr).toString()
-        else:
-            import shutil
-            import subprocess
-            node = shutil.which("node")
-            if not node:
-                self.skipTest("No JavaScript runtime available")
-            icons = subprocess.check_output([node, "-e", setup + script + "\nconsole.log(" + result_expr + ");"], text=True)
-        self.assertEqual(json.loads(icons), ["chrome-work", "chrome-personal", "devos-browser"])
+        with patch.object(chrome_profiles, "set_window_desktop_file", return_value=True) as publish:
+            self.assertTrue(chrome_profiles.apply_kwin_window_desktops(rows, "/home/dev"))
+            self.assertEqual([call.args[:2] for call in publish.call_args_list],
+                             [(11, "chrome-work.desktop"), (12, "chrome-personal.desktop")])
+        chrome_profiles._APPLIED_CLASS.clear()
 
     def test_shared_chrome_pid_does_not_collapse_windows(self):
         rows = [

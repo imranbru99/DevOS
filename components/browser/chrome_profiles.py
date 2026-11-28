@@ -1241,30 +1241,36 @@ def _kde_desktop_file_name(desktop_slug: str) -> str:
     return name
 
 
-def set_window_desktop_file(wid, desktop_slug, home_dir=None):
-    """Point the window at a distinct .desktop so Plasma can split task icons."""
+_IDENTITY_ERRORS = set()
+
+
+def set_window_desktop_file(wid, desktop_slug, home_dir=None) -> bool:
+    """Publish the UTF8_STRING hint KWin actually reads for each X11 window."""
+    import subprocess
+    if not wid or not desktop_slug:
+        return False
+    slug = desktop_slug if desktop_slug.endswith(".desktop") else f"{desktop_slug}.desktop"
+    home = home_dir or os.path.expanduser("~")
+    absolute = os.path.join(home, ".local/share/applications", slug)
+    if not os.path.isfile(absolute):
+        absolute = f"/usr/share/applications/{slug}"
+    error_key = (int(wid), slug)
     try:
-        import subprocess
-        slug = desktop_slug if desktop_slug.endswith(".desktop") else f"{desktop_slug}.desktop"
-        # Plasma looks this name up without the suffix. Sending "x.desktop"
-        # misses the file, and the button stays the plain Chrome logo.
-        kde_name = _kde_desktop_file_name(slug)
-        home = home_dir or os.path.expanduser("~")
-        abs_desktop = os.path.join(home, ".local/share/applications", slug)
-        if not os.path.isfile(abs_desktop):
-            abs_desktop = f"/usr/share/applications/{slug}"
-        for atom, value in (
-            ("_KDE_NET_WM_DESKTOP_FILE", kde_name),
-            ("BAMF_DESKTOP_FILE_HINT", abs_desktop if os.path.isfile(abs_desktop) else slug),
+        for atom, fmt, value in (
+            ("_KDE_NET_WM_DESKTOP_FILE", "8u", _kde_desktop_file_name(slug)),
+            ("BAMF_DESKTOP_FILE_HINT", "8s", absolute),
         ):
-            subprocess.run(
-                ["xprop", "-id", hex(wid), "-f", atom, "8s", "-set", atom, value],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-    except Exception:
-        pass
+            # 8s creates STRING. KWin silently ignores that type for the KDE
+            # desktop hint. 8u creates the required UTF8_STRING.
+            subprocess.run(["xprop", "-id", hex(int(wid)), "-f", atom, fmt, "-set", atom, value],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=3)
+        _IDENTITY_ERRORS.discard(error_key)
+        return True
+    except (OSError, subprocess.SubprocessError) as error:
+        if error_key not in _IDENTITY_ERRORS:
+            print(f"Chrome task identity failed for {hex(int(wid))}: {error}", file=sys.stderr, flush=True)
+            _IDENTITY_ERRORS.add(error_key)
+        return False
 
 
 def _install_icon_name(home_dir, icon_name: str, src_48: str, src_128: str = None) -> None:
@@ -1388,114 +1394,53 @@ def kwin_assignment_maps(rows):
     return by_window, _kwin_unique_key_map(rows, "pid"), _kwin_unique_key_map(rows, "title")
 
 
-def kwin_chrome_desktop_script(by_window, by_pid=None, by_title=None) -> str:
-    """KWin script: point each Chrome window at its own taskbar .desktop.
-
-    Plasma groups by the desktop file it stored when the window opened.
-    Rewriting WM_CLASS afterwards does not split that group. Setting
-    desktopFileName does — each file has that profile's badge as Icon=.
-    """
-    def obj(mapping):
-        parts = []
-        for key, desk in (mapping or {}).items():
-            parts.append(f"{json.dumps(str(key))}: {json.dumps(_kde_desktop_file_name(str(desk)))}")
-        return "{" + ",".join(parts) + "}"
-
-    return f"""var byWindow = {obj(by_window)};
-var byPid = {obj(by_pid)};
-var byTitle = {obj(by_title)};
-function devosChromeDesk(win, forcedDesk) {{
-  if (!win) return;
-  var app = String(win.resourceClass || "").toLowerCase();
-  if (app && (app.indexOf("chrome") < 0 || app.indexOf("crx_") >= 0 || app.indexOf("windows.cloud.microsoft") >= 0)) return;
-  var desk = forcedDesk || "";
-  if (!desk) try {{
-    var id = win.windowId;
-    if (typeof id === "function") id = id();
-    id = String(id || 0);
-    if (id && id !== "0") {{
-      if (byWindow[id]) desk = byWindow[id];
-      else if (Object.keys(byWindow).length) return;
-    }}
-  }} catch (e) {{}}
-  if (!desk) {{
-    try {{
-      var pid = String(win.pid || 0);
-      if (pid && pid !== "0" && byPid[pid]) desk = byPid[pid];
-    }} catch (e2) {{}}
-  }}
-  if (!desk) {{
-    try {{
-      var title = String(win.caption || "");
-      if (title && byTitle[title]) desk = byTitle[title];
-    }} catch (e3) {{}}
-  }}
-  if (!desk) return;
-  try {{
-    if (win.desktopFileName !== desk) win.desktopFileName = desk;
-  }} catch (e4) {{}}
-}}
-function devosChromeApplyAll() {{
-  // Plasma 6 Window exposes internalId (UUID), not necessarily windowId.
-  // Resolve the X11 id via the documented Workspace API instead of guessing
-  // from a shared PID or identical tab titles.
-  if (typeof workspace.getClient === "function") {{
-    for (var xid in byWindow) {{
-      try {{ devosChromeDesk(workspace.getClient(Number(xid)), byWindow[xid]); }} catch (e) {{}}
-    }}
-  }}
-  var list = [];
-  try {{
-    if (typeof workspace.windowList === "function") list = workspace.windowList();
-    else if (typeof workspace.clientList === "function") list = workspace.clientList();
-  }} catch (e) {{ list = []; }}
-  for (var i = 0; i < list.length; i++) devosChromeDesk(list[i]);
-}}
-devosChromeApplyAll();
-try {{
-  if (workspace.windowAdded) workspace.windowAdded.connect(devosChromeDesk);
-  else if (workspace.clientAdded) workspace.clientAdded.connect(devosChromeDesk);
-}} catch (e) {{}}
-"""
+def unload_legacy_chrome_script() -> None:
+    """Remove the obsolete script without restarting KWin or the panel."""
+    import subprocess
+    bus = next((name for name in ("qdbus6", "qdbus", "qdbus-qt6") if shutil.which(name)), None)
+    if bus:
+        try:
+            subprocess.run([bus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", "devoschrometasks"],
+                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 
-_KWIN_APPLIED_MAPS = {}
+def read_window_desktop_hint(wid) -> str:
+    """Read back the value and type, so an app replacing the hint is detected."""
+    import subprocess
+    try:
+        value = subprocess.check_output(["xprop", "-id", hex(int(wid)), "_KDE_NET_WM_DESKTOP_FILE"],
+                                        text=True, stderr=subprocess.DEVNULL, timeout=3)
+        match = re.search(r'\(UTF8_STRING\)\s*=\s*"([^"]*)"', value)
+        return match.group(1) if match else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 def apply_kwin_window_desktops(rows, home_dir=None) -> bool:
-    """Apply desktop identities using only our own KWin script instance."""
-    import subprocess
+    """Compatibility entry point: publish typed hints, never mutate KWin objects."""
     home = home_dir or os.path.expanduser("~")
-    by_window, by_pid, by_title = kwin_assignment_maps(rows)
-    # Titles may change on every tab switch. Window/profile identities do not.
-    fingerprint = (tuple(sorted(by_window.items())), tuple(sorted(by_pid.items())),
-                   () if by_window else tuple(sorted(by_title.items())))
-    if _KWIN_APPLIED_MAPS.get(home) == fingerprint:
-        return True
-    bus = next((name for name in ("qdbus6", "qdbus", "qdbus-qt6") if shutil.which(name)), None)
-    if not bus:
-        return False
-    folder = Path(home) / ".config/devos"
-    path = folder / "kwin-chrome-taskbar.js"
-    plugin = "devoschrometasks"
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        path.write_text(kwin_chrome_desktop_script(by_window, by_pid, by_title), encoding="utf-8")
-        subprocess.run([bus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", plugin],
-                       check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
-        if by_window or by_pid or by_title:
-            loaded = subprocess.check_output(
-                [bus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript", str(path), plugin],
-                text=True, stderr=subprocess.DEVNULL, timeout=4).strip()
-            if not loaded.isdigit():
-                return False
-            # loadScript returns exactly our script id. Never run other scripts.
-            subprocess.run([bus, "org.kde.KWin", f"/Scripting/Script{loaded}", "org.kde.kwin.Script.run"],
-                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
-        _KWIN_APPLIED_MAPS[home] = fingerprint
-        return True
-    except (OSError, subprocess.SubprocessError):
-        return False
+    success = True
+    active = set()
+    for row in rows or []:
+        wid, desk = row.get("id"), row.get("desktop")
+        if not wid or not desk:
+            continue
+        key = f"desk:{wid}"
+        active.add(key)
+        identity = (home, desk)
+        if (_APPLIED_CLASS.get(key) == identity
+                and read_window_desktop_hint(wid) == _kde_desktop_file_name(desk)):
+            continue
+        if set_window_desktop_file(wid, desk, home):
+            _APPLIED_CLASS[key] = identity
+        else:
+            success = False
+    for key in list(_APPLIED_CLASS):
+        if isinstance(key, str) and key.startswith("desk:") and key not in active:
+            del _APPLIED_CLASS[key]
+    return success
 
 
 def set_window_wm_class(wid, class_name, class_inst=None):
@@ -3120,9 +3065,6 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
         profile_desk = f"chrome-{slug}.desktop"
         profile_path = os.path.join(home_dir, ".local/share/applications", profile_desk)
         desk = profile_desk if os.path.isfile(profile_path) else w["task_desktop"]
-        if _APPLIED_CLASS.get(f"desk:{wid}") != desk:
-            set_window_desktop_file(wid, desk, home_dir=home_dir)
-            _APPLIED_CLASS[f"desk:{wid}"] = desk
         kwin_rows.append({"id": wid, "pid": _window_pid(wid), "title": w.get("title", ""), "desktop": desk})
         set_window_icon(wid, win_icon, win_icon_128)
         shown = win_icon_128 if os.path.isfile(win_icon_128) else win_icon
@@ -3131,8 +3073,7 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
             "icon": shown if os.path.isfile(shown) else "",
             "avatar": avatar if avatar and _accept_account_photo(avatar) else "",
         })
-    # X11 hints alone do not update Plasma's compositor-owned app identity.
-    # The unchanged map is a no-op, including when only a tab title changes.
+    # Typed per-window hints update KWin without scripts or WM_CLASS changes.
     apply_kwin_window_desktops(kwin_rows, home_dir)
     # Account badges belong to windows, never the shared launcher.
     _apply_shared_launcher_icon(home_dir, open_badges)
@@ -3645,6 +3586,7 @@ def watch_chrome_windows(home_dir=None, poll_interval=None):
     # Initial sync + immediate apply so existing windows ungroup without waiting
     # for the first poll cycle. Pin the footer so a maximized window cannot cover it.
     try:
+        unload_legacy_chrome_script()
         keep_footer_visible(home_dir)
         repair_windows_app_launcher(home_dir)
         repair_user_icon_theme(home_dir)
@@ -3685,7 +3627,7 @@ def watch_chrome_windows(home_dir=None, poll_interval=None):
             if chrome_wins and now - last_icon >= 15:
                 paint_chrome_icons(home_dir, chrome_wins)
                 last_icon = now
-            sleep_for = 1.0 if (chrome_wins or ident != last_ident) else max(poll_interval, 15.0)
+            sleep_for = poll_interval if chrome_wins else max(poll_interval, 15.0)
 
         except Exception:
             sleep_for = poll_interval
@@ -3705,6 +3647,42 @@ def class_for_profile_key(profile_key: str, home_dir=None) -> str:
     return f"chrome-{slugify(name)}"
 
 
+def profile_diagnostics(home_dir=None):
+    """Read-only report: no page titles, URLs, cookies or account tokens."""
+    import subprocess
+    home = home_dir or os.path.expanduser("~")
+    windows = [w for w in get_x11_windows() if _is_profile_browser_window(w)]
+    details = get_chrome_profile_details(os.path.join(home, ".config/google-chrome"))
+    names = window_icon_profile_names(home, windows, {key: value["name"] for key, value in details.items()})
+    result = {
+        "script": str(Path(__file__).resolve()),
+        "sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "session": os.environ.get("XDG_SESSION_TYPE", ""),
+        "display": os.environ.get("DISPLAY", ""),
+        "tools": {name: shutil.which(name) for name in ("wmctrl", "xprop", "qdbus6")},
+        "profiles": [{"name": value["name"], "photo_exists": bool(value.get("avatar") and os.path.isfile(value["avatar"]))}
+                     for value in details.values()],
+        "windows": [],
+    }
+    for window in windows:
+        name = names.get(window["id"], "Chrome")
+        slug = "chrome-" + slugify(name)
+        desktop = Path(home) / ".local/share/applications" / (slug + ".desktop")
+        text = desktop.read_text(encoding="utf-8", errors="replace") if desktop.is_file() else ""
+        icon = re.search(r"(?m)^Icon=(.*)$", text)
+        result["windows"].append({"id": hex(window["id"]), "class": window.get("wm_class"),
+                                  "matched_profile": name, "expected_desktop": slug,
+                                  "actual_utf8_hint": read_window_desktop_hint(window["id"]),
+                                  "desktop_exists": desktop.is_file(), "icon": icon.group(1) if icon else ""})
+    try:
+        checked = subprocess.run(["systemctl", "--user", "is-active", "devos-browser-profiles.service"],
+                                 text=True, capture_output=True, timeout=5)
+        result["watcher"] = checked.stdout.strip()
+    except (OSError, subprocess.SubprocessError) as error:
+        result["watcher"] = str(error)
+    return result
+
+
 if __name__ == "__main__":
     action = sys.argv[1] if len(sys.argv) > 1 else "sync"
     if action == "sync":
@@ -3717,8 +3695,10 @@ if __name__ == "__main__":
     elif action == "watch":
         print("Starting DevOS Chrome Profile Watcher...")
         watch_chrome_windows()
+    elif action == "diagnose":
+        print(json.dumps(profile_diagnostics(), indent=2, ensure_ascii=False))
     elif action == "class-for":
         key = sys.argv[2] if len(sys.argv) > 2 else "Default"
         print(class_for_profile_key(key))
     else:
-        print(f"Unknown action: {action}. Use sync, apply, watch, or class-for.")
+        print(f"Unknown action: {action}. Use sync, apply, watch, diagnose, or class-for.")
