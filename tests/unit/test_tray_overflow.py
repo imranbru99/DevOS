@@ -2,6 +2,7 @@
 import importlib.machinery
 import importlib.util
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +45,34 @@ plugin=org.kde.plasma.digitalclock
 
 
 class TrayOverflowTests(unittest.TestCase):
+    def test_registry_discovers_unique_bus_names_and_custom_paths(self):
+        mod = load()
+        with patch.object(mod, "_run", return_value='as 2 ":1.42/StatusNotifierItem" ":1.43/Tray"'):
+            self.assertEqual(mod.registered_tray_endpoints(),
+                             [(":1.42", "/StatusNotifierItem"), (":1.43", "/Tray")])
+        with patch.object(mod, "registered_tray_endpoints", return_value=[(":1.43", "/Tray")]), \
+             patch.object(mod, "_run", return_value=""), \
+             patch.object(mod, "_dbus_string", side_effect=lambda service, iface, prop, path:
+                          "AnyDesk" if prop == "Id" else ""):
+            self.assertIn("AnyDesk", mod.registered_tray_ids())
+
+    def test_background_mode_applies_policy_and_retries_live_failure(self):
+        mod = load()
+        with patch.object(mod, "APPLETRC") as config, \
+             patch.object(mod, "drop_recording_microphone", return_value=0), \
+             patch.object(mod, "recording_microphone_services", return_value=[]), \
+             patch.object(mod, "desired_hidden_set", return_value={"AnyDesk", "microphone"}), \
+             patch.object(mod, "notify_running_shell") as notify, \
+             patch.object(mod, "apply_live", return_value=False) as apply:
+            config.is_file.return_value = True
+            config.read_text.return_value = SAMPLE
+            self.assertEqual(mod.once(announce=False), 0)
+            config.write_text.assert_called_once()
+            notify.assert_called_once()
+            apply.assert_called_once()
+            self.assertIn("AnyDesk", apply.call_args.args[0])
+            self.assertFalse(mod._live_done)
+
     def test_hide_list_is_written_to_the_private_containment(self):
         mod = load()
         lines = SAMPLE.splitlines(keepends=True)

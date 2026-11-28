@@ -94,10 +94,26 @@ def _run(cmd: list[str], timeout: float = 5.0) -> str:
     return ""
 
 
-def _dbus_string(service: str, iface: str, prop: str) -> str:
-    raw = _run(["busctl", "--user", "get-property", service, "/StatusNotifierItem", iface, prop])
+def _dbus_string(service: str, iface: str, prop: str, path: str = "/StatusNotifierItem") -> str:
+    raw = _run(["busctl", "--user", "get-property", service, path, iface, prop])
     match = re.search(r'"([^"]*)"', raw or "")
     return match.group(1).strip() if match else ""
+
+
+def registered_tray_endpoints() -> list[tuple[str, str]]:
+    """Read the watcher registry, including unique bus names and custom paths."""
+    raw = _run([
+        "busctl", "--user", "get-property", "org.kde.StatusNotifierWatcher",
+        "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher",
+        "RegisteredStatusNotifierItems",
+    ])
+    endpoints = []
+    for entry in re.findall(r'"([^"]+)"', raw):
+        service, separator, tail = entry.partition("/")
+        endpoint = (service, "/" + tail if separator else "/StatusNotifierItem")
+        if service and endpoint not in endpoints:
+            endpoints.append(endpoint)
+    return endpoints
 
 
 def registered_tray_ids() -> list[str]:
@@ -108,20 +124,22 @@ def registered_tray_ids() -> list[str]:
     title or icon name still says microphone. Both have to be hidden.
     """
     ids: list[str] = []
+    endpoints = registered_tray_endpoints()
     bus = _run(["busctl", "--user", "list"])
-    if not bus:
-        return ids
     for ln in bus.splitlines():
         if "StatusNotifierItem" not in ln:
             continue
-        service = ln.split()[0]
+        endpoint = (ln.split()[0], "/StatusNotifierItem")
+        if endpoint not in endpoints:
+            endpoints.append(endpoint)
+    for service, path in endpoints:
         for iface in ("org.kde.StatusNotifierItem", "org.freedesktop.StatusNotifierItem"):
-            item_id = _dbus_string(service, iface, "Id")
+            item_id = _dbus_string(service, iface, "Id", path)
             if not item_id:
                 continue
-            title = _dbus_string(service, iface, "Title")
-            icon = _dbus_string(service, iface, "IconName")
-            tip = _dbus_string(service, iface, "ToolTipTitle")
+            title = _dbus_string(service, iface, "Title", path)
+            icon = _dbus_string(service, iface, "IconName", path)
+            tip = _dbus_string(service, iface, "ToolTipTitle", path)
             blob = " ".join((item_id, title, icon, tip)).lower()
             if item_id not in ids:
                 ids.append(item_id)
@@ -769,23 +787,18 @@ def once(restart_if_changed: bool = True, announce: bool = False) -> int:
         complete = policy_is_complete(lines, hidden)
         del restart_if_changed
         signature = frozenset(hidden)
-        if announce:
-            if not complete or not _microphone_disabled(lines):
-                new_lines = write_policy(lines, hidden)
-                new_raw = "".join(new_lines)
-                if new_raw != raw:
-                    APPLETRC.write_text(new_raw, encoding="utf-8")
-                    lines = new_lines
-            if _panel_can_hide(lines):
-                pin_footer()
-            if _notified_for != signature:
-                notify_running_shell(lines, hidden)
-                _notified_for = signature
-            if apply_live(hidden):
-                _live_done = True
-        else:
+        if not complete or not _microphone_disabled(lines):
+            new_lines = write_policy(lines, hidden)
+            new_raw = "".join(new_lines)
+            if new_raw != raw:
+                APPLETRC.write_text(new_raw, encoding="utf-8")
+                lines = new_lines
+        if _panel_can_hide(lines):
+            pin_footer()
+        if _notified_for != signature:
+            notify_running_shell(lines, hidden)
             _notified_for = signature
-            _live_done = True
+        _live_done = apply_live(hidden)
         if announce:
             if removed and gone:
                 detail = "removed"
@@ -803,7 +816,7 @@ def once(restart_if_changed: bool = True, announce: bool = False) -> int:
     return 0
 
 
-def watch(interval: float = 25.0) -> int:
+def watch(interval: float = 2.0) -> int:
     once(restart_if_changed=True)
     drop_recording_microphone()
     seen: set[str] = set()
