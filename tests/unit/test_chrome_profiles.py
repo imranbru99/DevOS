@@ -229,7 +229,7 @@ class TestChromeProfiles(unittest.TestCase):
             os.makedirs(marker_dir, exist_ok=True)
             with open(os.path.join(marker_dir, ".devos-chrome-badge"), "w", encoding="utf-8") as handle:
                 handle.write(badge_file)
-            self.assertEqual(chrome_profiles._launcher_icon_line(tmp_home), badge_file)
+            self.assertEqual(chrome_profiles._launcher_icon_line(tmp_home), "google-chrome")
             menu = chrome_profiles.repair_windows_app_launcher(tmp_home)
             body = open(menu, encoding="utf-8").read()
             self.assertIn("Exec=/usr/local/bin/devos-windows-app", body)
@@ -338,108 +338,50 @@ class TestChromeProfiles(unittest.TestCase):
             self.assertTrue(pol.get("BrowserGuestModeEnabled"))
             self.assertTrue(pol.get("BrowserAddPersonEnabled"))
 
-    def test_plasma_launchers_windows_style_profile_pins(self):
-        with tempfile.TemporaryDirectory() as tmp_home:
-            cfg_dir = os.path.join(tmp_home, ".config")
-            apps = os.path.join(tmp_home, ".local/share/applications")
-            os.makedirs(cfg_dir, exist_ok=True)
-            os.makedirs(apps, exist_ok=True)
-            for slug in ("work", "mirza"):
-                open(os.path.join(apps, f"chrome-{slug}.desktop"), "w", encoding="utf-8").write("[Desktop Entry]\n")
-            appletsrc = os.path.join(cfg_dir, "plasma-org.kde.plasma.desktop-appletsrc")
-            with open(appletsrc, "w", encoding="utf-8") as handle:
-                handle.write(
-                    "[Containments][3][Applets][6]\n"
-                    "plugin=org.kde.plasma.icontasks\n"
-                    "\n"
-                    "[Containments][3][Applets][6][Configuration][General]\n"
-                    "launchers=applications:devos-search.desktop,applications:devos-browser.desktop\n"
-                    "groupingStrategy=1\n"
-                    "separateLaunchers=false\n"
-                )
-            # Open profiles → hide DevOS Browser pin, show avatar pins (Guest included).
-            open(os.path.join(apps, "chrome-guest.desktop"), "w", encoding="utf-8").write(
-                "[Desktop Entry]\n"
-            )
-            ok = chrome_profiles.sync_plasma_profile_launchers(tmp_home, ["work", "mirza", "guest"])
-            self.assertTrue(ok)
-            text = open(appletsrc, encoding="utf-8").read()
-            self.assertIn("applications:chrome-work.desktop", text)
-            self.assertIn("applications:chrome-mirza.desktop", text)
-            self.assertIn("applications:chrome-guest.desktop", text)
-            self.assertNotIn("applications:devos-browser.desktop", text)
-            self.assertIn("separateLaunchers=true", text)
-            self.assertIn("groupingStrategy=0", text)
-            self.assertIn("groupPopups=false", text)
-            self.assertIn("applications:devos-search.desktop", text)
-            # Per-window desktops take priority (Plasma paints these icons, not gray person).
-            open(os.path.join(apps, "chrome-work-w1a2.desktop"), "w", encoding="utf-8").write(
-                "[Desktop Entry]\n"
-            )
-            open(os.path.join(apps, "chrome-work-w3b4.desktop"), "w", encoding="utf-8").write(
-                "[Desktop Entry]\n"
-            )
-            ok = chrome_profiles.sync_plasma_profile_launchers(
-                tmp_home,
-                ["work"],
-                window_desktops=["chrome-work-w1a2.desktop", "chrome-work-w3b4.desktop"],
-            )
-            self.assertTrue(ok)
-            text = open(appletsrc, encoding="utf-8").read()
-            self.assertIn("applications:chrome-work-w1a2.desktop", text)
-            self.assertIn("applications:chrome-work-w3b4.desktop", text)
-            self.assertNotIn("applications:chrome-work.desktop,", text + ",")
-            # All closed → the browser icon leaves. Other pins stay.
-            ok = chrome_profiles.sync_plasma_profile_launchers(tmp_home, [])
-            self.assertTrue(ok)
-            text = open(appletsrc, encoding="utf-8").read()
-            self.assertIn("applications:devos-search.desktop", text)
-            self.assertNotIn("devos-browser.desktop", text)
-            self.assertNotIn("chrome-work-w1a2.desktop", text)
+    def test_user_pins_survive_window_open_and_close(self):
+        pins = ["applications:devos-search.desktop", "applications:google-chrome.desktop",
+                "applications:devos-browser.desktop", "applications:chrome-work.desktop"]
+        for windows in ([], [{"id": 17, "wm_class": "google-chrome"}]):
+            self.assertEqual(chrome_profiles._reconcile_launcher_entries(pins, windows, ""), pins)
+        self.assertEqual(chrome_profiles._reconcile_launcher_entries([], [], ""), [])
+        self.assertFalse(chrome_profiles._is_chrome_launcher("applications:devos-browser.desktop"))
 
-    def test_closed_chrome_window_leaves_the_taskbar(self):
-        existing = [
-            "applications:devos-search.desktop",
-            "applications:chrome-work-w11.desktop",
-            "applications:chrome-mirza-w22.desktop",
-            "applications:devos-browser.desktop",
-        ]
-        idle = "applications:devos-browser.desktop"
-        still_open = chrome_profiles._reconcile_launcher_entries(
-            existing, [{"id": 0x11, "wm_class": "chrome-work-w11"}], idle
-        )
-        self.assertIn("applications:chrome-work-w11.desktop", still_open)
-        self.assertNotIn("applications:chrome-mirza-w22.desktop", still_open)
-        self.assertIn("applications:devos-search.desktop", still_open)
-        # The window is still the normal Chrome class. Keep that button and
-        # put the photo on it. A second pin was the plain logo beside it.
-        separate = chrome_profiles._reconcile_launcher_entries(
-            existing,
-            [
-                {"id": 0x11, "wm_class": "google-chrome.Google-chrome", "task_desktop": "chrome-work-w11.desktop"},
-                {"id": 0x22, "wm_class": "google-chrome.Google-chrome", "task_desktop": "chrome-mirza-w22.desktop"},
-            ],
-            idle,
-        )
-        self.assertIn("applications:devos-browser.desktop", separate)
-        self.assertNotIn("applications:chrome-work-w11.desktop", separate)
-        self.assertNotIn("applications:chrome-mirza-w22.desktop", separate)
-        self.assertNotIn(
-            "applications:devos-browser.desktop",
-            chrome_profiles._reconcile_launcher_entries(
-                existing, [{"id": 0x11, "wm_class": "chrome-work-w11"}], idle
-            ),
-        )
-        closed = chrome_profiles._reconcile_launcher_entries(existing, [], idle)
-        self.assertEqual(closed, ["applications:devos-search.desktop"])
-        live = inspect.getsource(chrome_profiles.apply_plasma_launchers_live)
-        self.assertNotIn("var panels = panels()", live)
-        self.assertNotIn("reloadConfig", live)
-        self.assertIn("devos-launchers-ok", live)
-        self.assertIn('writeConfig("launchers", parts)', live)
-        watch_src = inspect.getsource(chrome_profiles.watch_chrome_windows)
-        self.assertIn("publish_chrome_task_launchers", watch_src)
-        self.assertIn("if publish_chrome_task_launchers", watch_src)
+    def test_old_window_pins_migrate_to_chrome_without_changing_native_browser(self):
+        pins = ["applications:chrome-work-w11.desktop", "applications:chrome-mirza-w22.desktop",
+                "applications:devos-browser.desktop"]
+        self.assertEqual(chrome_profiles._reconcile_launcher_entries(pins, [], "applications:devos-browser.desktop"),
+                         ["applications:google-chrome.desktop", "applications:devos-browser.desktop"])
+
+    def test_legacy_shortcut_icons_are_repaired_without_touching_profile_shortcuts(self):
+        with tempfile.TemporaryDirectory() as home:
+            apps = Path(home) / ".local/share/applications"
+            desktop = Path(home) / "Desktop"
+            apps.mkdir(parents=True)
+            desktop.mkdir()
+            stock = apps / "google-chrome.desktop"
+            generic = desktop / "Chrome.desktop"
+            profile = desktop / "Work.desktop"
+            stock.write_text("[Desktop Entry]\nIcon=/old/photo.png\nExec=google-chrome\n")
+            generic.write_text(stock.read_text())
+            profile.write_text('[Desktop Entry]\nIcon=/old/photo.png\nExec=google-chrome --profile-directory="Profile 1"\n')
+            with patch.object(chrome_profiles, "_user_desktop_dirs", return_value=[str(desktop)]):
+                self.assertTrue(chrome_profiles._release_shared_chrome_icons(home))
+                self.assertFalse(chrome_profiles._release_shared_chrome_icons(home))
+            self.assertIn("Icon=google-chrome", stock.read_text())
+            self.assertIn("Icon=google-chrome", generic.read_text())
+            self.assertIn("Icon=/old/photo.png", profile.read_text())
+
+    def test_shared_icon_repair_never_publishes_an_account_photo(self):
+        with patch.object(chrome_profiles, "restore_devos_browser_identity"), \
+             patch.object(chrome_profiles, "_release_shared_chrome_icons") as repair, \
+             patch.object(chrome_profiles, "_restore_theme_chrome_icon"), \
+             patch.object(chrome_profiles, "_restore_desktop_icons"), \
+             patch.object(chrome_profiles, "_install_theme_chrome_icon") as install, \
+             patch.object(chrome_profiles, "_point_shared_launchers") as point:
+            chrome_profiles._apply_shared_launcher_icon("/tmp/home", [{"icon": "photo.png"}])
+            repair.assert_called_once_with("/tmp/home")
+            install.assert_not_called()
+            point.assert_not_called()
 
     def test_native_browser_shortcut_keeps_its_own_icon(self):
         from PIL import Image as PILImage
@@ -508,7 +450,8 @@ class TestChromeProfiles(unittest.TestCase):
                 chrome_profiles.sync_plasma_profile_launchers(tmp_home, ["work"])
                 live.assert_not_called()
                 text = open(appletsrc, encoding="utf-8").read()
-                self.assertIn("applications:chrome-work.desktop", text)
+                self.assertIn("applications:devos-browser.desktop", text)
+                self.assertNotIn("applications:chrome-work.desktop", text)
                 chrome_profiles.sync_plasma_profile_launchers(tmp_home, ["work"])
                 live.assert_not_called()
 
