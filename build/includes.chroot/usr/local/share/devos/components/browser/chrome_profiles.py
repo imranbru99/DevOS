@@ -13,14 +13,45 @@ Uses distinct WM classes (chrome-<profile>) and Plasma Icon Tasks launcher swap.
 import ctypes
 import glob
 import hashlib
+import io
 import json
 import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
+
+
+def _write_icon_bytes(path, body):
+    """Publish complete icon files and avoid triggering reloads for identical bytes."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_file() and target.read_bytes() == body:
+        return
+    fd, temporary = tempfile.mkstemp(prefix=".devos-icon-", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(body)
+            handle.flush()
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, target)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _save_icon(image, path):
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    _write_icon_bytes(path, buffer.getvalue())
+
+
+def _copy_icon(source, destination):
+    if os.path.abspath(source) != os.path.abspath(destination):
+        _write_icon_bytes(destination, Path(source).read_bytes())
 
 
 def get_chrome_profiles(config_dir=None):
@@ -348,7 +379,7 @@ def _cached_account_picture(config_dir: str, profile_key: str, url: str) -> str:
         part = dest + ".part"
         with open(part, "wb") as handle:
             handle.write(blob)
-        Image.open(part).convert("RGBA").save(dest, format="PNG")
+        _save_icon(Image.open(part).convert("RGBA"), dest)
         os.remove(part)
         with open(meta, "w", encoding="utf-8") as handle:
             handle.write(url)
@@ -634,11 +665,11 @@ def generate_badged_icon(name, output_48, output_128=None, base_icon=None, avata
     draw = ImageDraw.Draw(img)
     if avatar_path and _accept_account_photo(avatar_path) and _draw_photo_badge(img, avatar_path):
         os.makedirs(os.path.dirname(os.path.abspath(output_48)), exist_ok=True)
-        img.resize((48, 48), Image.Resampling.LANCZOS).save(output_48, format="PNG")
+        _save_icon(img.resize((48, 48), Image.Resampling.LANCZOS), output_48)
         _write_badge_stamp(output_48, avatar_path)
         if output_128:
             os.makedirs(os.path.dirname(os.path.abspath(output_128)), exist_ok=True)
-            img.save(output_128, format="PNG")
+            _save_icon(img, output_128)
             _write_badge_stamp(output_128, avatar_path)
         return
 
@@ -670,12 +701,12 @@ def generate_badged_icon(name, output_48, output_128=None, base_icon=None, avata
 
     os.makedirs(os.path.dirname(os.path.abspath(output_48)), exist_ok=True)
     img_48 = img.resize((48, 48), Image.Resampling.LANCZOS)
-    img_48.save(output_48, format="PNG")
+    _save_icon(img_48, output_48)
     _write_badge_stamp(output_48, None)
 
     if output_128:
         os.makedirs(os.path.dirname(os.path.abspath(output_128)), exist_ok=True)
-        img.save(output_128, format="PNG")
+        _save_icon(img, output_128)
         _write_badge_stamp(output_128, None)
 
 
@@ -1004,7 +1035,7 @@ X-DevOS-ChromeProfile=true
         ):
             try:
                 if stock and os.path.isfile(stock):
-                    shutil.copyfile(stock, dest)
+                    _copy_icon(stock, dest)
                 else:
                     generate_badged_icon("Chrome", dest, None, avatar_path=None)
             except OSError:
@@ -1133,6 +1164,9 @@ def set_window_icon(wid, icon_path_48, icon_path_128=None):
         ]
         x11.XChangeProperty.restype = ctypes.c_int
         x11.XFlush.argtypes = [ctypes.c_void_p]
+        x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        x11.XSetErrorHandler.argtypes = [ctypes.c_void_p]
+        x11.XSetErrorHandler.restype = ctypes.c_void_p
         x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
 
         disp_name = os.environ.get("DISPLAY")
@@ -1155,18 +1189,27 @@ def set_window_icon(wid, icon_path_48, icon_path_128=None):
             return
 
         c_data = (ctypes.c_ulong * len(pixels))(*pixels)
-        x11.XChangeProperty(
-            display,
-            ctypes.c_ulong(int(wid)),
-            net_wm_icon,
-            cardinal,
-            32,
-            0,  # PropModeReplace
-            ctypes.cast(c_data, ctypes.c_void_p),
-            len(pixels),
-        )
-        x11.XFlush(display)
-        x11.XCloseDisplay(display)
+        # A window can close after wmctrl enumerates it. Xlib's default
+        # BadWindow handler terminates the process, bypassing Python except.
+        error_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+        error_handler = error_type(lambda _display, _error: 0)
+        previous_handler = x11.XSetErrorHandler(ctypes.cast(error_handler, ctypes.c_void_p))
+        try:
+            x11.XChangeProperty(
+                display,
+                ctypes.c_ulong(int(wid)),
+                net_wm_icon,
+                cardinal,
+                32,
+                0,  # PropModeReplace
+                ctypes.cast(c_data, ctypes.c_void_p),
+                len(pixels),
+            )
+            # Drain asynchronous errors while our callback is still alive.
+            x11.XSync(display, False)
+        finally:
+            x11.XCloseDisplay(display)
+            x11.XSetErrorHandler(previous_handler)
     except Exception:
         pass
 
@@ -1244,7 +1287,7 @@ def _install_icon_name(home_dir, icon_name: str, src_48: str, src_128: str = Non
         dest = os.path.join(dest_dir, f"{icon_name}.png")
         try:
             if os.path.abspath(src) != os.path.abspath(dest):
-                shutil.copyfile(src, dest)
+                _copy_icon(src, dest)
         except OSError:
             pass
     # A copied file is enough. Rebuilding the icon cache here used to run on
@@ -2984,9 +3027,9 @@ def apply_window_profiles(home_dir=None, panel=True):
         win_icon_128 = os.path.join(icons_dir_128, f"{class_name}.png")
         try:
             if not _badge_is_current(win_icon_48, avatar):
-                shutil.copyfile(prof_icon_48, win_icon_48)
+                _copy_icon(prof_icon_48, win_icon_48)
             if not _badge_is_current(win_icon_128, avatar):
-                shutil.copyfile(prof_icon_128, win_icon_128)
+                _copy_icon(prof_icon_128, win_icon_128)
         except OSError:
             win_icon_48, win_icon_128 = prof_icon_48, prof_icon_128
         _install_icon_name(home_dir, class_name, win_icon_48, win_icon_128)
@@ -3196,9 +3239,9 @@ def refresh_open_profile_icons(home_dir, chrome_wins) -> None:
         win_icon_128 = os.path.join(icons_128, f"{class_name}.png")
         try:
             if os.path.isfile(icon_48) and os.path.abspath(icon_48) != os.path.abspath(win_icon):
-                shutil.copyfile(icon_48, win_icon)
+                _copy_icon(icon_48, win_icon)
             if os.path.isfile(icon_128) and os.path.abspath(icon_128) != os.path.abspath(win_icon_128):
-                shutil.copyfile(icon_128, win_icon_128)
+                _copy_icon(icon_128, win_icon_128)
         except OSError:
             win_icon = icon_48
             win_icon_128 = icon_128
@@ -3470,7 +3513,7 @@ def _install_theme_chrome_icon(home_dir: str, badge_path: str) -> None:
                 except OSError:
                     pass
             try:
-                img.resize((size, size), Image.Resampling.LANCZOS).save(dest, format="PNG")
+                _save_icon(img.resize((size, size), Image.Resampling.LANCZOS), dest)
             except OSError:
                 return
     try:

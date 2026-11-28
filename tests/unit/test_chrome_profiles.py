@@ -1,9 +1,10 @@
 import inspect
 import json
 import os
+from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys_path = os.path.join(ROOT, "components", "browser")
@@ -14,6 +15,49 @@ import chrome_profiles
 
 
 class TestChromeProfiles(unittest.TestCase):
+    def test_icon_publication_is_atomic_and_skips_identical_updates(self):
+        with tempfile.TemporaryDirectory() as home:
+            target = Path(home) / "icon.png"
+            target.write_bytes(b"old")
+            original_replace = os.replace
+            observed = []
+            def replace(source, destination):
+                observed.append((target.read_bytes(), Path(source).read_bytes()))
+                original_replace(source, destination)
+            with patch.object(chrome_profiles.os, "replace", side_effect=replace):
+                chrome_profiles._write_icon_bytes(target, b"complete PNG bytes")
+                chrome_profiles._write_icon_bytes(target, b"complete PNG bytes")
+            self.assertEqual(observed, [(b"old", b"complete PNG bytes")])
+            self.assertEqual(target.read_bytes(), b"complete PNG bytes")
+            self.assertEqual(list(Path(home).glob(".devos-icon-*")), [])
+
+    def test_failed_icon_publication_preserves_original(self):
+        with tempfile.TemporaryDirectory() as home:
+            target = Path(home) / "icon.png"
+            target.write_bytes(b"old")
+            with patch.object(chrome_profiles.os, "replace", side_effect=OSError("read-only")):
+                with self.assertRaises(OSError):
+                    chrome_profiles._write_icon_bytes(target, b"new")
+            self.assertEqual(target.read_bytes(), b"old")
+            self.assertEqual(list(Path(home).glob(".devos-icon-*")), [])
+
+    def test_closed_window_errors_are_drained_before_restoring_handler(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as home:
+            icon = os.path.join(home, "icon.png")
+            Image.new("RGBA", (2, 2), "red").save(icon)
+            x11 = Mock()
+            x11.XOpenDisplay.return_value = 123
+            x11.XInternAtom.return_value = 1
+            x11.XSetErrorHandler.side_effect = [None, None]
+            with patch.object(chrome_profiles.ctypes, "CDLL", return_value=x11):
+                chrome_profiles.set_window_icon(999, icon)
+            names = [call[0] for call in x11.mock_calls]
+            self.assertLess(names.index("XSetErrorHandler"), names.index("XChangeProperty"))
+            self.assertLess(names.index("XChangeProperty"), names.index("XSync"))
+            self.assertLess(names.index("XSync"), names.index("XCloseDisplay"))
+            self.assertEqual(x11.XSetErrorHandler.call_count, 2)
+
     def test_watcher_refresh_and_repaint_keep_shared_process_profiles_separate(self):
         windows = [
             {"id": 9101, "title": "Inbox - Google Chrome", "wm_class": "google-chrome"},

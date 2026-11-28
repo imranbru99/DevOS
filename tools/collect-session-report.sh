@@ -36,6 +36,10 @@ capture() {
     capture "Kernel incident journal" "${PRIV[@]}" journalctl -k --since "$SINCE" --until "$UNTIL" -n 1200 --no-pager -o short-iso
     capture "OOM services" "${PRIV[@]}" journalctl -u systemd-oomd -u earlyoom --since "$SINCE" --until "$UNTIL" -n 400 --no-pager -o short-iso
     capture "Crash metadata" "${PRIV[@]}" coredumpctl list --since "$SINCE" --until "$UNTIL" --no-pager
+    capture "Coredump journal metadata" "${PRIV[@]}" journalctl -t systemd-coredump --since "$SINCE" --until "$UNTIL" -n 200 --no-pager -o short-iso
+    capture "Crash handler configuration" sh -c 'cat /proc/sys/kernel/core_pattern; command -v coredumpctl; ls -lh /var/crash /var/lib/systemd/coredump'
+    capture "Compositor journal" journalctl --user -u plasma-kwin_wayland.service --since "$SINCE" --until "$UNTIL" -n 250 --no-pager -o short-iso
+    capture "Compositor and icon library packages" dpkg-query -W kwin-wayland libkf6iconthemes6 libkf6iconwidgets6
     capture "Previous boot final warnings" "${PRIV[@]}" journalctl -b -1 -p warning -n 300 --no-pager -o short-iso
     capture "System failed services" systemctl --failed --no-pager
     capture "User failed services" systemctl --user --failed --no-pager
