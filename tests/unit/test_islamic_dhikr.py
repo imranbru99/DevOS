@@ -98,6 +98,62 @@ class DhikrTests(unittest.TestCase):
             self.assertEqual(n.due_events(events, self.now(), n.load_dhikr_fired()), [])
             self.assertEqual(n.load_dhikr_fired(), {due[0].key})
 
+    def test_daily_readings_and_prayer_survive_restart_without_replay(self):
+        now = self.now(10, 2)
+        settings = self.settings(daily_text=True, daily_time='09:00')
+        events = n.build_events(now, settings, self.times)
+        daily = [e for e in n.due_events(events, now, set()) if e.kind in ('ayah', 'hadith')]
+        self.assertEqual({e.kind for e in daily}, {'ayah', 'hadith'})
+        with tempfile.TemporaryDirectory() as home, patch.object(n, 'dhikr_state_path', return_value=str(Path(home)/'state.json')):
+            prayer = n.Event(now, 'prayer', 'dhuhr')
+            n.save_fired({e.key for e in daily} | {prayer.key})
+            self.assertFalse(n.due_events(daily+[prayer], now, n.load_fired()))
+            self.assertEqual(Path(n.dhikr_state_path()).stat().st_mode & 0o777, 0o600)
+            # Hourly dhikr still advances independently after daily catch-up.
+            later = self.now(11)
+            due = n.due_events(n.build_events(later, settings, self.times), later, n.load_fired())
+            self.assertEqual([e.kind for e in due], ['dhikr'])
+
+    def test_editing_daily_clock_does_not_replay_but_tomorrow_still_fires(self):
+        first = n.Event(self.now(9), 'ayah')
+        edited = n.Event(self.now(10), 'ayah')
+        tomorrow = n.Event(self.now(10)+dt.timedelta(days=1), 'ayah')
+        self.assertEqual(first.key, edited.key)
+        self.assertNotEqual(first.key, tomorrow.key)
+        fired = n.prune_fired({first.key}, self.now(10))
+        self.assertFalse(n.due_events([edited], self.now(10), fired))
+        self.assertEqual(n.due_events([tomorrow], tomorrow.when, fired), [tomorrow])
+        self.assertFalse(n.prune_fired(fired, self.now(10)+dt.timedelta(days=4)))
+
+    def test_old_daily_keys_migrate_and_bad_records_are_ignored(self):
+        import json
+        old = 'ayah::'+self.now(9).isoformat()
+        values = [old, 'dhikr:old-name:'+self.now().isoformat(), 'ayah:day:bad',
+                  'prayer:x:2026-11-29T10:00:00', None, 'unknown:x:bad']
+        with tempfile.TemporaryDirectory() as home, patch.object(n, 'dhikr_state_path', return_value=str(Path(home)/'state.json')):
+            Path(n.dhikr_state_path()).write_text(json.dumps(values))
+            self.assertEqual(n.load_fired(), {n.Event(self.now(9), 'ayah').key,
+                                             n.Event(self.now(), 'dhikr', 'new-name').key})
+
+    def test_duplicate_notifier_is_refused_and_lock_releases_after_exit(self):
+        import os
+        with tempfile.TemporaryDirectory() as home, patch.object(n, 'dhikr_state_path', return_value=str(Path(home)/'state.json')):
+            first = n.acquire_notifier_lock()
+            try:
+                self.assertIsNotNone(first)
+                self.assertIsNone(n.acquire_notifier_lock())
+                with patch.object(n, '_run_loop') as run:
+                    n.run()
+                    run.assert_not_called()
+            finally:
+                os.close(first)
+            with patch.object(n, '_run_loop', side_effect=RuntimeError('simulated exit')):
+                with self.assertRaises(RuntimeError):
+                    n.run()
+            again = n.acquire_notifier_lock()
+            self.assertIsNotNone(again)
+            os.close(again)
+
     def test_delivery_matches_visible_text_and_arabic_voice(self):
         event = next(event for event in n.build_events(self.now(), self.settings(), self.times) if event.kind == 'dhikr')
         item = next(item for item in n.dhikr.DHIKR if item['id'] == event.prayer)
