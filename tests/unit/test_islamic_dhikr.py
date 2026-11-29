@@ -45,6 +45,22 @@ class DhikrTests(unittest.TestCase):
         for hour in range(72):
             self.assertEqual(n.dhikr.for_time(self.now() + dt.timedelta(hours=hour))['category'], 'general')
 
+    def test_quiet_checkbox_allows_night_and_preserves_saved_times(self):
+        night = self.now(hour=23)
+        enabled = self.settings(dhikr_quiet_enabled=True)
+        disabled = self.settings(dhikr_quiet_enabled=False)
+        self.assertFalse(any(e.kind == 'dhikr' and e.when == night for e in n.build_events(night, enabled, self.times)))
+        self.assertTrue(any(e.kind == 'dhikr' and e.when == night for e in n.build_events(night, disabled, self.times)))
+        with tempfile.TemporaryDirectory() as home:
+            path = str(Path(home) / 'settings.json')
+            n.save_settings(disabled, path)
+            saved = n.load_settings(path)
+            self.assertFalse(saved['dhikr_quiet_enabled'])
+            self.assertEqual(saved['dhikr_quiet_start'], '22:00')
+            import json
+            Path(path).write_text(json.dumps({'dhikr_quiet_start': '00:00', 'dhikr_quiet_end': '00:00'}))
+            self.assertFalse(n.load_settings(path)['dhikr_quiet_enabled'])
+
     def test_search_and_category_filters(self):
         self.assertEqual(len(n.dhikr.search(category='after_prayer')), 4)
         self.assertEqual(n.dhikr.search('knowledge')[0]['id'], 'increase-knowledge')

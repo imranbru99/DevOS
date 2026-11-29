@@ -68,6 +68,7 @@ DEFAULTS = {
     "play_sound": True,          # chime / adhan for prayer and daily alerts
     "hourly_dhikr": True,       # personal reminder, not a prescribed worship schedule
     "dhikr_speak": True,       # short Arabic speech, independent of daily-text speech
+    "dhikr_quiet_enabled": True,
     "dhikr_quiet_start": "22:00",
     "dhikr_quiet_end": "07:00",
     "speak": True,               # speak prayer name and daily text
@@ -91,6 +92,8 @@ def load_settings(path=None):
             stored = json.load(fh)
         if isinstance(stored, dict):
             data.update({k: v for k, v in stored.items() if k in DEFAULTS})
+            if "dhikr_quiet_enabled" not in stored:
+                data["dhikr_quiet_enabled"] = data["dhikr_quiet_start"] != data["dhikr_quiet_end"]
     except (OSError, ValueError):
         pass
     if data["method"] not in pt.METHODS:
@@ -200,7 +203,7 @@ def build_events(now, settings, times_fn=None):
         occupied = [event.when for event in events]
         while at < stop:
             local = at.astimezone(tz)
-            if (not dhikr.quiet_at(local, settings.get("dhikr_quiet_start", "22:00"), settings.get("dhikr_quiet_end", "07:00"))
+            if ((not settings.get("dhikr_quiet_enabled", True) or not dhikr.quiet_at(local, settings.get("dhikr_quiet_start", "22:00"), settings.get("dhikr_quiet_end", "07:00")))
                     and all(abs((at - other).total_seconds()) > 300 for other in occupied)):
                 item = dhikr.for_time(at)
                 events.append(Event(at, "dhikr", item["id"], "Dhikr · " + item["transliteration"],
