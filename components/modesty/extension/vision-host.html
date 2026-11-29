@@ -114,10 +114,9 @@ function detectFaces(img) {
     }
   };
   take(img, 0, 0, w, h);
-  const biggest = found.reduce((m, f) => Math.max(m, (f.box && f.box.height) || 0), 0);
   // A close-up already fills the frame. A smaller face means a scene shot,
   // so keep looking — the other person may be the one who must be blurred.
-  if (h > 0 && biggest / h >= 0.18) return found;
+  // Always scan the bounded tile set: a large face does not clear other regions.
   const tiles = (globalThis.ModestyRules && ModestyRules.faceTiles(w, h)) || [];
   for (const tile of tiles) {
     const canvas = document.createElement('canvas');

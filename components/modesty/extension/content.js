@@ -349,6 +349,11 @@
       setBlurred(el, true);
       return;
     }
+    if (el.tagName === 'VIDEO' && R.shieldVideo(settings)) {
+      st.result = result;
+      setBlurred(el, true);
+      return;
+    }
     st.result = result;
     if (!result || !result.ok) {
       st.generation = (st.generation || 0) + 1;
@@ -501,11 +506,24 @@
     videos.add(v);
     tracked.add(v);
     info.set(v, info.get(v) || { blurred: false });
-    const restart = () => { resetToPending(v); const st = info.get(v); st.lastSample = 0; sampleVideo(v); };
+    const restart = () => {
+      resetToPending(v);
+      const st = info.get(v);
+      st.lastSample = 0;
+      if (R.shieldVideo(settings)) setBlurred(v, true);
+      sampleVideo(v);
+    };
+    if (R.shieldVideo(settings)) setBlurred(v, true);
     v.addEventListener('loadstart', restart);
     v.addEventListener('emptied', restart);
     v.addEventListener('loadeddata', () => sampleVideo(v));
-    v.addEventListener('seeked', () => { resetToPending(v); const st = info.get(v); st.lastSample = 0; sampleVideo(v); });
+    v.addEventListener('seeked', () => {
+      // Seeking the same clip must not clear a confirmed blur.
+      const st = info.get(v);
+      st.pauseTries = 0;
+      st.lastSample = 0;
+      sampleVideo(v);
+    });
     v.addEventListener('play', () => sampleVideo(v));
     if (v.readyState >= 2) sampleVideo(v);
     else checkPoster(v);
@@ -563,7 +581,10 @@
   }
 
   function sampleVideo(v) {
-    if (!settings.enabled || !v.isConnected) return;
+    if (!settings.enabled || !v.isConnected || document.hidden) return;
+    if (R.shieldVideo(settings)) { setBlurred(v, true); return; }
+    const visible = v.getBoundingClientRect();
+    if (visible.bottom <= 0 || visible.right <= 0 || visible.top >= innerHeight || visible.left >= innerWidth) return;
     const st = info.get(v);
     if (!st || st.sampling || st.lockedBlur || v.readyState < 2) return;
     const now = performance.now();
@@ -772,7 +793,10 @@
     for (const el of tracked) {
       if (!el.isConnected) { tracked.delete(el); continue; }
       const st = info.get(el);
-      if (st && st.result) applyResult(el, st.result);
+      if (el.tagName === 'VIDEO') {
+        applyResult(el, st && st.result);
+        if (!R.shieldVideo(settings)) sampleVideo(el);
+      } else if (st && st.result) applyResult(el, st.result);
     }
   }
 

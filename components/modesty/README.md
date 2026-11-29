@@ -49,7 +49,7 @@ sudo devos-modesty status
 sudo devos-modesty disable
 ```
 
-Re-enabling repacks version 1.3.3 and refreshes browser policy. Fully quit and
+Re-enabling repacks version 1.3.4 and refreshes browser policy. Fully quit and
 reopen Chrome so the new extension loads. A signing key is created per device in
 `/var/lib/devos-modesty/key.pem`, preserved across disable/re-enable. An existing
 local legacy key is reused so its extension ID does not change.
@@ -73,3 +73,27 @@ mock detector results, not an accuracy benchmark. Model initialization is also
 checked separately in Chrome with only local resources.
 
 See `THIRD_PARTY.txt` for the pinned runtimes, model provenance and licenses.
+
+## Video coverage in 1.3.4
+
+The bounded multi-scale scan now checks small corner/inset clips even when a
+large face was already found elsewhere. The tiny-face fallback also runs when
+the first pass has faces but no qualifying match. Seeking within a confirmed
+blurred clip keeps its blur; loading another clip resets the old decision.
+Off-screen videos are not sampled, and at most two pixel jobs are admitted by
+the service worker at a time; busy frames retry rather than growing a queue.
+These are coverage fixes, not a new model or a measured accuracy improvement.
+Darkness, occlusion, small faces and scenes without a usable face can still be
+missed by the automatic women filter.
+
+For stronger protection, open the extension popup and check **Blur all videos
+(strict)**. This immediately blurs all video elements, including pending frames
+and detector failures, without guessing age or gender. It is optional and also
+blurs videos of men, text and scenery. Unchecking restores the normal detection
+rules. It does not cover animated GIFs, canvas players or media embedded as
+backgrounds. No picture is uploaded.
+
+Update an existing installation using `tools/update-modesty-filter.sh <commit>`.
+The updater verifies the complete staged bundle before installation, preserves
+the device signing key and existing mode/lock settings, and does not close any
+browser. Fully quit and reopen Chrome yourself to load the new signed version.

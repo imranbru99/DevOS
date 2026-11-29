@@ -522,8 +522,7 @@ async function detectFast(img, dataUrl) {
   }
   // Short-range detection misses faces in a full-body video frame. The tiny
   // model scans that same frame when nobody large was found.
-  const biggest = faces.reduce((m, f) => Math.max(m, f.h || 0), 0);
-  const scene = !faces.length || (frame.h > 0 && biggest < frame.h * 0.18);
+  const scene = !faces.some((face) => ModestyRules.isAdultWomanFace(face, ModestyRules.DEFAULTS));
   if (scene && (tinyReady || useTinyFace || await ensureTiny())) {
     const tiny = await facesFromTiny(img, frame);
     for (const face of tiny) {

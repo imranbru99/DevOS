@@ -10,6 +10,7 @@
   const DEFAULTS = Object.freeze({
     enabled: true,
     mode: 'women',
+    shieldVideos: false, // optional: blur every video without relying on a face estimate
     // Adult-woman estimate before selecting a body mask (floor still 0.65).
     femaleThreshold: 0.68,
     adultAge: 18,
@@ -66,6 +67,7 @@
       if (MODES.includes(local.mode)) s.mode = local.mode;
       if (local.femaleThreshold !== undefined) s.femaleThreshold = clamp01(local.femaleThreshold, s.femaleThreshold);
     }
+    s.shieldVideos = managed.shieldVideos === true || local.shieldVideos === true;
     s.locked = locked;
     s.managedMode = MODES.includes(managed.mode) ? managed.mode : null;
     return s;
@@ -144,7 +146,16 @@
     push(w * 0.38, h * 0.26, w * 0.62, h * 0.48);
     push(w * 0.15, h * 0.06, w * 0.7, h * 0.42);
     push(0, h * 0.4, w, h * 0.42);
+    // Small picture-in-picture clips can sit beside a close-up face.
+    // Four corner crops keep the additional work bounded.
+    for (const x of [0, w * 0.6]) {
+      for (const y of [0, h * 0.7]) push(x, y, Math.max(96, w * 0.4), Math.max(96, h * 0.3));
+    }
     return tiles;
+  }
+
+  function shieldVideo(settings) {
+    return !!(settings && settings.enabled && settings.shieldVideos);
   }
 
   function fullImage(result) {
@@ -259,5 +270,5 @@
     return false;
   }
 
-  root.ModestyRules = { MODES, DEFAULTS, effectiveSettings, decide, isAdultWomanFace, femaleProbability, isIconSized, stricterMode, matchFace, matchFaceByTorso, fitBox, cssLayers, faceTiles };
+  root.ModestyRules = { MODES, DEFAULTS, effectiveSettings, decide, isAdultWomanFace, femaleProbability, isIconSized, stricterMode, matchFace, matchFaceByTorso, fitBox, cssLayers, faceTiles, shieldVideo };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
