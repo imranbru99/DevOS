@@ -55,6 +55,8 @@ function render(state) {
       ModestyRules.MODES.indexOf(opt.value) < ModestyRules.MODES.indexOf(s.managedMode));
   }
   $('mode').disabled = !s.enabled;
+  $('shieldVideos').checked = !!s.shieldVideos;
+  $('shieldVideos').disabled = !s.enabled;
 
   const key = monthKey();
   const monthly = state.monthly || {};
@@ -118,3 +120,9 @@ chrome.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
     refresh();
   }
 }).catch(() => {});
+
+$('shieldVideos').addEventListener('change', async (e) => {
+  try {
+    await chrome.runtime.sendMessage({ type: 'popup-set', shieldVideos: e.target.checked });
+  } finally { await refresh(); }
+});

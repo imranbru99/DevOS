@@ -15,6 +15,7 @@ const MAX_FETCH_BYTES = 25 << 20;  // ignore huge downloads (stay blurred)
 const MAX_PARALLEL_FETCHES = 4;
 const CACHE_LIMIT = 800;
 
+let pixelJobs = 0; // bound video-frame work; busy frames retry on the next sample
 const resultCache = new Map();     // url -> Promise<result>
 const tabFrames = new Map();       // tabId -> Map(frameId -> count)
 
@@ -226,7 +227,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       detectUrl(msg.url).then(sendResponse);
       return true;
     case 'detect-pixels':
-      detectInOffscreen(msg.dataUrl).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) }));
+      if (pixelJobs >= 2) { sendResponse({ok: false, error: 'detector busy'}); return false; }
+      pixelJobs++;
+      detectInOffscreen(msg.dataUrl)
+        .then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) }))
+        .finally(() => { pixelJobs--; });
       return true;
     case 'capture-region':
       captureRegion(sender, msg.rect).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e && e.message || e) }));
@@ -262,6 +267,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       readLocal().then(({ settings }) => {
         const next = Object.assign({}, settings);
         if (typeof msg.enabled === 'boolean') next.enabled = msg.enabled;
+        if (typeof msg.shieldVideos === 'boolean') next.shieldVideos = msg.shieldVideos;
         if (ModestyRules.MODES.includes(msg.mode)) next.mode = msg.mode;
         return chrome.storage.local.set({ settings: next });
       }).then(() => currentSettings()).then((s) => sendResponse(s.effective))

@@ -99,6 +99,13 @@
   eq('gradient and photo are separate layers', R.cssLayers('linear-gradient(red,blue), url("a.png")').length, 2);
   eq('icon skipped', R.isIconSized(32, 32, 0, 0), true);
   eq('normal photo not skipped', R.isIconSized(400, 300, 400, 300), false);
+  eq('strict video shield is opt-in', R.shieldVideo(women), false);
+  eq('strict video shield works without detection', R.shieldVideo(S({}, {shieldVideos: true})), true);
+  eq('disabling filter disables strict video shield', R.shieldVideo(S({}, {enabled: false, shieldVideos: true})), false);
+  eq('managed strict video shield cannot be weakened locally', S({locked: true, shieldVideos: true}, {shieldVideos: false}).shieldVideos, true);
+  eq('local strict video shield works with a locked women mode', S({locked: true, mode: 'women'}, {shieldVideos: true}).shieldVideos, true);
+  eq('small inset has a dedicated upper-left crop', portraitTiles.some(t => t.x === 0 && t.y === 0 && t.w <= 144 && t.h <= 192), true);
+  eq('multi-scale work is bounded', portraitTiles.length <= 10, true);
   document.getElementById('out').textContent = out.join('\n');
   document.title = failed ? `FAIL ${failed}/${passed + failed}` : `PASS ${passed}`;
 })();

@@ -11,12 +11,19 @@
     },
     "mode": {
       "type": "string",
-      "enum": ["women", "people"],
+      "enum": [
+        "women",
+        "people"
+      ],
       "description": "women: blur body regions matched to a face estimated as an adult woman. people: blur detected person regions."
     },
     "femaleThreshold": {
       "type": "number",
       "description": "Female classification threshold (default 0.75; values below 0.65 are ignored to avoid broad uncertain matches)."
+    },
+    "shieldVideos": {
+      "type": "boolean",
+      "description": "Blur every video without relying on detection. Local settings may enable this stricter protection."
     }
   }
 }
