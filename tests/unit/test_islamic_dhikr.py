@@ -35,10 +35,10 @@ class DhikrTests(unittest.TestCase):
 
     def test_expanded_library_integrity_and_context_exclusion(self):
         from collections import Counter
-        self.assertEqual(len(n.dhikr.DHIKR), 32)
-        self.assertEqual(len({item['id'] for item in n.dhikr.DHIKR}), 32)
+        self.assertEqual(len(n.dhikr.DHIKR), 40)
+        self.assertEqual(len({item['id'] for item in n.dhikr.DHIKR}), 40)
         self.assertEqual(Counter(item['category'] for item in n.dhikr.DHIKR),
-                         {'general': 16, 'morning_evening': 4, 'after_prayer': 4, 'everyday': 8})
+                         {'general': 24, 'morning_evening': 4, 'after_prayer': 4, 'everyday': 8})
         for item in n.dhikr.DHIKR:
             self.assertTrue(all(item[key] for key in ('title', 'ar', 'transliteration', 'en', 'bn', 'context', 'source', 'url')))
             self.assertTrue(item['url'].startswith(('https://sunnah.com/', 'https://quran.com/')))
