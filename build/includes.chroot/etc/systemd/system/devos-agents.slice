@@ -10,7 +10,8 @@ IOAccounting=yes
 MemoryAccounting=yes
 CPUWeight=100
 IOWeight=80
-CPUQuota=85%
+# Relative scheduling weights allow idle cores to serve long-running agents.
+# CPUQuota percentages count one CPU, so 85% would cap all agents below one core.
 MemoryHigh=50%
 MemoryMax=65%
 ManagedOOMMemoryPressure=auto

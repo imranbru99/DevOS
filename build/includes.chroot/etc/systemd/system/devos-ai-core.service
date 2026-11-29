@@ -20,7 +20,8 @@ Slice=devos-agents.slice
 Nice=5
 CPUWeight=80
 IOWeight=60
-CPUQuota=75%
+# Thread planning in the engine leaves desktop CPU headroom. A 75% systemd
+# quota means 0.75 of ONE core, not 75% of the machine; do not serialize AI.
 MemoryAccounting=yes
 # Headroom for a local coding model during 24–72h agent runs.
 MemoryHigh=40%

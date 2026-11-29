@@ -296,15 +296,26 @@ def get_x11_idle_ms() -> Optional[int]:
     try:
         x11 = ctypes.cdll.LoadLibrary("libX11.so.6")
         xss = ctypes.cdll.LoadLibrary("libXss.so.1")
+        # ctypes defaults to a 32-bit int return value. Display* is 64-bit on
+        # modern PCs; truncating it can crash the power daemon outside Python.
+        x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        x11.XDefaultRootWindow.restype = ctypes.c_ulong
+        x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        x11.XCloseDisplay.restype = ctypes.c_int
+        xss.XScreenSaverQueryInfo.argtypes = [ctypes.c_void_p, ctypes.c_ulong,
+                                            ctypes.POINTER(_XScreenSaverInfo)]
+        xss.XScreenSaverQueryInfo.restype = ctypes.c_int
         dpy = x11.XOpenDisplay(None)
-        if not dpy:
-            return None
-        root = x11.XDefaultRootWindow(dpy)
-        info = _XScreenSaverInfo()
-        xss.XScreenSaverQueryInfo(dpy, root, ctypes.byref(info))
-        idle_ms = int(info.idle)
-        x11.XCloseDisplay(dpy)
-        return idle_ms
+        if dpy:
+            try:
+                root = x11.XDefaultRootWindow(dpy)
+                info = _XScreenSaverInfo()
+                if xss.XScreenSaverQueryInfo(dpy, root, ctypes.byref(info)):
+                    return int(info.idle)
+            finally:
+                x11.XCloseDisplay(dpy)
     except Exception:
         pass
 

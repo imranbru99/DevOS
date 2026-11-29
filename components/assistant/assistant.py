@@ -26,6 +26,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from PyQt5 import QtCore, QtGui, QtWidgets  # noqa: E402
+from PyQt5 import sip  # noqa: E402
 from PyQt5.QtCore import Qt  # noqa: E402
 
 import agents  # noqa: E402
@@ -552,6 +553,9 @@ def _fmt_time(ts):
 # Workers
 # ---------------------------------------------------------------------------
 
+# A window can be deleted by Qt without receiving closeEvent (for example,
+# parent teardown). Keep active threads alive independently until finished.
+_LIVE_WORKERS = set()
 
 class Worker(QtCore.QThread):
     done = QtCore.pyqtSignal(object)
@@ -3468,27 +3472,36 @@ class AssistantWindow(QtWidgets.QWidget):
     def _run(self, job, on_done, on_fail=None, track_busy=True, on_progress=None, on_level=None, on_delta=None):
         if self._closing:
             return None
-        w = Worker(job, self)
+        w = Worker(job)
+        _LIVE_WORKERS.add(w)
         self.workers.add(w)
         if track_busy:
             self.busy += 1
             self._update_send()
 
         def finish():
+            _LIVE_WORKERS.discard(w)
             self.workers.discard(w)
-            if track_busy:
+            if track_busy and not sip.isdeleted(self):
                 self.busy -= 1
-                self._update_send()
+                if not self._closing:
+                    self._update_send()
             w.deleteLater()
 
-        w.done.connect(on_done)
-        w.failed.connect(on_fail or self._worker_failed)
+        def guarded(callback):
+            def deliver(*args):
+                if not sip.isdeleted(self) and not self._closing:
+                    callback(*args)
+            return deliver
+
+        w.done.connect(guarded(on_done))
+        w.failed.connect(guarded(on_fail or self._worker_failed))
         if on_progress:
-            w.progress.connect(on_progress)
+            w.progress.connect(guarded(on_progress))
         if on_level:
-            w.level.connect(on_level)
+            w.level.connect(guarded(on_level))
         if on_delta:
-            w.delta.connect(on_delta)
+            w.delta.connect(guarded(on_delta))
         w.finished.connect(finish)
         w.start()
         return w

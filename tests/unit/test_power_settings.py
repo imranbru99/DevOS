@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SYS_PATH_POWER = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../components/power"))
 SYS_PATH_ASSISTANT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../components/assistant"))
@@ -19,6 +20,33 @@ from tools import route, Action
 
 
 class TestPowerSettings(unittest.TestCase):
+
+    def test_idle_query_preserves_64_bit_display_pointer_and_closes_it(self):
+        import ctypes
+        display = 0x123456789ABC
+        x11 = mock.Mock()
+        xss = mock.Mock()
+        x11.XOpenDisplay.return_value = display
+        x11.XDefaultRootWindow.return_value = 42
+        def query(dpy, root, info):
+            self.assertEqual(dpy, display)
+            ctypes.cast(info, ctypes.POINTER(ps._XScreenSaverInfo)).contents.idle = 12345
+            return 1
+        xss.XScreenSaverQueryInfo.side_effect = query
+        with mock.patch.object(ps.ctypes.cdll, 'LoadLibrary', side_effect=[x11, xss]):
+            self.assertEqual(ps.get_x11_idle_ms(), 12345)
+        self.assertIs(x11.XOpenDisplay.restype, ctypes.c_void_p)
+        self.assertEqual(x11.XDefaultRootWindow.argtypes, [ctypes.c_void_p])
+        x11.XCloseDisplay.assert_called_once_with(display)
+
+    def test_failed_idle_query_does_not_report_false_idle_time(self):
+        x11, xss = mock.Mock(), mock.Mock()
+        x11.XOpenDisplay.return_value = 0x123456789ABC
+        xss.XScreenSaverQueryInfo.return_value = 0
+        with mock.patch.object(ps.ctypes.cdll, 'LoadLibrary', side_effect=[x11, xss]), \
+             mock.patch.object(ps.subprocess, 'run', return_value=mock.Mock(returncode=1)):
+            self.assertIsNone(ps.get_x11_idle_ms())
+        x11.XCloseDisplay.assert_called_once()
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

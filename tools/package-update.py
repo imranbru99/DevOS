@@ -17,11 +17,18 @@ def package(root, output, version):
         raise ValueError("Invalid release tag")
     root, output = Path(root), Path(output)
     files = {}
+    tracked = None
+    if (root / ".git").exists():
+        result = subprocess.run(["git", "-C", str(root), "ls-files", "-z"],
+                                check=True, capture_output=True)
+        tracked = set(result.stdout.decode("utf-8").split("\0"))
     sources = [(root / "components", "components")]
     for folder in ("bin", "sbin"):
         sources.append((root / "build/includes.chroot/usr/local" / folder, "overlay/usr/local/" + folder))
     for source, prefix in sources:
         for path in sorted(source.rglob("*")):
+            if tracked is not None and path.relative_to(root).as_posix() not in tracked:
+                continue
             if path.is_symlink():
                 raise ValueError(f"Release source contains a symlink: {path}")
             if path.is_file() and "__pycache__" not in path.parts and path.suffix not in (".pyc", ".pyo"):
@@ -35,6 +42,25 @@ def package(root, output, version):
     assets += list((overlay / "usr/share/icons/hicolor").glob("*/apps/devos-*.png"))
     assets += list((overlay / "usr/share/icons/hicolor").glob("*/apps/devos-*.svg"))
     assets += [overlay / "etc/xdg/kded6rc"]
+    # Runtime integration belongs to the release too. Updating Python alone
+    # leaves old service resource limits, portals and launchers installed.
+    for pattern in (
+        "etc/systemd/system/devos-*.service", "etc/systemd/system/devos-*.slice",
+        "etc/systemd/system/devos-*.timer", "etc/systemd/system/devos-*.path",
+        "etc/systemd/user/devos-*.service", "etc/systemd/user/devos-*.slice",
+        "etc/systemd/user/devos-*.timer", "etc/systemd/user/devos-*.path",
+        "etc/systemd/user/*.slice.d/20-devos-responsiveness.conf",
+        "etc/xdg/autostart/devos-*.desktop",
+        "etc/xdg/xdg-desktop-portal/portals.conf",
+        "etc/xdg/xdg-desktop-portal/kde-portals.conf",
+        "usr/share/xdg-desktop-portal/portals/devos.portal",
+        "usr/share/kio/servicemenus/devos-*.desktop",
+        "usr/local/share/applications/devos-*.desktop",
+        "usr/local/share/applications/google-chrome.desktop",
+        "usr/share/dbus-1/services/org.freedesktop.FileManager1.service",
+        "usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.devos.service",
+    ):
+        assets.extend(overlay.glob(pattern))
     # Pin the update pubkey into the overlay so image + update stay aligned.
     pubkey = overlay / "usr/local/share/devos/keys/update-pubkey.pub"
     if pubkey.is_file() and not pubkey.is_symlink():

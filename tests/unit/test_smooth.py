@@ -27,8 +27,13 @@ def test_scope_preserves_literal_arguments_and_isolates_whole_job():
     command = r.scope_command(args, {'MemTotal': 8*GiB, 'MemAvailable': 4*GiB})
     assert command[command.index('--')+1:] == args
     assert '--property=OOMPolicy=kill' in command
-    assert '--slice=background.slice' in command
+    assert '--slice=devos-heavy.slice' in command
     assert not any(arg.startswith('--property=CPUQuota') for arg in command)
+
+
+def test_heavy_jobs_do_not_inherit_an_aggregate_hard_memory_or_cpu_cap():
+    unit = (ROOT/'build/includes.chroot/etc/systemd/user/devos-heavy.slice').read_text()
+    assert not any(line.startswith(('MemoryMax=', 'CPUQuota=')) for line in unit.splitlines())
 
 
 def test_no_policy_written_when_session_bus_is_unavailable(monkeypatch, tmp_path):

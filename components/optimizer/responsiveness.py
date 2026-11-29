@@ -46,7 +46,7 @@ def scope_command(command, memory):
     high, maximum = heavy_budget(memory['MemTotal'], memory['MemAvailable'])
     return ['systemd-run', '--user', '--scope', '--collect', '--quiet',
             '--unit=devos-heavy-' + uuid.uuid4().hex,
-            '--slice=background.slice', '--property=CPUWeight=25', '--property=IOWeight=25',
+            '--slice=devos-heavy.slice', '--property=CPUWeight=25', '--property=IOWeight=25',
             f'--property=MemoryHigh={high}', f'--property=MemoryMax={maximum}',
             '--property=OOMPolicy=kill', '--property=TasksMax=2048', '--', *command]
 

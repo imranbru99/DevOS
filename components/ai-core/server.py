@@ -247,11 +247,12 @@ def thread_plan(logical: int, physical: int, parallel: int) -> Tuple[int, int]:
     """
     logical = max(1, logical)
     physical = max(1, min(physical, logical))
-    # Generation: use all physical performance cores (up to 8, past which memory bandwidth limits scaling).
-    gen = min(8, physical)
-    # Prompt batch processing is compute-heavy GEMM: scales across all available threads.
-    # Leave 1 thread for OS desktop UI if logical > 2 so desktop stays responsive.
-    batch = max(gen, logical - 1 if logical > 2 else logical)
+    # Divide the shared CPU budget across simultaneously loaded slots. Giving
+    # every slot all cores oversubscribes the machine during parallel jobs.
+    slots = max(1, parallel)
+    budget = max(1, (logical - (1 if logical > 2 else 0)) // slots)
+    gen = min(8, max(1, physical // slots), budget)
+    batch = budget
     gen = max(1, min(_int_env("DEVOS_AI_THREADS", gen), logical))
     batch = max(gen, min(_int_env("DEVOS_AI_BATCH_THREADS", batch), logical))
     return gen, batch
@@ -488,8 +489,8 @@ class _CpuBoost:
         return found
 
     def enter(self):
-        # Boost CPU frequency to performance mode during model inference for snappy replies.
-        if os.environ.get("DEVOS_AI_CPU_BOOST", "1").strip().lower() in ("0", "no", "off", "false"):
+        # Explicit opt-in only: respect the desktop's chosen power profile.
+        if os.environ.get("DEVOS_AI_CPU_BOOST", "0").strip().lower() in ("0", "no", "off", "false"):
             return
         with self._lock:
             self._depth += 1
