@@ -63,31 +63,9 @@ for arg in "$@"; do
     esac
 done
 
-cleanup_stale_chrome_lock() {
-    local config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/google-chrome"
-    local lock="$config_dir/SingletonLock"
-    [ -L "$lock" ] || return 0
-
-    local target target_pid state
-    target=$(readlink "$lock" 2>/dev/null || true)
-    target_pid="${target##*-}"
-
-    if [ -n "$target_pid" ] && [ "$target_pid" -gt 0 ] 2>/dev/null; then
-        if [ ! -d "/proc/$target_pid" ]; then
-            rm -f "$config_dir/SingletonLock" "$config_dir/SingletonSocket" "$config_dir/SingletonCookie"
-            return 0
-        fi
-        state=$(awk '/^State:/ {print $2}' "/proc/$target_pid/status" 2>/dev/null || true)
-        if [ "$state" = "Z" ] || [ "$state" = "D" ]; then
-            pkill -P "$target_pid" 2>/dev/null || true
-            kill -9 "$target_pid" 2>/dev/null || true
-            rm -f "$config_dir/SingletonLock" "$config_dir/SingletonSocket" "$config_dir/SingletonCookie"
-            return 0
-        fi
-    fi
-}
-
-cleanup_stale_chrome_lock
+# Chrome owns its ProcessSingleton locks and stale-lock recovery.
+# A D-state process is waiting for I/O, not dead. Never kill an existing
+# browser or remove its locks when launching another profile/window.
 
 # Isolate Chromium from conflicting GTK/Qt desktop modules (such as colorreload-gtk-module)
 # that cause segmentation faults on dynamic theme and palette switches under KDE Plasma.
