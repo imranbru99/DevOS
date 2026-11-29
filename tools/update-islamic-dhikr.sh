@@ -20,7 +20,7 @@ for file in dhikr.py notifier.py islamic_app.py; do
     curl -fLsS "https://raw.githubusercontent.com/imranbru99/DevOS/${revision}/components/islamic/${file}" -o "$work/$file"
     /usr/bin/python3 -m py_compile "$work/$file"
 done
-PYTHONPATH="$work:$target" /usr/bin/python3 -c 'import dhikr, notifier; assert len(dhikr.DHIKR) >= 32; assert len(dhikr.HOURLY_DHIKR) >= 16; assert notifier.DEFAULTS["hourly_dhikr"]'
+PYTHONPATH="$work:$target" /usr/bin/python3 -c 'import dhikr, notifier; assert len(dhikr.DHIKR) >= 40; assert len(dhikr.HOURLY_DHIKR) >= 24; assert notifier.DEFAULTS["hourly_dhikr"]'
 if systemctl --user is-active --quiet devos-islamic.service; then
     was_active=1
     systemctl --user stop devos-islamic.service

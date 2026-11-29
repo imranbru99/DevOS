@@ -58,12 +58,13 @@ No adhan recording is included; you can pick your own sound file.
 
 Dhikr and dua library
 ---------------------
-32 entries in components/islamic/dhikr.py, with 16 general entries for hourly
+40 entries in components/islamic/dhikr.py, with 24 general entries for hourly
 rotation, 4 morning/evening entries, 4 after-prayer entries and 8 everyday duas.
 Arabic phrases are traditional texts. English and Bangla meanings are brief
 DevOS renderings. Every entry includes a direct source link and a context note.
 General entries: Muslim 2137a, 591, 2695, 2697a, 2721a; Bukhari 3370, 6384,
-6403, 6406; Quran 2:201, 3:8, 20:114 and 21:87.
+6307, 6403, 6405, 6406; Muslim 2696, 2725a; Quran 2:201, 3:8,
+3:173, 9:129, 20:114, 21:87, 23:118 and 28:24.
 Morning/evening: Bukhari 6306, Muslim 2726a, Tirmidhi 3391. The latter's
 morning and evening wordings follow that specific narration; variants exist.
 After prayer: Muslim 591, 594a; Bukhari 844; Abu Dawud 1522.
