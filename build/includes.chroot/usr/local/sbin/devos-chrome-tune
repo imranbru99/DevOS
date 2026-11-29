@@ -29,7 +29,14 @@ for dir in \
     /etc/brave/policies/managed
 do
     mkdir -p "$dir" 2>/dev/null || continue
-    printf '%s\n' "$body" > "$dir/devos-performance.json" 2>/dev/null || true
+    browser_body="$body"
+    # Preserve the user's explicit Chrome-only diagnostic choice across boots.
+    # Other installed browsers retain their own existing acceleration policy.
+    if [ "$dir" = /etc/opt/chrome/policies/managed ] && \
+       [ "$(cat /etc/devos/chrome-graphics-mode 2>/dev/null || true)" = software ]; then
+        browser_body=$(printf '%s\n' "$body" | sed 's/"HardwareAccelerationModeEnabled": true/"HardwareAccelerationModeEnabled": false/')
+    fi
+    printf '%s\n' "$browser_body" > "$dir/devos-performance.json" 2>/dev/null || true
     chmod 644 "$dir/devos-performance.json" 2>/dev/null || true
 done
 
