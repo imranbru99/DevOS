@@ -134,6 +134,10 @@ class Event:
 
     @property
     def key(self):
+        if self.kind in ("ayah", "hadith"):
+            # Editing the daily clock must not replay a reading already heard
+            # on this local calendar day.
+            return "%s:day:%s" % (self.kind, self.when.date().isoformat())
         # A library expansion must not re-notify an hour already delivered
         # simply because the rotated phrase for that hour changed.
         identity = "slot" if self.kind == "dhikr" else self.prayer
@@ -264,7 +268,14 @@ def prune_fired(fired, now):
     limit = now - _dt.timedelta(days=2)
     keep = set()
     for key in fired:
+        key = _normalise_fired_key(key)
+        if key is None:
+            continue
         try:
+            if key.startswith(("ayah:day:", "hadith:day:")):
+                if _dt.date.fromisoformat(key.split(":", 2)[2]) >= limit.date():
+                    keep.add(key)
+                continue
             when = _dt.datetime.fromisoformat(key.split(":", 2)[2])
         except (IndexError, ValueError):
             continue
@@ -908,31 +919,85 @@ def dhikr_state_path():
     return os.path.join(base, "devos", "islamic-dhikr.json")
 
 
-def load_dhikr_fired():
+def _normalise_fired_key(key):
+    if not isinstance(key, str):
+        return None
+    try:
+        kind, identity, stamp = key.split(":", 2)
+        if kind not in ("dhikr", "ayah", "hadith", "prayer", "reminder"):
+            return None
+        if kind in ("ayah", "hadith"):
+            day = (_dt.date.fromisoformat(stamp) if identity == "day"
+                   else _dt.datetime.fromisoformat(stamp).date())
+            return "%s:day:%s" % (kind, day.isoformat())
+        when = _dt.datetime.fromisoformat(stamp)
+        if when.tzinfo is None:
+            return None
+        return "dhikr:slot:" + stamp if kind == "dhikr" else key
+    except (ValueError, TypeError):
+        return None
+
+
+def load_fired():
+    """Keep all delivered reminders across service restarts, not just dhikr."""
     try:
         with open(dhikr_state_path(), encoding="utf-8") as handle:
             value = json.load(handle)
         keys = set()
         if isinstance(value, list):
             for key in value:
-                if isinstance(key, str) and key.startswith("dhikr:"):
-                    parts = key.split(":", 2)
-                    if len(parts) == 3:
-                        keys.add("dhikr:slot:" + parts[2])
+                normal = _normalise_fired_key(key)
+                if normal is not None:
+                    keys.add(normal)
         return keys
     except (OSError, ValueError):
         return set()
 
 
-def save_dhikr_fired(fired):
+def save_fired(fired):
     path = dhikr_state_path()
+    temporary = None
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path + ".tmp", "w", encoding="utf-8") as handle:
-            json.dump(sorted(key for key in fired if key.startswith("dhikr:")), handle)
-        os.replace(path + ".tmp", path)
-    except OSError:
-        pass
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix=".islamic-fired-", dir=os.path.dirname(path))
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(sorted({normal for key in fired
+                              if (normal := _normalise_fired_key(key)) is not None}), handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        return True
+    except OSError as exc:
+        print("DevOS Islamic: cannot save delivered reminders: %s" % exc, file=sys.stderr)
+        return False
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+
+
+# Compatibility with the first hourly-dhikr release and its existing state file.
+load_dhikr_fired = load_fired
+save_dhikr_fired = save_fired
+
+
+def acquire_notifier_lock():
+    """One notifier per user, including manual and systemd launches."""
+    import fcntl
+    path = dhikr_state_path() + ".lock"
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 def deliver_dhikr(event, settings):
@@ -942,9 +1007,20 @@ def deliver_dhikr(event, settings):
 
 
 def run():
+    lock = acquire_notifier_lock()
+    if lock is None:
+        print("DevOS Islamic: reminder service is already running.", file=sys.stderr)
+        return
+    try:
+        _run_loop()
+    finally:
+        os.close(lock)
+
+
+def _run_loop():
     path = settings_path()
     settings, stamp = load_settings(path), None
-    fired = load_dhikr_fired()
+    fired = load_fired()
     session_start = time.monotonic()
     while True:
         try:
@@ -962,8 +1038,10 @@ def run():
             due = due[:1]
         for event in due:
             fired.add(event.key)
+            # Record before playing: an update/restart during a long reading
+            # must not start that same reading again on the next launch.
+            save_fired(prune_fired(fired, now))
             if event.kind == "dhikr":
-                save_dhikr_fired(prune_fired(fired, now))
                 deliver_dhikr(event, settings)
                 continue
             body = event.body
