@@ -157,6 +157,48 @@ def test_failed_window_activation_falls_through_instead_of_claiming_success(monk
         assert not b.focus_existing_window()
 
 
+def test_facebook_with_inherited_windows_app_class_still_opens_the_app(monkeypatch):
+    import browser_launch as b
+    # Actual report: google-chrome.<Windows App class>, but a normal Facebook tab.
+    monkeypatch.setattr(b.shutil, 'which', lambda name: '/usr/bin/'+name)
+    monkeypatch.setattr(b.subprocess, 'check_output', lambda *a, **kw:
+                        '0x01202223 0 google-chrome.'+b.WM_CLASS+' imran Facebook - Google Chrome\n')
+    with patch.object(b.subprocess, 'run') as activate:
+        assert not b.focus_existing_window()
+        activate.assert_not_called()
+    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'discover_app_id', return_value=None), \
+         patch.object(b, 'open_via_devos_pwa', return_value=False), \
+         patch.object(b, '_portal_command', return_value=['/browser', '--app='+b.URL]), \
+         patch.object(b, '_spawn') as spawn:
+        b.open_isolated()
+        spawn.assert_called_once()
+
+
+def test_browser_role_is_rejected_even_if_title_says_windows_app(monkeypatch):
+    import browser_launch as b
+    monkeypatch.setattr(b.shutil, 'which', lambda name: '/usr/bin/'+name)
+    def output(command, **kwargs):
+        if command[0]=='wmctrl':
+            return '0x01202223 0 google-chrome.'+b.WM_CLASS+' imran Windows App\n'
+        return 'WM_WINDOW_ROLE(STRING) = "browser"\n'
+    monkeypatch.setattr(b.subprocess, 'check_output', output)
+    with patch.object(b.subprocess, 'run') as activate:
+        assert not b.focus_existing_window()
+        activate.assert_not_called()
+
+
+def test_app_popup_with_microsoft_login_title_can_be_activated(monkeypatch):
+    import browser_launch as b
+    monkeypatch.setattr(b.shutil, 'which', lambda name: '/usr/bin/'+name)
+    def output(command, **kwargs):
+        if command[0]=='wmctrl':
+            return '0x01202223 0 google-chrome.'+b.WM_CLASS+' imran Sign in to your account\n'
+        return 'WM_WINDOW_ROLE(STRING) = "pop-up"\n'
+    monkeypatch.setattr(b.subprocess, 'check_output', output)
+    with patch.object(b.subprocess, 'run', return_value=type('R', (), {'returncode':0})()):
+        assert b.focus_existing_window()
+
+
 def test_restore_menu_entry_drops_hidden_user_override(tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path))
     monkeypatch.setattr('browser_launch.shutil.which', lambda _cmd: None)

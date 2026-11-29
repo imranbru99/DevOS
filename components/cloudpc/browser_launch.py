@@ -179,6 +179,25 @@ def focus_existing_window() -> bool:
         if not (window_class == expected or window_class.startswith(expected+".")
                 or window_class.endswith("."+expected)):
             continue
+        title = parts[4].strip().casefold() if len(parts) > 4 else ""
+        # --class can be inherited by normal tabs in the shared Chrome process.
+        # The user's Facebook window had exactly our resource class. Reject
+        # browser chrome, then inspect its role rather than trusting class alone.
+        if title.endswith((" - google chrome", " — google chrome", " - chromium", " - microsoft edge")):
+            continue
+        role = None
+        if shutil.which("xprop"):
+            try:
+                properties = subprocess.check_output(["xprop", "-id", wid, "WM_WINDOW_ROLE"],
+                                                     text=True, timeout=2)
+                match = re.search(r'WM_WINDOW_ROLE[^=]*=\s*"([^"]+)"', properties)
+                role = match.group(1).casefold() if match else None
+            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                pass
+        if role == "browser":
+            continue
+        if role not in ("pop-up", "app") and not title.startswith(("windows app", "microsoft windows app")):
+            continue
         try:
             result = subprocess.run(["wmctrl", "-ia", wid], check=False, timeout=3)
             if result.returncode == 0:
