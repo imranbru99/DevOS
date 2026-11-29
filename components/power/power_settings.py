@@ -21,13 +21,15 @@ import ctypes
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Dict, Any, Optional, Tuple
 
 APP_NAME = "Power & sleep"
-CONFIG_DIR = os.path.expanduser("~/.config/devos")
+CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "devos")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "power.json")
 
 # Standard Windows 11 Timeout Choices (seconds -> label)
@@ -83,13 +85,24 @@ def load_config(path: str = CONFIG_FILE) -> Dict[str, Any]:
 
 def save_config(cfg: Dict[str, Any], path: str = CONFIG_FILE) -> bool:
     """Save user power configuration to JSON file."""
+    temporary = None
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
+        fd, temporary = tempfile.mkstemp(prefix=".power-", dir=os.path.dirname(path))
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary, path)
         return True
     except Exception:
         return False
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
 
 
 def get_power_source() -> Dict[str, Any]:
@@ -133,7 +146,24 @@ def get_power_source() -> Dict[str, Any]:
 
 
 def get_current_screen_timeout() -> Tuple[bool, int]:
-    """Read current X11 DPMS screen timeout via xset."""
+    """Read the native display policy; Xwayland DPMS is not Wayland's timer."""
+    if os.environ.get("XDG_SESSION_TYPE") == "wayland":
+        reader = shutil.which("kreadconfig6")
+        if reader:
+            source = get_power_source()
+            profile = "Battery" if source["has_battery"] and not source["charging"] else "AC"
+            base = [reader, "--file", "powerdevilrc", "--group", profile, "--group", "Display"]
+            try:
+                enabled = subprocess.run(base+["--key", "TurnOffDisplayWhenIdle", "--default", "true"],
+                                         capture_output=True, text=True, timeout=2)
+                timeout = subprocess.run(base+["--key", "TurnOffDisplayIdleTimeoutSec", "--default", "600"],
+                                         capture_output=True, text=True, timeout=2)
+                if enabled.returncode == timeout.returncode == 0:
+                    on = enabled.stdout.strip().lower() == "true"
+                    return on, max(0, int(timeout.stdout.strip())) if on else 0
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+        return False, 0
     try:
         res = subprocess.run(["xset", "q"], capture_output=True, text=True, timeout=2)
         if res.returncode == 0:
@@ -146,35 +176,93 @@ def get_current_screen_timeout() -> Tuple[bool, int]:
     return False, 0
 
 
-def apply_screen_timeout(seconds: int) -> bool:
-    """Apply screen timeout to X11 display (DPMS) and KDE Plasma Screen Locker."""
+def _quiet_command(command) -> bool:
     try:
-        if seconds > 0:
-            subprocess.run(["xset", "+dpms"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            subprocess.run(["xset", "dpms", str(seconds), str(seconds), str(seconds)],
-                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            subprocess.run(["xset", "s", str(seconds), str(seconds)],
-                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            subprocess.run(["xset", "-dpms"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            subprocess.run(["xset", "s", "off"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-        # Sync to KDE Plasma ScreenLocker (~/.config/kscreenlockerrc)
-        # Timeout in kscreenlockerrc is measured in minutes
-        autolock = "true" if seconds > 0 else "false"
-        minutes = max(1, seconds // 60) if seconds > 0 else 0
-        subprocess.run(["kwriteconfig5", "--file", "kscreenlockerrc", "--group", "Daemon", "--key", "Autolock", autolock],
-                       check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if seconds > 0:
-            subprocess.run(["kwriteconfig5", "--file", "kscreenlockerrc", "--group", "Daemon", "--key", "Timeout", str(minutes)],
-                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-        # Notify KDE ScreenSaver daemon to reload its configuration immediately
-        subprocess.run(["qdbus", "org.freedesktop.ScreenSaver", "/ScreenSaver", "configure"],
-                       check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return True
-    except Exception:
+        result = subprocess.run(command, check=False, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=5)
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
         return False
+
+
+def kde_timeout_commands(kind: str, plugged: int, battery: int):
+    """Use PowerDevil's native timer on Plasma, including Wayland sessions."""
+    modern = shutil.which("kwriteconfig6")
+    writer = modern or shutil.which("kwriteconfig5")
+    if writer is None:
+        return []
+    commands = []
+    for profile, seconds in (("AC", plugged), ("Battery", battery), ("LowBattery", battery)):
+        seconds = max(0, int(seconds))
+        if kind == "screen":
+            group = "Display" if modern else "DPMSControl"
+            entries = ({"TurnOffDisplayWhenIdle": "true" if seconds else "false",
+                        "TurnOffDisplayIdleTimeoutSec": str(seconds if seconds else -1),
+                        "TurnOffDisplayIdleTimeoutWhenLockedSec": str(seconds if seconds else -1)}
+                       if modern else {"idleTime": str(seconds), "idleTimeoutWhenLocked": str(seconds)})
+        else:
+            group = "SuspendAndShutdown" if modern else "SuspendSession"
+            entries = ({"AutoSuspendAction": "1" if seconds else "0",
+                        "AutoSuspendIdleTimeoutSec": str(seconds)} if modern else
+                       {"suspendType": "1" if seconds else "0", "idleTime": str(seconds * 1000)})
+        for key, value in entries.items():
+            commands.append([writer, "--file", "powerdevilrc" if modern else "powermanagementprofilesrc",
+                             "--group", profile, "--group", group, "--key", key, value])
+    return commands
+
+
+def reload_powerdevil() -> bool:
+    tool = shutil.which("qdbus6") or shutil.which("qdbus")
+    if tool:
+        return _quiet_command([tool, "org.kde.Solid.PowerManagement", "/org/kde/Solid/PowerManagement",
+                               "org.kde.Solid.PowerManagement.reparseConfiguration"])
+    return False
+
+
+def apply_kde_timeout(kind: str, plugged: int, battery: int) -> bool:
+    commands = kde_timeout_commands(kind, plugged, battery)
+    if not commands:
+        return False
+    # Do not stop after one failed key; report failure instead of claiming success.
+    results = [_quiet_command(command) for command in commands]
+    reloaded = reload_powerdevil()
+    return all(results) and reloaded
+
+
+def apply_screen_timeout(seconds: int, battery: Optional[int] = None) -> bool:
+    """Display blanking is independent of system suspend and screen locking."""
+    seconds = max(0, int(seconds))
+    battery = seconds if battery is None else max(0, int(battery))
+    kde = apply_kde_timeout("screen", seconds, battery)
+    x11 = False
+    if os.environ.get("XDG_SESSION_TYPE") != "wayland":
+        source = get_power_source()
+        if source["has_battery"] and not source["charging"]:
+            seconds = battery
+        commands = ([["xset", "+dpms"], ["xset", "dpms", str(seconds), str(seconds), str(seconds)],
+                     ["xset", "s", str(seconds), str(seconds)]] if seconds else
+                    [["xset", "-dpms"], ["xset", "s", "off"]])
+        x11 = all([_quiet_command(command) for command in commands])
+    # Do not rewrite kscreenlockerrc: changing display-off must not disable or
+    # delay the user's security lock timer.
+    return kde or x11
+
+
+def apply_sleep_timeout(cfg: Dict[str, Any]) -> bool:
+    return apply_kde_timeout("sleep", cfg["sleep_timeout_plugged"], cfg["sleep_timeout_battery"])
+
+
+def native_idle_manager_running() -> bool:
+    tool = shutil.which("qdbus6") or shutil.which("qdbus")
+    if tool:
+        try:
+            result = subprocess.run([tool, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                     "org.freedesktop.DBus.NameHasOwner", "org.kde.Solid.PowerManagement"],
+                                    capture_output=True, text=True, timeout=2)
+            return result.returncode == 0 and result.stdout.strip().lower() == "true"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return False
 
 
 def turn_off_screen_now() -> bool:
@@ -351,6 +439,11 @@ def run_sleep_daemon(check_interval: int = 15):
     print(f"[{APP_NAME}] Power and sleep daemon started (interval: {check_interval}s)")
     while True:
         try:
+            # Plasma owns global Wayland idle detection and application sleep
+            # inhibitors. Xwayland's counter cannot safely drive system suspend.
+            if os.environ.get("XDG_SESSION_TYPE") == "wayland" or native_idle_manager_running():
+                time.sleep(check_interval)
+                continue
             if agent_endurance_active():
                 # Multi-day AI coding agents (24–72h) must keep the machine awake.
                 time.sleep(check_interval)
@@ -653,7 +746,7 @@ def run_gui() -> int:
             row2_info = QtWidgets.QVBoxLayout()
             lbl_slp = QtWidgets.QLabel("Put my device to sleep after")
             lbl_slp.setStyleSheet("font-size: 13px; font-weight: 500; color: #f8fafc;")
-            lbl_slp_sub = QtWidgets.QLabel("Saves open apps and state to RAM; wakes instantly on keypress")
+            lbl_slp_sub = QtWidgets.QLabel("Pauses the PC in RAM; turning off the screen alone keeps apps running")
             lbl_slp_sub.setStyleSheet("font-size: 11px; color: #94a3b8;")
             row2_info.addWidget(lbl_slp)
             row2_info.addWidget(lbl_slp_sub)
@@ -759,16 +852,23 @@ def run_gui() -> int:
             sec = self.combo_screen.currentData()
             self.cfg["screen_timeout_plugged"] = sec
             self.cfg["screen_timeout_battery"] = sec
-            save_config(self.cfg)
-            apply_screen_timeout(sec)
-            self.show_toast(f"Screen timeout set to {self.combo_screen.currentText()}.")
+            if not save_config(self.cfg):
+                self.show_toast("Could not save the screen timeout.")
+                return
+            applied = apply_screen_timeout(sec)
+            self.show_toast(f"Screen timeout set to {self.combo_screen.currentText()}." if applied else
+                            "Screen timeout saved; the desktop power manager could not reload it.")
 
         def on_sleep_timeout_changed(self, idx):
             sec = self.combo_sleep.currentData()
             self.cfg["sleep_timeout_plugged"] = sec
             self.cfg["sleep_timeout_battery"] = sec
-            save_config(self.cfg)
-            self.show_toast(f"Device sleep timeout set to {self.combo_sleep.currentText()}.")
+            if not save_config(self.cfg):
+                self.show_toast("Could not save the sleep timeout.")
+                return
+            applied = apply_sleep_timeout(self.cfg)
+            self.show_toast(f"Device sleep timeout set to {self.combo_sleep.currentText()}." if applied else
+                            "Sleep timeout saved; the desktop power manager could not reload it.")
 
         def on_mode_selected(self, mode_id: str):
             for mid, card in self.mode_cards.items():
@@ -815,7 +915,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="DevOS Power & Sleep Manager")
     parser.add_argument("--daemon", action="store_true", help="Run background sleep timeout daemon")
     parser.add_argument("--status", action="store_true", help="Print power status and configuration as JSON")
-    parser.add_argument("--apply", action="store_true", help="Apply saved screen timeout immediately")
+    parser.add_argument("--apply", action="store_true", help="Apply saved screen and sleep timeouts immediately")
     parser.add_argument("--screen-timeout", type=int, default=None, help="Set screen timeout in seconds (0 = never)")
     parser.add_argument("--sleep-timeout", type=int, default=None, help="Set system sleep timeout in seconds (0 = never)")
     parser.add_argument("--power-mode", choices=["power_saver", "balanced", "performance"], help="Set CPU power mode")
@@ -833,9 +933,10 @@ def main(argv=None) -> int:
     if args.apply:
         cfg = load_config()
         sec = cfg.get("screen_timeout_plugged", 600)
-        apply_screen_timeout(sec)
+        screen_ok = apply_screen_timeout(sec, cfg.get("screen_timeout_battery", 300))
+        sleep_ok = apply_sleep_timeout(cfg)
         set_cpu_power_mode(cfg.get("power_mode", "balanced"))
-        return 0
+        return 0 if screen_ok and sleep_ok else 1
 
     if args.screen_off:
         return 0 if turn_off_screen_now() else 1
@@ -850,17 +951,32 @@ def main(argv=None) -> int:
         return 0 if reboot_pc() else 1
 
     if args.screen_timeout is not None:
+        if args.screen_timeout < 0:
+            parser.error("Screen timeout must be zero or greater.")
         cfg = load_config()
         cfg["screen_timeout_plugged"] = args.screen_timeout
-        save_config(cfg)
-        apply_screen_timeout(args.screen_timeout)
+        cfg["screen_timeout_battery"] = args.screen_timeout
+        if not save_config(cfg):
+            print("Could not save screen timeout.", file=sys.stderr)
+            return 1
+        if not apply_screen_timeout(args.screen_timeout):
+            print("Screen timeout saved, but the desktop power manager could not apply it.", file=sys.stderr)
+            return 1
         print(f"Screen timeout set to {args.screen_timeout}s")
         return 0
 
     if args.sleep_timeout is not None:
+        if args.sleep_timeout < 0:
+            parser.error("Sleep timeout must be zero or greater.")
         cfg = load_config()
         cfg["sleep_timeout_plugged"] = args.sleep_timeout
-        save_config(cfg)
+        cfg["sleep_timeout_battery"] = args.sleep_timeout
+        if not save_config(cfg):
+            print("Could not save sleep timeout.", file=sys.stderr)
+            return 1
+        if not apply_sleep_timeout(cfg):
+            print("Sleep timeout saved, but the desktop power manager could not apply it.", file=sys.stderr)
+            return 1
         print(f"Sleep timeout set to {args.sleep_timeout}s")
         return 0
 
