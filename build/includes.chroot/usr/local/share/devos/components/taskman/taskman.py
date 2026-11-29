@@ -90,6 +90,8 @@ def _load_pretty():
         "kwin_x11": "Desktop Window Manager",
         "kwin_wayland": "Desktop Window Manager", "kwin": "Desktop Window Manager",
         "taskman.py": "Task Manager", "taskman": "Task Manager",
+        "kinfocenter": "About this PC", "kdeconnectd": "Phone Link",
+        "btop": "Resource Monitor", "chrome_profiles.py": "Chrome Profile Manager",
         "devos-ai-code-agent": "AI Code Agent",
         "devos-about": "About this PC", "about.py": "About this PC",
         "baloorunner": "File Search Helper", "baloo_file": "File Search Indexer",
@@ -384,7 +386,22 @@ def label_from_cmdline(cmdline):
     return None
 
 
-def resolve_process_label(comm, cmdline):
+def resolve_process_label(comm, cmdline, executable=None):
+    # Chromium rewrites process titles. argv[0] can contain the whole command
+    # or even just a feature-list tail. Prefer the actual executable when read
+    # from /proc, then give browser helpers stable, readable names.
+    binary = os.path.basename(executable or comm or "").lower().removesuffix(" (deleted)")
+    browser = {"chrome": "Google Chrome", "google-chrome": "Google Chrome",
+               "google-chrome-stable": "Google Chrome", "chromium": "Chromium",
+               "chromium-browser": "Chromium"}.get(binary)
+    if browser:
+        role = next((arg.split("=", 1)[1] for arg in cmdline if arg.startswith("--type=")), "")
+        if not role and cmdline:
+            match = re.search(r"(?:^|\s)--type=([^\s]+)", cmdline[0])
+            role = match.group(1) if match else ""
+        suffix = {"gpu-process": "GPU", "renderer": "Renderer", "utility": "Utility",
+                  "zygote": "Process Launcher"}.get(role)
+        return browser + (" (" + suffix + ")" if suffix else "")
     path_label = label_from_cmdline(cmdline)
     if path_label:
         return path_label
@@ -401,7 +418,7 @@ def resolve_process_label(comm, cmdline):
 
 
 def description_of(proc):
-    return resolve_process_label(proc.get("comm") or "", proc.get("cmdline") or [])
+    return resolve_process_label(proc.get("comm") or "", proc.get("cmdline") or [], proc.get("executable"))
 
 
 def parse_passwd(text):
@@ -844,11 +861,21 @@ def update_history(history, procs, clk):
 
 
 def history_rows(history):
-    rows = []
+    totals = {}
     for name, slot in (history.get("apps") or {}).items():
+        # Merge legacy Chrome command-line labels for display without deleting
+        # saved usage or counting a process's cumulative CPU time a second time.
+        label = name
+        if re.match(r"^(?:chrome|google-chrome|chromium)(?:\s|$)", name, re.I):
+            label = resolve_process_label(name.split()[0], [name])
+        elif name.lower() == "chrome_profiles.py":
+            label = "Chrome Profile Manager"
+        totals[label] = totals.get(label, 0.0) + float(slot.get("cpu_seconds") or 0)
+    rows = []
+    for name, seconds in totals.items():
         rows.append({
             "name": name,
-            "cpu_seconds": round(float(slot.get("cpu_seconds") or 0), 1),
+            "cpu_seconds": round(seconds, 1),
             "network": None,
             "notifications": None,
         })
@@ -942,6 +969,10 @@ def read_process(proc_root, pid, pagesz):
     pss_kb = parse_pss_kb(read_text(os.path.join(base, "smaps_rollup")))
     mem_kb = pss_kb if pss_kb is not None else rss_kb
     comm = stat["comm"]
+    try:
+        executable = os.path.basename(os.readlink(os.path.join(base, "exe"))).removesuffix(" (deleted)")
+    except OSError:
+        executable = None
     if len(comm) >= 14:
         try:
             exe_base = os.path.basename(os.readlink(os.path.join(base, "exe")))
@@ -954,11 +985,12 @@ def read_process(proc_root, pid, pagesz):
             if cmd_base and (cmd_base == comm or cmd_base.startswith(comm)):
                 comm = cmd_base
 
-    app_name = resolve_process_label(comm, cmdline)
+    app_name = resolve_process_label(comm, cmdline, executable)
 
     proc = {
         "pid": stat["pid"],
         "comm": comm,
+        "executable": executable,
         "name": app_name,
         "state": stat["state"],
         "status": state_name(stat["state"]),
@@ -2171,8 +2203,8 @@ def run_gui():
                     </p>
                     <table width='100%%' cellspacing='0' cellpadding='0'>%s</table>
                     <p style='color:#6b7280;font-size:12px;margin:10px 2px 0;'>
-                      This PC has plenty of free RAM. AI answer speed depends on the on-device
-                      model, not Memory %%. Chrome and MariaDB here are normal; Cached is reused automatically.
+                      Compare current CPU use and available memory over time to investigate slowdowns.
+                      Cached memory is reused automatically; a single reading cannot identify a memory leak.
                     </p>
                 </div>
                 """ % (
@@ -2279,7 +2311,7 @@ def run_gui():
             history = self.snap["history"]
             since = history.get("since") or "today"
             self.history_note.setText(
-                "Resource usage since %s. CPU time counts from the first time each app was seen. "
+                "Accumulated CPU time since %s, across all recorded sessions. Check Processes for current CPU load. "
                 "Per-app network and notification counts are not available." % since)
             self._set_rows(self.history_table, [
                 [row["name"], fmt_time(row["cpu_seconds"]), "—", "—"]
