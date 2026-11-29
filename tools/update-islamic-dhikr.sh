@@ -30,7 +30,7 @@ fi
 sudo install -m 0644 "$work/dhikr.py" "$target/dhikr.py"
 sudo install -m 0644 "$work/notifier.py" "$target/notifier.py"
 sudo install -m 0644 "$work/islamic_app.py" "$target/islamic_app.py"
-PYTHONPATH="$target" /usr/bin/python3 -c 'import dhikr, notifier; print("Library:", len(dhikr.DHIKR), "entries;", len(dhikr.HOURLY_DHIKR), "in hourly rotation"); s=notifier.load_settings(); notifier.save_settings(s); print("Hourly dhikr:", "on" if s["hourly_dhikr"] else "off"); print("Quiet hours:", s["dhikr_quiet_start"], "to", s["dhikr_quiet_end"])'
+PYTHONPATH="$target" /usr/bin/python3 -c 'import dhikr, notifier; print("Library:", len(dhikr.DHIKR), "entries;", len(dhikr.HOURLY_DHIKR), "in hourly rotation"); s=notifier.load_settings(); notifier.save_settings(s); print("Hourly dhikr:", "on" if s["hourly_dhikr"] else "off"); print("Quiet hours:", (s["dhikr_quiet_start"] + " to " + s["dhikr_quiet_end"]) if s["dhikr_quiet_enabled"] else "off (all-day reminders)")'
 if [ "$mark_read" = --daily-read-today ]; then
     PYTHONPATH="$target" /usr/bin/python3 - <<'PY'
 import datetime as dt

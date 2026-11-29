@@ -220,7 +220,13 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTimeEdit {
   background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 6px; }
 QListWidget { background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; }
 QListWidget::item:selected { background: #0c4a6e; }
-QCheckBox::indicator { width: 16px; height: 16px; }
+QCheckBox { spacing: 10px; padding: 5px 0; }
+QCheckBox::indicator { width: 20px; height: 20px; border: 1px solid #64748b; border-radius: 5px; background: #0f172a; }
+QCheckBox::indicator:checked { background: #0284c7; border: 3px solid #7dd3fc; }
+QTabWidget#settingsTabs::pane { border: none; padding-top: 14px; }
+QTabWidget#settingsTabs QTabBar::tab { padding: 12px 24px; margin-right: 8px; border-radius: 9px; color: #94a3b8; }
+QTabWidget#settingsTabs QTabBar::tab:selected { background: #0c4a6e; color: #f8fafc; }
+QTimeEdit:disabled { color: #64748b; border-color: #334155; }
 QScrollArea { border: none; background: #0f172a; }
 QWidget#cardbody { background: #0f172a; }
 QScrollBar:vertical { background: transparent; width: 8px; }
@@ -727,9 +733,20 @@ def run_gui(screenshot=None):
         # ----- Settings page
         def build_settings(self):
             page = QtWidgets.QWidget()
-            cols = QtWidgets.QHBoxLayout(page)
+            cols = QtWidgets.QVBoxLayout(page)
             cols.setContentsMargins(0, 0, 0, 0)
             cols.setSpacing(14)
+            tabs = QtWidgets.QTabWidget()
+            tabs.setObjectName("settingsTabs")
+            cols.addWidget(tabs, 1)
+
+            def add_tab(widget, title):
+                scroll = QtWidgets.QScrollArea()
+                scroll.setWidgetResizable(True)
+                scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+                scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+                scroll.setWidget(widget)
+                tabs.addTab(scroll, title)
 
             loc = QtWidgets.QFrame()
             loc.setObjectName("card")
@@ -743,6 +760,7 @@ def run_gui(screenshot=None):
             self.city_search.textChanged.connect(self.fill_cities)
             l.addWidget(self.city_search)
             self.city_list = QtWidgets.QListWidget()
+            self.city_list.setMinimumHeight(180)
             l.addWidget(self.city_list, 1)
             self.manual = QtWidgets.QCheckBox("Use my own coordinates instead")
             l.addWidget(self.manual)
@@ -759,7 +777,7 @@ def run_gui(screenshot=None):
             form.addRow("Longitude", self.lon)
             form.addRow("Time zone", self.tzname)
             l.addLayout(form)
-            cols.addWidget(loc, 1)
+            add_tab(loc, "Location")
 
             calc = QtWidgets.QFrame()
             calc.setObjectName("card")
@@ -788,6 +806,13 @@ def run_gui(screenshot=None):
             note.setWordWrap(True)
             c.addWidget(note)
 
+            c.addStretch(1)
+            add_tab(calc, "Prayer times")
+            notifications = QtWidgets.QFrame()
+            notifications.setObjectName("card")
+            c = QtWidgets.QVBoxLayout(notifications)
+            c.setContentsMargins(24, 22, 24, 22)
+            c.setSpacing(14)
             t = QtWidgets.QLabel("Notifications")
             t.setObjectName("section")
             c.addSpacing(8)
@@ -826,14 +851,23 @@ def run_gui(screenshot=None):
             daily_note.setObjectName("muted")
             daily_note.setWordWrap(True)
             c.addWidget(daily_note)
-            dhikr_group = QtWidgets.QGroupBox("Hourly dhikr")
+            notification_layout = c
+            dhikr_group = QtWidgets.QFrame()
+            dhikr_group.setObjectName("card")
             dhikr_layout = QtWidgets.QVBoxLayout(dhikr_group)
+            dhikr_layout.setContentsMargins(24, 22, 24, 22)
+            dhikr_layout.setSpacing(18)
+            heading = QtWidgets.QLabel("Hourly dhikr")
+            heading.setObjectName("section")
+            dhikr_layout.addWidget(heading)
             self.hourly_dhikr = QtWidgets.QCheckBox("Enable hourly dhikr reminders")
             self.dhikr_speak = QtWidgets.QCheckBox("Speak the short dhikr in Arabic")
             dhikr_layout.addWidget(self.hourly_dhikr)
             dhikr_layout.addWidget(self.dhikr_speak)
             quiet = QtWidgets.QHBoxLayout()
-            quiet.addWidget(QtWidgets.QLabel("Quiet hours"))
+            self.dhikr_quiet_enabled = QtWidgets.QCheckBox("Enable quiet hours")
+            dhikr_layout.addWidget(self.dhikr_quiet_enabled)
+            quiet.addWidget(QtWidgets.QLabel("Pause reminders from"))
             self.dhikr_quiet_start = QtWidgets.QTimeEdit()
             self.dhikr_quiet_end = QtWidgets.QTimeEdit()
             for clock in (self.dhikr_quiet_start, self.dhikr_quiet_end):
@@ -841,6 +875,9 @@ def run_gui(screenshot=None):
             quiet.addWidget(self.dhikr_quiet_start)
             quiet.addWidget(QtWidgets.QLabel("to"))
             quiet.addWidget(self.dhikr_quiet_end)
+            quiet.addStretch(1)
+            self.dhikr_quiet_enabled.toggled.connect(self.dhikr_quiet_start.setEnabled)
+            self.dhikr_quiet_enabled.toggled.connect(self.dhikr_quiet_end.setEnabled)
             preview = QtWidgets.QPushButton("Preview && listen")
             preview.clicked.connect(self.preview_dhikr)
             dhikr_layout.addLayout(quiet)
@@ -848,12 +885,14 @@ def run_gui(screenshot=None):
             explanation = QtWidgets.QLabel(
                 "%d sourced dhikr and duas; %d general entries rotate hourly. "
                 "No missed-hour replay. Prayer and daily readings take priority. "
-                "Equal quiet-hour times allow reminders all day. Browse occasion-specific duas in the library."
+                "Uncheck quiet hours to allow reminders throughout the day and night. Browse occasion-specific duas in the library."
                 % (len(notifier.dhikr.DHIKR), len(notifier.dhikr.HOURLY_DHIKR)))
             explanation.setWordWrap(True)
             explanation.setObjectName("small")
             dhikr_layout.addWidget(explanation)
-            c.addWidget(dhikr_group)
+            dhikr_layout.addStretch(1)
+            add_tab(dhikr_group, "Hourly dhikr")
+            c = notification_layout
             snd = QtWidgets.QHBoxLayout()
             self.sound = QtWidgets.QLineEdit()
             self.sound.setReadOnly(True)
@@ -884,14 +923,10 @@ def run_gui(screenshot=None):
             buttons.addWidget(self.fetch_btn)
             buttons.addStretch(1)
             buttons.addWidget(save)
-            c.addLayout(buttons)
-            settings_scroll = QtWidgets.QScrollArea()
-            settings_scroll.setWidgetResizable(True)
-            settings_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
-            calc.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
-            settings_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
-            settings_scroll.setWidget(calc)
-            cols.addWidget(settings_scroll, 1)
+            cols.addLayout(buttons)
+            add_tab(notifications, "Notifications")
+            # Put general notifications before the dedicated dhikr page.
+            tabs.tabBar().moveTab(3, 2)
             self.load_form()
             return page
 
@@ -921,6 +956,10 @@ def run_gui(screenshot=None):
             self.sound.setText(s.get("sound", ""))
             self.hourly_dhikr.setChecked(bool(s.get("hourly_dhikr", True)))
             self.dhikr_speak.setChecked(bool(s.get("dhikr_speak", True)))
+            enabled = s.get("dhikr_quiet_enabled", True)
+            self.dhikr_quiet_enabled.setChecked(enabled)
+            self.dhikr_quiet_start.setEnabled(enabled)
+            self.dhikr_quiet_end.setEnabled(enabled)
             for widget, key in ((self.dhikr_quiet_start, "dhikr_quiet_start"), (self.dhikr_quiet_end, "dhikr_quiet_end")):
                 hh, mm = notifier._parse_hhmm(s.get(key))
                 widget.setTime(QtCore.QTime(hh, mm))
@@ -1088,6 +1127,7 @@ def run_gui(screenshot=None):
             s["sound"] = self.sound.text()
             s["hourly_dhikr"] = self.hourly_dhikr.isChecked()
             s["dhikr_speak"] = self.dhikr_speak.isChecked()
+            s["dhikr_quiet_enabled"] = self.dhikr_quiet_enabled.isChecked()
             s["dhikr_quiet_start"] = self.dhikr_quiet_start.time().toString("HH:mm")
             s["dhikr_quiet_end"] = self.dhikr_quiet_end.time().toString("HH:mm")
             notifier.save_settings(s)
@@ -1244,14 +1284,20 @@ def run_gui(screenshot=None):
         def grab():
             window.grab().save(screenshot)
             window.stack.setCurrentIndex(1)
+            window.nav.button(1).setChecked(True)
             QtCore.QTimer.singleShot(300, grab_settings)
 
         def grab_settings():
             root, ext = os.path.splitext(screenshot)
             window.grab().save(root + "-settings" + ext)
-            for scroll in window.findChildren(QtWidgets.QScrollArea):
-                if scroll.widget() and scroll.widget().isAncestorOf(window.hourly_dhikr):
-                    scroll.verticalScrollBar().setValue(scroll.verticalScrollBar().maximum())
+            tabs = window.findChild(QtWidgets.QTabWidget, "settingsTabs")
+            tabs.setCurrentIndex(3)
+            window.dhikr_quiet_enabled.setChecked(False)
+            assert not window.dhikr_quiet_start.isEnabled()
+            assert not window.dhikr_quiet_end.isEnabled()
+            window.dhikr_quiet_enabled.setChecked(True)
+            assert window.dhikr_quiet_start.isEnabled()
+            assert window.dhikr_quiet_end.isEnabled()
             app.processEvents()
             window.grab().save(root + "-dhikr-settings" + ext)
             window.preview_dhikr()
