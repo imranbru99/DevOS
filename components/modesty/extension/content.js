@@ -385,9 +385,12 @@
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(w * scale));
     c.height = Math.max(1, Math.round(h * scale));
-    const ctx = c.getContext('2d');
-    ctx.drawImage(source, 0, 0, c.width, c.height);
-    try { return c.toDataURL('image/jpeg', 0.85); } catch (e) { return null; }
+    try {
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(source, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.85);
+    } catch (e) { return null; }
   }
 
   function detectUrl(url) {
@@ -577,7 +580,8 @@
     } finally {
       for (const [node, visibility] of hidden) node.style.visibility = visibility;
     }
-    return res && res.dataUrl ? res.dataUrl : null;
+    if (!res || !res.dataUrl) throw new Error(res && res.error || 'Screen capture returned no frame');
+    return res.dataUrl;
   }
 
   function sampleVideo(v) {
@@ -597,6 +601,7 @@
       // A cross-origin video taints the canvas. videoWidth can also stay 0
       // on a reel that is already painted, so the screen capture is the frame.
       const dataUrl = v.videoWidth ? pixelsFrom(v, v.videoWidth, v.videoHeight) : null;
+      st.readPath = dataUrl ? 'video canvas' : 'screen capture';
       job = dataUrl
         ? detectPixels(dataUrl)
         : captureElement(v).then((shot) => detectPixels(shot).then((result) => {
@@ -611,8 +616,16 @@
       st.sampling = false;
       if (v.paused) st.pauseTries = (st.pauseTries || 0) + 1;
       if ((st.generation || 0) !== generation) return;
+      st.checkedAt = Date.now();
+      st.samples = (st.samples || 0) + 1;
       applyResult(v, result);
-    }).catch(() => { st.sampling = false; });
+    }).catch((error) => {
+      st.sampling = false;
+      if ((st.generation || 0) !== generation) return;
+      st.checkedAt = Date.now();
+      st.samples = (st.samples || 0) + 1;
+      applyResult(v, {ok: false, error: String(error && error.message || error)});
+    });
   }
 
   setInterval(() => {
@@ -840,6 +853,35 @@
       if (st && st.overlay) positionMask(el, st);
     }
   }, { passive: true, capture: true });
+
+  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    if (!msg || !['video-status', 'rescan-videos'].includes(msg.type)) return false;
+    const states = [];
+    document.querySelectorAll('video').forEach(v => {
+      if (!videos.has(v)) trackVideo(v);
+      const st = info.get(v) || {};
+      if (msg.type === 'rescan-videos') {
+        st.pauseTries = 0;
+        st.lastSample = 0;
+        sampleVideo(v);
+      }
+      const result = st.result;
+      const box = v.getBoundingClientRect();
+      if (box.bottom <= 0 || box.right <= 0 || box.top >= innerHeight || box.left >= innerWidth) return;
+      states.push({
+        state: !settings.enabled ? 'disabled' : R.shieldVideo(settings) ? 'strict shield' :
+          st.blurred ? 'blurred' : st.sampling ? 'checking' : !result ? 'waiting for frame' :
+          !result.ok ? 'read/detector error' : (result.faces || []).length ? 'no qualifying match' : 'no faces found',
+        faces: result && result.ok ? (result.faces || []).length : 0,
+        samples: st.samples || 0,
+        path: st.readPath || 'not read',
+        checkedAt: st.checkedAt || null,
+        error: result && !result.ok ? String(result.error || 'unknown error').slice(0, 180) : null,
+      });
+    });
+    reply({videos: states, enabled: settings.enabled, shieldVideos: settings.shieldVideos});
+    return false;
+  });
 
   // ------------------------------------------------------------ start
   observer.observe(document.documentElement || document, OBSERVE_OPTS);

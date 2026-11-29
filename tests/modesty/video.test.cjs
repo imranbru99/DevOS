@@ -10,7 +10,7 @@ const ctx = {
   performance: {now: () => 1000}, innerWidth: 1200, innerHeight: 800,
   setInterval: noop, setTimeout: noop, clearTimeout: noop,
   ResizeObserver: Observer, MutationObserver: Observer,
-  chrome: {storage: {onChanged: {addListener: noop}}, runtime: {sendMessage: async () => null}},
+  chrome: {storage: {onChanged: {addListener: noop}}, runtime: {onMessage: {addListener(fn) { ctx.videoListener = fn; }}, sendMessage: async () => null}},
   document: {hidden: false, addEventListener: noop, querySelectorAll: () => [],
     documentElement: {setAttribute: noop, removeAttribute: noop}},
 };
@@ -18,7 +18,7 @@ ctx.window = {addEventListener: noop};
 vm.createContext(ctx);
 let source = fs.readFileSync(require.resolve('../../components/modesty/extension/content.js'), 'utf8');
 source = source.slice(0, source.indexOf('  // ------------------------------------------------------------ start')) +
-  'globalThis.testVideo = {trackVideo, applyResult, redecideAll, info, setSettings: s => settings = s};})();';
+  'globalThis.testVideo = {trackVideo, applyResult, redecideAll, info, sampleVideo, pixelsFrom, setSettings: s => settings = s};})();';
 vm.runInContext(source, ctx);
 const api = ctx.testVideo;
 function video() {
@@ -55,6 +55,34 @@ api.setSettings(normal);
 api.redecideAll();
 assert.equal(api.info.get(pending).blurred, false, 'turning strict mode off restores an unclassified video');
 console.log('PASS video seeking, source changes, strict protection and restoration');
+
+// Canvas failures must fall back to capture, and capture errors must be visible.
+async function readFailureTest() {
+  const broken = video();
+  broken.readyState = 2;
+  broken.videoWidth = 360;
+  broken.videoHeight = 640;
+  let captures = 0;
+  ctx.document.createElement = () => ({getContext: () => ({drawImage() {throw new Error('unreadable video');}})});
+  ctx.requestAnimationFrame = fn => fn();
+  ctx.window.getComputedStyle = () => ({display: 'block', visibility: 'visible', opacity: '1'});
+  ctx.chrome.runtime.sendMessage = async msg => {
+    if (msg.type === 'capture-region') { captures++; return {ok: false, error: 'capture permission denied'}; }
+    return null;
+  };
+  api.trackVideo(broken);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(captures, 1, 'drawImage errors must not bypass screen capture');
+  assert.equal(api.info.get(broken).result.error, 'capture permission denied');
+  assert.equal(api.info.get(broken).samples, 1);
+  ctx.document.querySelectorAll = () => [broken];
+  let report;
+  ctx.videoListener({type: 'video-status'}, {}, r => report = r);
+  assert.equal(report.videos[0].state, 'read/detector error');
+  assert.equal(report.videos[0].path, 'screen capture');
+  assert.equal(report.videos[0].error, 'capture permission denied');
+  console.log('PASS failed canvas falls back to capture and reports the actual error');
+}
 
 // A close-up in one area must not stop detection of a small inset elsewhere.
 const html = fs.readFileSync(require.resolve('../../components/modesty/extension/vision-host.html'), 'utf8');
@@ -94,4 +122,22 @@ async function workerTest() {
   jobs.forEach(resolve => resolve({ok: true, faces: []}));
   console.log('PASS worker backpressure and slot release');
 }
-workerTest().catch(error => { console.error(error); process.exitCode = 1; });
+async function captureRateTest() {
+  let clock = 0;
+  const starts = [];
+  const capture = {Date: {now: () => clock}, setTimeout: (fn, ms) => {clock += ms; fn();},
+    cropVisibleTab: async () => {starts.push(clock); return {ok: true};}};
+  vm.createContext(capture);
+  const background = fs.readFileSync(require.resolve('../../components/modesty/extension/background.js'), 'utf8');
+  vm.runInContext(background.slice(background.indexOf('let captureChain ='), background.indexOf('async function cropVisibleTab')) +
+    '\nglobalThis.captureRegion = captureRegion;', capture);
+  const first = capture.captureRegion({}, {});
+  const second = capture.captureRegion({}, {});
+  await assert.rejects(capture.captureRegion({}, {}), /capture busy/);
+  await Promise.all([first, second]);
+  await capture.captureRegion({}, {});
+  assert.deepEqual(starts, [0, 550, 1100]);
+  console.log('PASS capture rate limit, bounded queue and slot release');
+}
+Promise.all([workerTest(), readFailureTest(), captureRateTest()])
+  .catch(error => { console.error(error); process.exitCode = 1; });

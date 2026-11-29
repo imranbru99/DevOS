@@ -64,6 +64,7 @@ function render(state) {
   $('monthLabel').textContent = `blurred in ${formatMonthKey(key)}`;
   if (state.tab !== undefined) $('tabCount').textContent = state.tab;
   if (state.total !== undefined) $('total').textContent = state.total;
+  refreshVideoStatus();
   renderMonthList(monthly);
 }
 
@@ -126,3 +127,19 @@ $('shieldVideos').addEventListener('change', async (e) => {
     await chrome.runtime.sendMessage({ type: 'popup-set', shieldVideos: e.target.checked });
   } finally { await refresh(); }
 });
+
+async function refreshVideoStatus(rescan = false) {
+  const version = chrome.runtime.getManifest().version;
+  if (tabId === undefined) return;
+  try {
+    const report = await chrome.tabs.sendMessage(tabId, {type: rescan ? 'rescan-videos' : 'video-status'}, {frameId: 0});
+    const v = report && report.videos && report.videos[0];
+    $('videoState').textContent = `Filter ${version} · ${v ? v.state : 'no visible video in main page'}`;
+    $('videoDetails').textContent = v ? `${v.samples} frames checked · ${v.faces} faces in last result · ${v.path}${v.error ? ' · ' + v.error : ''}` : 'Open the video tab and reload the page if the filter just updated.';
+  } catch (error) {
+    $('videoState').textContent = `Filter ${version} · page not connected`;
+    $('videoDetails').textContent = 'Reload this webpage to connect the updated filter.';
+  }
+}
+$('rescanVideos').addEventListener('click', () => refreshVideoStatus(true));
+setInterval(() => refreshVideoStatus(), 1500);

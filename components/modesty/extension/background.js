@@ -190,8 +190,18 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 // A cross-origin video taints a canvas. Capture the on-screen rectangle
 // instead, then crop it to the element. One capture at a time.
 let captureChain = Promise.resolve();
+let captureJobs = 0;
+let lastCaptureAt = -Infinity;
 function captureRegion(sender, rect) {
-  const job = captureChain.then(() => cropVisibleTab(sender, rect));
+  if (captureJobs >= 2) return Promise.reject(new Error('Screen capture busy; retrying'));
+  captureJobs++;
+  const job = captureChain.then(async () => {
+    // Chrome permits only two captures per second across the extension.
+    const wait = Math.max(0, 550 - (Date.now() - lastCaptureAt));
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    lastCaptureAt = Date.now();
+    return cropVisibleTab(sender, rect);
+  }).finally(() => { captureJobs--; });
   captureChain = job.catch(() => {});
   return job;
 }
@@ -199,7 +209,11 @@ function captureRegion(sender, rect) {
 async function cropVisibleTab(sender, rect) {
   const windowId = sender.tab && sender.tab.windowId;
   if (windowId === undefined || !rect) throw new Error('no tab');
+  const active = await chrome.tabs.query({active: true, windowId});
+  if (!active.some(tab => tab.id === sender.tab.id)) throw new Error('Video tab is no longer active');
   const shot = await chrome.tabs.captureVisibleTab(windowId, { format: 'jpeg', quality: 72 });
+  const stillActive = await chrome.tabs.query({active: true, windowId});
+  if (!stillActive.some(tab => tab.id === sender.tab.id)) throw new Error('Video tab changed during capture');
   const bmp = await createImageBitmap(await (await fetch(shot)).blob());
   const scaleX = bmp.width / Math.max(1, Number(rect.viewportW) || bmp.width);
   const scaleY = bmp.height / Math.max(1, Number(rect.viewportH) || bmp.height);
@@ -209,6 +223,7 @@ async function cropVisibleTab(sender, rect) {
   let sh = Math.max(1, Math.round(Number(rect.h) * scaleY));
   sw = Math.min(sw, bmp.width - sx);
   sh = Math.min(sh, bmp.height - sy);
+  if (sw <= 0 || sh <= 0) { bmp.close(); throw new Error('Video is outside the visible screen'); }
   const scale = Math.min(1, MAX_SIDE / Math.max(sw, sh));
   const w = Math.max(1, Math.round(sw * scale));
   const h = Math.max(1, Math.round(sh * scale));
