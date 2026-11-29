@@ -57,6 +57,39 @@ def test_ai_core_script_path_is_friendly():
     assert label == "DevOS AI Core"
 
 
+def test_chrome_rewritten_titles_do_not_become_application_names():
+    assert tm.resolve_process_label('chrome', ['chrome --type=gpu-process --gpu-recent-crash-count=0']) == 'Google Chrome (GPU)'
+    assert tm.resolve_process_label('chrome', ['/opt/google/chrome/chrome', '--type=renderer']) == 'Google Chrome (Renderer)'
+    assert tm.resolve_process_label('true', ['true,PointerLockOptions,KeyboardLock,OverlayScrollbar'],
+                                    '/opt/google/chrome/chrome') == 'Google Chrome'
+    assert tm.resolve_process_label('chrome', ['chrome', '--type=utility']) == 'Google Chrome (Utility)'
+
+
+def test_legacy_chrome_history_is_merged_without_losing_cpu_time_or_mutating_storage():
+    import copy
+    history = {'apps': {
+        'chrome --type=renderer --gpu-client-id=10': {'cpu_seconds': 120},
+        'chrome --type=renderer --gpu-client-id=11': {'cpu_seconds': 180},
+        'Google Chrome (Renderer)': {'cpu_seconds': 10},
+        'Chrome_profiles.py': {'cpu_seconds': 20},
+    }}
+    original = copy.deepcopy(history)
+    rows = tm.history_rows(history)
+    assert {r['name']: r['cpu_seconds'] for r in rows} == {
+        'Google Chrome (Renderer)': 310, 'Chrome Profile Manager': 20}
+    assert history == original
+
+
+def test_history_is_a_delta_not_repeated_cumulative_cpu_usage():
+    history = tm.fresh_history()
+    proc = {'kind':'app', 'name':'Google Chrome (GPU)', 'pid':10, 'starttime':100, 'ticks':900}
+    tm.update_history(history, [proc], 100)
+    proc['ticks'] = 1000
+    tm.update_history(history, [proc], 100)
+    tm.update_history(history, [proc], 100)
+    assert tm.history_rows(history)[0]['cpu_seconds'] == 1
+
+
 def test_users_hide_system_accounts():
     passwd = (
         "root:x:0:0:root:/root:/bin/bash\n"
