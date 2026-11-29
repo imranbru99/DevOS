@@ -49,7 +49,7 @@ sudo devos-modesty status
 sudo devos-modesty disable
 ```
 
-Re-enabling repacks version 1.3.4 and refreshes browser policy. Fully quit and
+Re-enabling repacks version 1.3.5 and refreshes browser policy. Fully quit and
 reopen Chrome so the new extension loads. A signing key is created per device in
 `/var/lib/devos-modesty/key.pem`, preserved across disable/re-enable. An existing
 local legacy key is reused so its extension ID does not change.
@@ -74,7 +74,7 @@ checked separately in Chrome with only local resources.
 
 See `THIRD_PARTY.txt` for the pinned runtimes, model provenance and licenses.
 
-## Video coverage in 1.3.4
+## Video coverage in 1.3.5
 
 The bounded multi-scale scan now checks small corner/inset clips even when a
 large face was already found elsewhere. The tiny-face fallback also runs when
@@ -97,3 +97,15 @@ Update an existing installation using `tools/update-modesty-filter.sh <commit>`.
 The updater verifies the complete staged bundle before installation, preserves
 the device signing key and existing mode/lock settings, and does not close any
 browser. Fully quit and reopen Chrome yourself to load the new signed version.
+
+The popup now displays its installed version and the visible video's latest
+read/detection state, frame count, face count and canvas/screen-capture path.
+Use **Check video again** to retry a paused clip without removing a confirmed
+blur. Capture errors remain visible instead of being silently reduced to an
+empty frame. The report contains no image data, URLs, age or gender estimates.
+A disconnected page is explicitly reported and needs a page reload.
+
+Video canvas errors now fall through to screen capture. Captures are spaced at
+least 550 ms apart to respect Chrome's two-captures-per-second limit, with at
+most two outstanding captures. A tab switch invalidates a pending capture so a
+frame from a different tab is not classified for this video.

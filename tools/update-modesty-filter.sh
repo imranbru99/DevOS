@@ -11,14 +11,14 @@ import hashlib, json, pathlib, shutil, subprocess, sys, urllib.request
 revision, work, target = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
 expected = {
     "crx3.py": "4ca4a9c8751e08795ea3c495a3b365b379133ebf9aa753fcfdcf252bc38683a5",
-    "extension/background.js": "34b5c6a4f5d8862c7c3c9e31872672db56e38ed54d3e1ba20f00c4c1a42fb7dc",
+    "extension/background.js": "25f0738ae40b5b8ccdabcf8591b9f9d819307bf54ee62e33129cf4b515f4449d",
     "extension/content.css": "b8c4d360d3208889a6e3979538f0f1187f785a2b2e274e3820f2e92fc12cc91e",
-    "extension/content.js": "dd689d8d9c29fdf236d4c0e581d6d5e86f72b4ebce8aea5932152f67b137e959",
+    "extension/content.js": "e553ea4df7716d11ccd1775f8869d43eafebaec6aa384a69eed5412f68f1524d",
     "extension/icons/icon128.png": "554555261583c9eccc0eed4289477764befa0afa739e829385c06569650d2e33",
     "extension/icons/icon16.png": "c430897129a24b4d8138ebc9a514af2d4919f5341bd7f8f0e1c8cfecc2f6a609",
     "extension/icons/icon32.png": "4647a01c25f8595be1c3bd48e2dd008d123bd9ebee8d4d8123ea70b6256674f5",
     "extension/icons/icon48.png": "fe98469064413ecfac9ea5a2a069bced22844041d3a1b9c97e902da82068de83",
-    "extension/manifest.json": "f4de73255146d259259d3234dc24dc9948069be420686bef98a75741ecc6579f",
+    "extension/manifest.json": "4a2b4ab708cd24a4b6ae529b34af12f3f8a4b97452dcd6610d23424714501ec3",
     "extension/models/age_gender_model-weights_manifest.json": "74b60bf3ebf981bf4e661e9cca3a185614e10b25d797118b62e2a68d3ff2569f",
     "extension/models/age_gender_model.bin": "49f92bbc0afef2342c4385e4a2b0acb6d7a727c6f0aa539499719a81acf9abaa",
     "extension/models/blaze_face_short_range.tflite": "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f",
@@ -28,8 +28,8 @@ expected = {
     "extension/offscreen.html": "a90410f2f024d84288da8245bff19f5e2f0508b026d6e6e5cfb4b1086cc1ec4c",
     "extension/offscreen.js": "03aa07137b6c1dcd86271694562c755bcaff15df6e7f98a6764ce5ee09061854",
     "extension/popup.css": "8cdb57d11e6bbd6c10cfb937825b66cfd7daa7e6ae590e05e33a7bcb9084bad4",
-    "extension/popup.html": "8a31d0fff8c3693f12828fb8f0c417ec62932ba2faa85fa737b93f3f7c483df4",
-    "extension/popup.js": "92de6509a6006d024e0d4b1a770f1406603c41a49a88248f1f20467f6d570349",
+    "extension/popup.html": "1e53854757125903f4d665d51dde32e224d47bad0cc55be4ce4561d8ec460c99",
+    "extension/popup.js": "9c864b458d8594594b604d75960a119962ed1c0287a552a25f7411fdf0e00bd8",
     "extension/rules.js": "dc3e88b41b76033ea2352b00993ffe4351b2aa50d0d4aafd9c34a1553fbe9a5f",
     "extension/schema.json": "2ad0a0a8931f7110190ea17fefe77cb44b481e04963337ba26e339b43b3a046e",
     "extension/tests.html": "f78fe85394690e7ace75890324767f041ca9275e7320b0f514df9b07174eb587",
@@ -56,7 +56,7 @@ for relative, digest in expected.items():
     if hashlib.sha256(dest.read_bytes()).hexdigest() != digest:
         raise SystemExit(f'Bundle verification failed: {relative}; nothing installed.')
 manifest = json.loads((work / 'extension/manifest.json').read_text())
-assert manifest['version'] == '1.3.4'
+assert manifest['version'] == '1.3.5'
 subprocess.run([sys.executable, '-m', 'py_compile', str(work/'modesty.py'), str(work/'crx3.py')], check=True)
 print('Verified complete Modesty Filter', manifest['version'], 'bundle.')
 PY_STAGE
@@ -88,4 +88,4 @@ if state.get('enabled'):
 else:
     print('Filter remains off. Enable it in DevOS Islamic mode when wanted.')
 PY_INSTALL
-printf '\nSave your work, fully quit Chrome, then reopen it. No browser was closed.\nCheck chrome://extensions for Modesty Filter 1.3.4.\nFor stronger video protection: extension popup > Blur all videos (strict).\n'
+printf '\nSave your work, fully quit Chrome, then reopen it. No browser was closed.\nCheck chrome://extensions for Modesty Filter 1.3.5.\nFor stronger video protection: extension popup > Blur all videos (strict).\n'
