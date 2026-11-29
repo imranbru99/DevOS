@@ -116,7 +116,7 @@ def test_focus_existing_raises_mapped_window(monkeypatch):
     def check_output(cmd, **_kwargs):
         assert cmd == ['wmctrl', '-lx']
         return (
-            '0x0420000a 0 host chrome-windows.cloud.microsoft__-Default.Windows_App '
+            '0x0420000a 0 chrome-windows.cloud.microsoft__-Default.Windows_App host '
             'Windows App\n'
         )
 
@@ -128,6 +128,33 @@ def test_focus_existing_raises_mapped_window(monkeypatch):
     monkeypatch.setattr('browser_launch.subprocess.run', run)
     assert focus_existing_window() is True
     assert calls == [['wmctrl', '-ia', '0x0420000a']]
+
+
+def test_regular_browser_tab_title_does_not_swallow_windows_app_launch(monkeypatch):
+    import browser_launch as b
+    monkeypatch.setattr(b.shutil, 'which', lambda name: '/usr/bin/wmctrl' if name=='wmctrl' else None)
+    monkeypatch.setattr(b.subprocess, 'check_output', lambda *a, **kw:
+                        '0x12345678 0 google-chrome.Google-chrome host Windows App - windows.cloud.microsoft\n')
+    with patch.object(b.subprocess, 'run') as activate:
+        assert not b.focus_existing_window()
+        activate.assert_not_called()
+    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'discover_app_id', return_value=None), \
+         patch.object(b, 'open_via_devos_pwa', return_value=False), \
+         patch.object(b, '_portal_command', return_value=['/browser', '--app='+b.URL]), \
+         patch.object(b, '_spawn') as spawn:
+        b.open_isolated()
+        spawn.assert_called_once_with(['/browser', '--app='+b.URL])
+
+
+def test_failed_window_activation_falls_through_instead_of_claiming_success(monkeypatch):
+    import browser_launch as b
+    monkeypatch.setattr(b.shutil, 'which', lambda _: '/usr/bin/wmctrl')
+    monkeypatch.setattr(b.subprocess, 'check_output', lambda *a, **kw:
+                        '0x12345678 0 '+b.WM_CLASS+'.Windows_App host Windows App\n')
+    with patch.object(b.subprocess, 'run', return_value=type('R', (), {'returncode':1})()):
+        assert not b.focus_existing_window()
+    with patch.object(b.subprocess, 'run', side_effect=b.subprocess.TimeoutExpired('wmctrl', 3)):
+        assert not b.focus_existing_window()
 
 
 def test_restore_menu_entry_drops_hidden_user_override(tmp_path, monkeypatch):

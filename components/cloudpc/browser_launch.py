@@ -172,16 +172,19 @@ def focus_existing_window() -> bool:
         if len(parts) < 3:
             continue
         wid = parts[0]
-        title = parts[4] if len(parts) > 4 else ""
-        low = line.lower()
-        if not (
-            WM_CLASS.lower() in low
-            or "windows.cloud.microsoft" in low
-            or "windows app" in title.lower()
-        ):
+        # wmctrl -lx: id, desktop, WM_CLASS, host, title. Titles are not
+        # identity: a regular browser tab or terminal may mention Windows App.
+        window_class = parts[2].casefold()
+        expected = WM_CLASS.casefold()
+        if not (window_class == expected or window_class.startswith(expected+".")
+                or window_class.endswith("."+expected)):
             continue
-        subprocess.run(["wmctrl", "-ia", wid], check=False, timeout=3)
-        return True
+        try:
+            result = subprocess.run(["wmctrl", "-ia", wid], check=False, timeout=3)
+            if result.returncode == 0:
+                return True
+        except (OSError, subprocess.TimeoutExpired):
+            continue
     return False
 
 
@@ -274,6 +277,13 @@ def _spawn(cmd: list[str]):
     env["GTK3_MODULES"] = ""
     env.pop("LOADED_GTK_MODULES", None)
     with os.fdopen(fd, "a") as log:
+        # Mark each actual spawn so a fresh failure can be distinguished from
+        # old Chromium warnings. Do not record URLs, tokens or arbitrary flags.
+        profile = next((a.split("=", 1)[1] for a in cmd if a.startswith("--profile-directory=")), "default")
+        app_id = next((a.split("=", 1)[1] for a in cmd if a.startswith("--app-id=")), "portal-window")
+        log.write("\n[DevOS Windows App %s] launch browser=%s profile=%s app=%s\n" %
+                  (time.strftime("%Y-%m-%dT%H:%M:%S%z"), Path(cmd[0]).name, profile, app_id))
+        log.flush()
         return subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
@@ -399,6 +409,7 @@ def restore_menu_entry() -> None:
 def open_isolated():
     restore_menu_entry()
     if focus_existing_window():
+        print("Windows App: activated an existing application window.")
         return None
 
     force_isolated = os.environ.get("DEVOS_WINDOWS_APP_ISOLATED", "").strip() in ("1", "true", "yes")
