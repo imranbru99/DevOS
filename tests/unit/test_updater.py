@@ -99,6 +99,54 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual(installed.read_bytes(), files["components/demo.py"][0])
         self.assertEqual(installed.stat().st_mode & 0o777, 0o755)
 
+    def test_packager_includes_runtime_integration_and_accepts_pinned_key(self):
+        (self.root/'components').mkdir()
+        overlay = self.root/'build/includes.chroot'
+        paths = ['etc/systemd/system/devos-ai-core.service',
+                 'etc/systemd/user/devos-browser-profiles.service',
+                 'etc/systemd/user/devos-heavy.slice',
+                 'etc/systemd/user/background.slice.d/20-devos-responsiveness.conf',
+                 'usr/local/share/devos/keys/update-pubkey.pub',
+                 'usr/share/dbus-1/services/org.freedesktop.FileManager1.service']
+        for name in paths:
+            target = overlay/name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text('fixture\n')
+        dest = packager.package(self.root, self.root/'out', 'v26.04.3')
+        manifest, files = updater.unpack(dest.read_bytes())
+        for name in paths:
+            self.assertIn('overlay/'+name, files)
+        updater.install(self.root, manifest, files)
+        for name in paths:
+            self.assertEqual((self.root/name).read_text(), 'fixture\n')
+
+    def test_low_disk_space_refuses_before_replacing_components(self):
+        with mock.patch.object(updater.shutil, 'disk_usage', return_value=mock.Mock(free=0)):
+            with self.assertRaisesRegex(ValueError, 'free space'):
+                updater.install(self.root, self.manifest, self.files)
+        self.assertFalse((self.root/'usr/local/share/devos/components/demo.py').exists())
+
+    def test_packaging_checkout_excludes_untracked_private_files_and_model_caches(self):
+        (self.root/'.git').mkdir()
+        folder = self.root/'components'
+        folder.mkdir()
+        (folder/'demo.py').write_text('pass\n')
+        (folder/'private.env').write_text('DO_NOT_SHIP=private\n')
+        (folder/'cached-model.gguf').write_bytes(b'local model cache')
+        with mock.patch.object(packager.subprocess, 'run', return_value=mock.Mock(
+                stdout=b'components/demo.py\0')):
+            dest = packager.package(self.root, self.root/'out', 'v26.04.3')
+        _, files = updater.unpack(dest.read_bytes())
+        self.assertEqual(set(files), {'components/demo.py'})
+
+    def test_openssh_signature_uses_ssh_verifier_even_when_minisign_is_installed(self):
+        key = self.root/'key.pub'
+        key.write_text('ssh-ed25519 fixture')
+        with mock.patch.object(updater.shutil, 'which', side_effect=lambda name: '/bin/'+name), \
+             mock.patch.object(updater.subprocess, 'run', return_value=mock.Mock(returncode=0)) as run:
+            updater.verify_detached_signature(b'data', b'-----BEGIN SSH SIGNATURE-----\nfixture', key)
+        self.assertEqual(run.call_args.args[0][0], 'ssh-keygen')
+
     def test_wrong_ubuntu_base_is_rejected_before_writing(self):
         (self.root / "etc/os-release").write_text('VERSION_ID="24.04"\n')
         with self.assertRaisesRegex(ValueError, "different Ubuntu base"):

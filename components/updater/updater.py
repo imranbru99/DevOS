@@ -33,6 +33,8 @@ DESKTOP_FILES = {
     "overlay/etc/xdg/kglobalshortcutsrc",
     "overlay/etc/xdg/kded6rc",
     "overlay/etc/systemd/user/plasma-polkit-agent.service.d/20-devos-style.conf",
+    "overlay/usr/local/share/devos/keys/update-pubkey.pub",
+    "overlay/usr/share/xdg-desktop-portal/portals/devos.portal",
 }
 KIDS_PACKAGES = ("python3-gi", "python3-cairo", "python3-gi-cairo", "gir1.2-gtk-3.0", "gir1.2-gtklayershell-0.1")
 
@@ -52,8 +54,10 @@ def verify_detached_signature(data: bytes, signature: bytes, pubkey: Path) -> No
         sig = root / "bundle.sig"
         blob.write_bytes(data)
         sig.write_bytes(signature)
-        # Prefer minisign when available (common for release channels).
-        if shutil.which("minisign"):
+        # Choose by signature format, not whichever verifier is installed first.
+        # An OpenSSH release must still work on a PC that also has minisign.
+        openssh = signature.lstrip().startswith(b"-----BEGIN SSH SIGNATURE-----")
+        if not openssh and shutil.which("minisign"):
             proc = subprocess.run(
                 ["minisign", "-Vm", str(blob), "-x", str(sig), "-p", str(pubkey)],
                 capture_output=True,
@@ -63,7 +67,7 @@ def verify_detached_signature(data: bytes, signature: bytes, pubkey: Path) -> No
                 raise ValueError("Detached update signature failed minisign verification.")
             return
         # OpenSSH signing (ssh-keygen -Y verify) as a portable fallback.
-        if shutil.which("ssh-keygen"):
+        if openssh and shutil.which("ssh-keygen"):
             allowed = root / "allowed_signers"
             # Format: namespaces=file principal key-type key-data
             key_text = pubkey.read_text(encoding="utf-8").strip()
@@ -128,6 +132,20 @@ def destination(name):
     if re.fullmatch(r"overlay/usr/share/applications/devos-[a-z0-9-]+\.desktop", name):
         return name.removeprefix("overlay/")
     if re.fullmatch(r"overlay/usr/share/icons/hicolor/(?:[0-9]+x[0-9]+|scalable)/apps/devos-[a-z0-9-]+\.(?:png|svg)", name):
+        return name.removeprefix("overlay/")
+    if re.fullmatch(r"overlay/etc/systemd/(?:system|user)/devos-[a-z0-9-]+\.(?:service|timer|slice|path)", name):
+        return name.removeprefix("overlay/")
+    if re.fullmatch(r"overlay/etc/systemd/user/(?:app|background|session)\.slice\.d/20-devos-responsiveness\.conf", name):
+        return name.removeprefix("overlay/")
+    if re.fullmatch(r"overlay/etc/xdg/autostart/devos-[a-z0-9-]+\.desktop", name):
+        return name.removeprefix("overlay/")
+    if re.fullmatch(r"overlay/etc/xdg/xdg-desktop-portal/(?:kde-portals|portals)\.conf", name):
+        return name.removeprefix("overlay/")
+    if re.fullmatch(r"overlay/usr/share/kio/servicemenus/devos-[a-z0-9-]+\.desktop", name):
+        return name.removeprefix("overlay/")
+    if re.fullmatch(r"overlay/usr/local/share/applications/(?:devos-[a-z0-9-]+|google-chrome)\.desktop", name):
+        return name.removeprefix("overlay/")
+    if re.fullmatch(r"overlay/usr/share/dbus-1/services/(?:org\.freedesktop\.FileManager1|org\.freedesktop\.impl\.portal\.desktop\.devos)\.service", name):
         return name.removeprefix("overlay/")
     if name in DESKTOP_FILES:
         return name.removeprefix("overlay/")
@@ -217,7 +235,17 @@ def install(root, manifest, files):
     if ubuntu_series(root) not in manifest.get("ubuntu_series", []):
         raise ValueError("This release needs a different Ubuntu base. Use devos update --os-upgrade first.")
     state = root / STATE
+    safe_target(root, STATE)
     state.mkdir(parents=True, exist_ok=True)
+    # Backups and replacement files coexist during installation. Refuse before
+    # touching components if there is insufficient room for a recoverable update.
+    needed = sum(len(body) for body, _ in files.values()) + 32 * 1024 * 1024
+    for name in files:
+        target = safe_target(root, destination(name))
+        if target.is_file():
+            needed += target.stat().st_size
+    if shutil.disk_usage(state).free < needed:
+        raise ValueError("Not enough free space for the update and rollback backup.")
     with tempfile.TemporaryDirectory(prefix="backup-", dir=state) as temp:
         backup = Path(temp)
         record = {}
@@ -249,6 +277,7 @@ def install(root, manifest, files):
 def rollback(root):
     root = Path(root).resolve()
     backup = root / STATE / "rollback"
+    safe_target(root, STATE + "/rollback")
     if not (backup / "record.json").exists():
         raise ValueError("No previous component update is available to restore.")
     if (backup / "ubuntu-series").read_text() != ubuntu_series(root):

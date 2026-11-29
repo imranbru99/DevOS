@@ -1,7 +1,7 @@
 #!/bin/bash
 # Apply CPU and disk settings for best responsiveness under heavy Chrome / AI load.
-# On AC (or desktop with no battery): prefer performance clocks.
-# On battery: schedutil + balance_performance so laptops still last.
+# Respect the active power-profile manager. Without one, use adaptive clocks
+# so sustained work can boost without forcing maximum idle power and heat.
 set -u
 
 on_battery=0
@@ -20,24 +20,32 @@ for supply in /sys/class/power_supply/*; do
     esac
 done
 
-for gov_path in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
-    [ -e "$gov_path" ] || continue
-    available="$(cat "${gov_path%/*}/scaling_available_governors" 2>/dev/null || true)"
-    if [ "$on_battery" -eq 0 ] && printf '%s' "$available" | grep -qw performance; then
-        echo performance > "$gov_path" 2>/dev/null || true
-    elif printf '%s' "$available" | grep -qw schedutil; then
-        echo schedutil > "$gov_path" 2>/dev/null || true
-    elif printf '%s' "$available" | grep -qw ondemand; then
-        echo ondemand > "$gov_path" 2>/dev/null || true
-    fi
-done
-
-epp_value=performance
-[ "$on_battery" -eq 1 ] && epp_value=balance_performance
-for pref in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
-    [ -e "$pref" ] || continue
-    echo "$epp_value" > "$pref" 2>/dev/null || true
-done
+# Do not fight the user-selected power mode managed by the desktop.
+if ! systemctl is-active --quiet power-profiles-daemon.service 2>/dev/null; then
+    for gov_path in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        [ -e "$gov_path" ] || continue
+        available="$(cat "${gov_path%/*}/scaling_available_governors" 2>/dev/null || true)"
+        driver="$(cat "${gov_path%/*}/scaling_driver" 2>/dev/null || true)"
+        choices="schedutil ondemand"
+        # Active pstate powersave is adaptive, not a fixed low frequency.
+        case "$driver" in intel_pstate|amd-pstate-epp) choices="powersave $choices" ;; esac
+        for candidate in $choices; do
+            if printf '%s' "$available" | grep -qw "$candidate"; then
+                echo "$candidate" > "$gov_path" 2>/dev/null || true
+                break
+            fi
+        done
+    done
+    epp_value=balance_performance
+    [ "$on_battery" -eq 1 ] && epp_value=balance_power
+    for pref in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
+        [ -e "$pref" ] || continue
+        supported="$(cat "${pref%/*}/energy_performance_available_preferences" 2>/dev/null || true)"
+        if printf '%s' "$supported" | grep -qw "$epp_value"; then
+            echo "$epp_value" > "$pref" 2>/dev/null || true
+        fi
+    done
+fi
 
 if [ -f /sys/kernel/mm/transparent_hugepage/defrag ]; then
     echo defer+madvise > /sys/kernel/mm/transparent_hugepage/defrag 2>/dev/null || true
@@ -47,11 +55,7 @@ if [ -f /sys/kernel/mm/transparent_hugepage/enabled ]; then
     echo madvise > /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null || true
 fi
 
-# Prefer low-latency PCIe when on AC (helps NVMe + GPU under load).
-if [ "$on_battery" -eq 0 ] && [ -f /sys/module/pcie_aspm/parameters/policy ]; then
-    echo performance > /sys/module/pcie_aspm/parameters/policy 2>/dev/null || true
-fi
-
+# Keep driver-selected PCIe power management; do not force an always-on policy.
 for dev in /sys/block/*; do
     name="$(basename "$dev")"
     case "$name" in
@@ -69,15 +73,7 @@ for dev in /sys/block/*; do
     elif [ "$rot" != "0" ]; then
         choices="bfq mq-deadline"
         ahead=1024
-        # Mechanical HDD: configure idle spindown (10 minutes = 600s) for quiet operation
-        if command -v gdbus >/dev/null 2>&1; then
-            for drive_obj in /org/freedesktop/UDisks2/drives/*; do
-                gdbus call --system --dest org.freedesktop.UDisks2 \
-                    --object-path "$drive_obj" \
-                    --method org.freedesktop.UDisks2.Drive.SetConfiguration \
-                    "{'standby-timeout': <uint32 600>}" "{}" >/dev/null 2>&1 || true
-            done
-        fi
+        # Preserve user/drive spindown settings; tuning must not park disks globally.
     fi
     for candidate in $choices; do
         if printf '%s' "$available" | grep -qw "$candidate"; then

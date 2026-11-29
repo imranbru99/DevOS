@@ -1,0 +1,362 @@
+[
+  {
+    "number": 49,
+    "title": "Fix Windows App so a menu click opens it again",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/49",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 48,
+    "title": "Keep the voice call listening until you finish",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/48",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 47,
+    "title": "Stop Intel graphics from freezing the PC",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/47",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 45,
+    "title": "Restore application icons after a restart",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/45",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 44,
+    "title": "Keep the footer up and move the microphone into the status menu",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/44",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 43,
+    "title": "Hide the taskbar speaker under the status menu",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/43",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 42,
+    "title": "Make the recorder mic meter hear the USB microphone",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/42",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 41,
+    "title": "Show each Chrome account photo on the taskbar",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/41",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 40,
+    "title": "Blur the whole video or photo once a woman is found in it",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/40",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 39,
+    "title": "Stop the KDE keyring notice when Cursor opens",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/39",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 38,
+    "title": "Keep All Applications open, with small Favorite icons",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/38",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 37,
+    "title": "Make Select Folder a DevOS button",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/37",
+    "equivalentPatches": 2,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 36,
+    "title": "Keep DevOS Browser as its own window",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/36",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 34,
+    "title": "Open Calculator instead of KCalc",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/34",
+    "equivalentPatches": 1,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 33,
+    "title": "Open folders and upload dialogs in File Explorer",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/33",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 32,
+    "title": "Blur covered women with a faster on-device detector",
+    "state": "MERGED",
+    "url": "https://github.com/imranbru99/DevOS/pull/32",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 31,
+    "title": "Fix Chrome footer icons stacking into one group",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/31",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 2
+  },
+  {
+    "number": 30,
+    "title": "Faster topic-aware replies for voice calls",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/30",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 1
+  },
+  {
+    "number": 29,
+    "title": "Keep listening through a long sentence",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/29",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 1
+  },
+  {
+    "number": 28,
+    "title": "Keep the voice microphone inside Status and Notifications",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/28",
+    "equivalentPatches": 1,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 27,
+    "title": "Make DevOS AI start answering sooner",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/27",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 2
+  },
+  {
+    "number": 26,
+    "title": "Fix DevOS AI numbering and start voice with the text",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/26",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 3
+  },
+  {
+    "number": 25,
+    "title": "Fix Hadith speech switching voice mid-reading",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/25",
+    "equivalentPatches": 1,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 24,
+    "title": "Open Chrome downloads and uploads in File Explorer",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/24",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 8
+  },
+  {
+    "number": 22,
+    "title": "Make the right-click menu stand out from the folder",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/22",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 7
+  },
+  {
+    "number": 21,
+    "title": "Make the New Folder window clearer",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/21",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 1
+  },
+  {
+    "number": 20,
+    "title": "Stop Timeshift from filling the data disk",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/20",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 2
+  },
+  {
+    "number": 19,
+    "title": "Open Antigravity IDE as a second Google account",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/19",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 6
+  },
+  {
+    "number": 18,
+    "title": "Show I on the IMRAN Chrome window, not another M",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/18",
+    "equivalentPatches": 1,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 17,
+    "title": "Delete Timeshift snapshots on the hard disk from Files",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/17",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 8
+  },
+  {
+    "number": 16,
+    "title": "Fix AI Pipeline window crash on startup",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/16",
+    "equivalentPatches": 1,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 15,
+    "title": "Stop the KDE keyring toast without a KWallet window",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/15",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 1
+  },
+  {
+    "number": 14,
+    "title": "Modesty 1.2.1: blur adult body crops without a face",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/14",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 2
+  },
+  {
+    "number": 12,
+    "title": "Pipeline: animated RUNNING banner when you click Run",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/12",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 9
+  },
+  {
+    "number": 11,
+    "title": "Pipeline: remove Batch 20, add stacked “Add another project”",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/11",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 8
+  },
+  {
+    "number": 10,
+    "title": "Fix Chrome taskbar: separate profile icons (incl. Guest)",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/10",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 8
+  },
+  {
+    "number": 9,
+    "title": "Fix Features: Cursor official .deb + KeePassXC universe",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/9",
+    "equivalentPatches": 1,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 8,
+    "title": "Fix PC Optimizer: unused apps notify at 10/20/30 min",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/8",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 2
+  },
+  {
+    "number": 7,
+    "title": "Fix Windows App to open Microsoft Cloud PC (not Chrome tab)",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/7",
+    "equivalentPatches": 1,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 6,
+    "title": "Fix male voice mid-reply when female TTS is selected",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/6",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 2
+  },
+  {
+    "number": 5,
+    "title": "Fix DevOS AI weak replies to Bangla greetings (kemon aco)",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/5",
+    "equivalentPatches": 1,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 4,
+    "title": "Smart Pipeline form: Add Prompt first + multi-agent parallel queues",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/4",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 6
+  },
+  {
+    "number": 3,
+    "title": "Quit Spectacle after Copy/Save (no leftover window)",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/3",
+    "equivalentPatches": 1,
+    "nonEquivalentPatches": 0
+  },
+  {
+    "number": 2,
+    "title": "Fix upload/download file picker (portal FileChooser)",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/2",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 5
+  },
+  {
+    "number": 1,
+    "title": "Fix Antigravity IDE second instance and Chrome as login browser",
+    "state": "CLOSED",
+    "url": "https://github.com/imranbru99/DevOS/pull/1",
+    "equivalentPatches": 0,
+    "nonEquivalentPatches": 4
+  }
+]

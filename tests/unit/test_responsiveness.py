@@ -12,6 +12,14 @@ import server
 
 
 class ResponsivenessTests(unittest.TestCase):
+    def test_ai_service_and_parent_allow_more_than_one_core(self):
+        for name in ('devos-ai-core.service', 'devos-agents.slice'):
+            text=(ROOT/'build/includes.chroot/etc/systemd/system'/name).read_text()
+            self.assertFalse(any(line.startswith('CPUQuota=') for line in text.splitlines()))
+            self.assertIn('CPUWeight=', text)
+            self.assertIn('MemoryMax=', text)
+
+
     def test_snapshot_guard_checks_the_actual_filesystem_not_a_shipped_template(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp)
@@ -76,6 +84,9 @@ class ResponsivenessTests(unittest.TestCase):
                   "powersave schedutil performance")
             write("devices/system/cpu/cpu0/cpufreq/energy_performance_preference",
                   "balance_performance")
+            manager = sysroot/'systemctl'
+            manager.write_text('#!/bin/sh\nexit 1\n')
+            manager.chmod(0o755)
             for name, rotating, available in (("nvme0n1", "0", "[mq-deadline] none"),
                     ("sda", "0", "[none] mq-deadline"), ("sdb", "1", "[mq-deadline] bfq"),
                     ("sdc", "0", "[none]")):
@@ -85,10 +96,11 @@ class ResponsivenessTests(unittest.TestCase):
             script = (ROOT / "build/includes.chroot/usr/local/sbin/devos-tune-hardware").read_text()
             # Only an isolated fixture is written, never the host's sysfs.
             script = script.replace("/sys/", str(sysroot) + "/")
-            # No Battery sysfs → treat as AC / desktop → performance governor.
+            # No Battery sysfs → adaptive AC policy, not forced maximum clocks.
             script = script.replace("/sys/class/power_supply/", str(sysroot) + "/class/power_supply/")
-            subprocess.run(["bash"], input=script, text=True, check=True)
-            self.assertEqual(governor.read_text().strip(), "performance")
+            subprocess.run(["bash"], input=script, text=True, check=True,
+                           env=dict(os.environ, PATH=str(sysroot)+':'+os.environ['PATH']))
+            self.assertEqual(governor.read_text().strip(), "schedutil")
             for name, scheduler, ahead in (("nvme0n1", "none", "256"),
                     ("sda", "mq-deadline", "128"), ("sdb", "bfq", "1024"), ("sdc", "[none]", "128")):
                 self.assertEqual((sysroot / f"block/{name}/queue/scheduler").read_text().strip(), scheduler)

@@ -1,0 +1,9 @@
+[Unit]
+Description=DevOS explicitly requested heavy jobs
+
+[Slice]
+# Each job receives its own budget. Do not put these jobs in background.slice:
+# its aggregate 25% RAM / 0.35 CPU cap would override their advertised budget.
+CPUWeight=25
+IOWeight=25
+MemoryAccounting=yes
