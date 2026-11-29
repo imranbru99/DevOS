@@ -1,0 +1,113 @@
+"""Hourly dhikr scheduling, restart safety and Arabic audio routing."""
+import datetime as dt
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location('devos_dhikr_notifier_test', ROOT / 'components/islamic/notifier.py')
+n = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(n)
+
+
+class DhikrTests(unittest.TestCase):
+    def settings(self, **extra):
+        return {**n.DEFAULTS, 'manual': {'name': 'Test', 'lat': 0, 'lon': 0, 'tz': 'UTC', 'offset': 0},
+                'daily_text': False, 'notify_at_prayer': False, 'remind_before_min': 0, **extra}
+
+    def times(self, day, settings):
+        return {key: dt.datetime.combine(day, dt.time(hour), tzinfo=dt.timezone.utc)
+                for key, hour in zip(n.pt.SALAH, [6, 12, 15, 18, 20])}
+
+    def now(self, hour=10, minute=0):
+        return dt.datetime(2026, 11, 29, hour, minute, tzinfo=dt.timezone.utc)
+
+    def test_hourly_rotation_and_translations_are_sourced(self):
+        items = [n.dhikr.for_time(self.now() + dt.timedelta(hours=i)) for i in range(8)]
+        self.assertEqual(len({item['id'] for item in items}), 8)
+        for item in items:
+            self.assertTrue(all(item[key] for key in ('ar', 'en', 'bn', 'source', 'url', 'transliteration')))
+            body = n.dhikr.notification(item, 'bn')
+            self.assertIn(item['ar'], body)
+            self.assertIn(item['bn'], body)
+
+    def test_hourly_schedule_respects_quiet_hours_and_disable(self):
+        events = n.build_events(self.now(), self.settings(), self.times)
+        hourly = [event for event in events if event.kind == 'dhikr']
+        self.assertTrue(hourly)
+        self.assertTrue(all(7 <= event.when.hour < 22 and event.when.minute == 0 for event in hourly))
+        self.assertFalse(any(event.kind == 'dhikr' for event in n.build_events(self.now(), self.settings(hourly_dhikr=False), self.times)))
+        self.assertFalse(n.dhikr.quiet_at(self.now(), '10:00', '10:00'))
+        self.assertTrue(n.dhikr.quiet_at(self.now(), '09:00', '11:00'))
+
+    def test_prayer_and_daily_readings_take_priority(self):
+        events = n.build_events(self.now(5), self.settings(notify_at_prayer=True, daily_text=True, daily_time='09:00'), self.times)
+        occupied = [event.when for event in events if event.kind != 'dhikr']
+        self.assertTrue(occupied)
+        self.assertTrue(all(abs((event.when - other).total_seconds()) > 300
+                            for event in events if event.kind == 'dhikr' for other in occupied))
+
+    def test_no_missed_hour_replay_and_no_early_fire(self):
+        events = n.build_events(self.now(10, 8), self.settings(), self.times)
+        self.assertFalse(n.due_events(events, self.now(10, 8), set()))
+        events = n.build_events(self.now(), self.settings(), self.times)
+        due = n.due_events(events, self.now(), set())
+        self.assertEqual(len(due), 1)
+        self.assertEqual(due[0].kind, 'dhikr')
+        with patch.object(n.time, 'monotonic', return_value=20):
+            self.assertEqual(n.due_events(events, self.now(), set(), session_start=0), [])
+        self.assertEqual(n.due_events(events, self.now(), {due[0].key}), [])
+
+    def test_restart_state_prevents_duplicate_hour(self):
+        with tempfile.TemporaryDirectory() as home, patch.object(n, 'dhikr_state_path', return_value=str(Path(home)/'state.json')):
+            events = n.build_events(self.now(), self.settings(), self.times)
+            due = n.due_events(events, self.now(), set())
+            n.save_dhikr_fired({due[0].key})
+            self.assertEqual(n.due_events(events, self.now(), n.load_dhikr_fired()), [])
+            self.assertEqual(n.load_dhikr_fired(), {due[0].key})
+
+    def test_delivery_matches_visible_text_and_arabic_voice(self):
+        event = next(event for event in n.build_events(self.now(), self.settings(), self.times) if event.kind == 'dhikr')
+        item = next(item for item in n.dhikr.DHIKR if item['id'] == event.prayer)
+        with patch.object(n, 'notify') as notify:
+            n.deliver_dhikr(event, self.settings())
+            self.assertIn(item['ar'], notify.call_args.args[1])
+            self.assertEqual(notify.call_args.kwargs['speak'], item['ar'])
+            self.assertEqual(notify.call_args.kwargs['language'], 'ar')
+            n.deliver_dhikr(event, self.settings(dhikr_speak=False))
+            self.assertEqual(notify.call_args.kwargs['speak'], '')
+
+    def test_arabic_voice_is_never_mapped_to_english(self):
+        self.assertEqual(n._edge_voice('ar', 'male'), 'ar-SA-HamedNeural')
+        self.assertEqual(n._edge_voice('ar', 'female'), 'ar-SA-ZariyahNeural')
+        with patch.object(n, '_pkill_players'), patch.object(n, '_speak_edge_tts', return_value='ok') as speak:
+            n.speak_text('الحمد لله', 'ar')
+            self.assertEqual(speak.call_args.args[1], 'ar')
+
+    def test_arabic_audio_is_cached_and_reused(self):
+        with tempfile.TemporaryDirectory() as home, patch.object(n, '_TTS_CACHE', home), \
+             patch.object(n, 'ensure_clear_voice', return_value=True) as setup, \
+             patch.object(n, '_cancelled', return_value=False), \
+             patch.object(n, '_play_audio_file', return_value=True) as play:
+            def synth(py, text, voice, output, gen):
+                Path(output).write_bytes(b'generated audio ' * 8)
+                return True
+            with patch.object(n, '_synth_edge_chunk', side_effect=synth) as generate:
+                self.assertEqual(n._speak_edge_tts('الحمد لله', 'ar', gender='male'), 'ok')
+                self.assertEqual(n._speak_edge_tts('الحمد لله', 'ar', gender='male'), 'ok')
+                self.assertEqual(generate.call_count, 1)
+                self.assertEqual(setup.call_count, 1)
+                self.assertEqual(play.call_count, 2)
+
+    def test_invalid_quiet_hours_are_normalized(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home)/'settings.json'
+            path.write_text('{"dhikr_quiet_start":"bad","dhikr_quiet_end":"99:99"}')
+            settings = n.load_settings(str(path))
+            self.assertEqual((settings['dhikr_quiet_start'], settings['dhikr_quiet_end']), ('22:00','07:00'))
+
+
+if __name__ == '__main__':
+    unittest.main()

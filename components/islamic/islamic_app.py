@@ -29,6 +29,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -261,6 +262,31 @@ def run_gui(screenshot=None):
                 notifier.speak_text(self.text, self.lang, full=True)
             finally:
                 self.finished.emit()
+
+    class DhikrSpeakWorker(QtCore.QObject):
+        """Daemon worker lets the preview close during slow voice setup."""
+        finished = QtCore.pyqtSignal()
+
+        def __init__(self, text):
+            super().__init__()
+            self.text = text
+            self._running = False
+
+        def isRunning(self):
+            return self._running
+
+        def start(self):
+            self._running = True
+            def work():
+                try:
+                    notifier.speak_text(self.text, "ar", full=True)
+                finally:
+                    self._running = False
+                    try:
+                        self.finished.emit()
+                    except RuntimeError:
+                        pass  # Application has already closed.
+            threading.Thread(target=work, daemon=True, name="devos-dhikr-preview").start()
 
     class QiblaDial(QtWidgets.QWidget):
         """A compass rose with a needle at the Qibla bearing (from true north)."""
@@ -788,9 +814,9 @@ def run_gui(screenshot=None):
             f4.addRow("Translation & spoken language", self.language)
             c.addLayout(f4)
             self.play_sound = QtWidgets.QCheckBox(
-                "Play a sound (system chime, or your own adhan file below)")
+                "Play prayer and daily alert sounds")
             self.speak = QtWidgets.QCheckBox(
-                "Speak prayer name and daily Ayah/Hadith (uses DevOS AI voice gender)")
+                "Speak prayer names and daily Ayah/Hadith")
             c.addWidget(self.play_sound)
             c.addWidget(self.speak)
             daily_note = QtWidgets.QLabel(
@@ -799,6 +825,33 @@ def run_gui(screenshot=None):
             daily_note.setObjectName("muted")
             daily_note.setWordWrap(True)
             c.addWidget(daily_note)
+            dhikr_group = QtWidgets.QGroupBox("Hourly dhikr")
+            dhikr_layout = QtWidgets.QVBoxLayout(dhikr_group)
+            self.hourly_dhikr = QtWidgets.QCheckBox("Enable hourly dhikr reminders")
+            self.dhikr_speak = QtWidgets.QCheckBox("Speak the short dhikr in Arabic")
+            dhikr_layout.addWidget(self.hourly_dhikr)
+            dhikr_layout.addWidget(self.dhikr_speak)
+            quiet = QtWidgets.QHBoxLayout()
+            quiet.addWidget(QtWidgets.QLabel("Quiet hours"))
+            self.dhikr_quiet_start = QtWidgets.QTimeEdit()
+            self.dhikr_quiet_end = QtWidgets.QTimeEdit()
+            for clock in (self.dhikr_quiet_start, self.dhikr_quiet_end):
+                clock.setDisplayFormat("HH:mm")
+            quiet.addWidget(self.dhikr_quiet_start)
+            quiet.addWidget(QtWidgets.QLabel("to"))
+            quiet.addWidget(self.dhikr_quiet_end)
+            preview = QtWidgets.QPushButton("Preview && listen")
+            preview.clicked.connect(self.preview_dhikr)
+            dhikr_layout.addLayout(quiet)
+            dhikr_layout.addWidget(preview)
+            explanation = QtWidgets.QLabel(
+                "8 sourced dhikr entries: Arabic, pronunciation and Bangla or English meaning. "
+                "No missed-hour replay. Prayer and daily readings take priority. "
+                "Equal quiet-hour times allow reminders all day. This is a personal reminder schedule.")
+            explanation.setWordWrap(True)
+            explanation.setObjectName("small")
+            dhikr_layout.addWidget(explanation)
+            c.addWidget(dhikr_group)
             snd = QtWidgets.QHBoxLayout()
             self.sound = QtWidgets.QLineEdit()
             self.sound.setReadOnly(True)
@@ -830,7 +883,13 @@ def run_gui(screenshot=None):
             buttons.addStretch(1)
             buttons.addWidget(save)
             c.addLayout(buttons)
-            cols.addWidget(calc, 1)
+            settings_scroll = QtWidgets.QScrollArea()
+            settings_scroll.setWidgetResizable(True)
+            settings_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+            calc.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+            settings_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+            settings_scroll.setWidget(calc)
+            cols.addWidget(settings_scroll, 1)
             self.load_form()
             return page
 
@@ -858,6 +917,75 @@ def run_gui(screenshot=None):
             self.play_sound.setChecked(bool(s.get("play_sound", True)))
             self.speak.setChecked(bool(s.get("speak", True)))
             self.sound.setText(s.get("sound", ""))
+            self.hourly_dhikr.setChecked(bool(s.get("hourly_dhikr", True)))
+            self.dhikr_speak.setChecked(bool(s.get("dhikr_speak", True)))
+            for widget, key in ((self.dhikr_quiet_start, "dhikr_quiet_start"), (self.dhikr_quiet_end, "dhikr_quiet_end")):
+                hh, mm = notifier._parse_hhmm(s.get(key))
+                widget.setTime(QtCore.QTime(hh, mm))
+
+        def preview_dhikr(self):
+            import dhikr
+            dialog = QtWidgets.QDialog(self)
+            dialog.setWindowTitle("Dhikr · preview and listen")
+            dialog.setMinimumWidth(520)
+            layout = QtWidgets.QVBoxLayout(dialog)
+            choices = QtWidgets.QComboBox()
+            for item in dhikr.DHIKR:
+                choices.addItem(item["transliteration"])
+            layout.addWidget(choices)
+            arabic = QtWidgets.QLabel()
+            arabic.setStyleSheet("font-family: '%s'; font-size: 32px; padding: 12px;" % self.fonts["ar"])
+            arabic.setAlignment(QtCore.Qt.AlignCenter)
+            arabic.setWordWrap(True)
+            arabic.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+            meaning = QtWidgets.QLabel()
+            meaning.setWordWrap(True)
+            reference = QtWidgets.QLabel()
+            reference.setOpenExternalLinks(True)
+            layout.addWidget(arabic)
+            layout.addWidget(meaning)
+            layout.addWidget(reference)
+            note = QtWidgets.QLabel("Arabic speech uses a synthesized voice; an internet connection may be needed.")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+            buttons = QtWidgets.QHBoxLayout()
+            listen = QtWidgets.QPushButton("Listen")
+            close = QtWidgets.QPushButton("Close")
+            buttons.addWidget(listen)
+            buttons.addWidget(close)
+            layout.addLayout(buttons)
+            dialog.speech_worker = None
+            def stop():
+                if dialog.speech_worker and dialog.speech_worker.isRunning():
+                    notifier._stop_speech()
+            def update():
+                stop()
+                item = dhikr.DHIKR[choices.currentIndex()]
+                arabic.setText(item["ar"])
+                lang = self.language.currentData() or "bn"
+                meaning.setText(item["transliteration"] + "\n\n" + item[lang])
+                reference.setText('<a href="%s">%s</a>' % (item["url"], item["source"]))
+            def speak():
+                if dialog.speech_worker and dialog.speech_worker.isRunning():
+                    stop()
+                    return
+                listen.setText("Stop")
+                dialog.speech_worker = DhikrSpeakWorker(dhikr.DHIKR[choices.currentIndex()]["ar"])
+                dialog.speech_worker.finished.connect(lambda: listen.setText("Listen"))
+                dialog.speech_worker.start()
+            choices.currentIndexChanged.connect(update)
+            listen.clicked.connect(speak)
+            close.clicked.connect(dialog.accept)
+            dialog.finished.connect(stop)
+            update()
+            if screenshot:
+                def grab_preview():
+                    root, ext = os.path.splitext(screenshot)
+                    dialog.grab().save(root + "-dhikr" + ext)
+                    dialog.accept()
+                QtCore.QTimer.singleShot(250, grab_preview)
+            dialog.exec_()
+            self._dhikr_dialog = dialog
 
         def test_notify(self):
             lang = self.language.currentData() or "bn"
@@ -915,6 +1043,10 @@ def run_gui(screenshot=None):
             s["play_sound"] = self.play_sound.isChecked()
             s["speak"] = self.speak.isChecked()
             s["sound"] = self.sound.text()
+            s["hourly_dhikr"] = self.hourly_dhikr.isChecked()
+            s["dhikr_speak"] = self.dhikr_speak.isChecked()
+            s["dhikr_quiet_start"] = self.dhikr_quiet_start.time().toString("HH:mm")
+            s["dhikr_quiet_end"] = self.dhikr_quiet_end.time().toString("HH:mm")
             notifier.save_settings(s)
             self.settings = notifier.load_settings()
             self.loaded_day = None
@@ -1074,6 +1206,12 @@ def run_gui(screenshot=None):
         def grab_settings():
             root, ext = os.path.splitext(screenshot)
             window.grab().save(root + "-settings" + ext)
+            for scroll in window.findChildren(QtWidgets.QScrollArea):
+                if scroll.widget() and scroll.widget().isAncestorOf(window.hourly_dhikr):
+                    scroll.verticalScrollBar().setValue(scroll.verticalScrollBar().maximum())
+            app.processEvents()
+            window.grab().save(root + "-dhikr-settings" + ext)
+            window.preview_dhikr()
             app.quit()
         QtCore.QTimer.singleShot(800, grab)
     return app.exec_()

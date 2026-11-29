@@ -22,6 +22,8 @@ asleep) are skipped; daily ayah/hadith still fire once later the same day.
 """
 
 import datetime as _dt
+import hashlib
+import tempfile
 import json
 import os
 import re
@@ -36,6 +38,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import prayer_times as pt  # noqa: E402
+import dhikr  # noqa: E402
 
 APP_NAME = "DevOS Islamic"
 ICON = "devos-islamic"
@@ -63,6 +66,10 @@ DEFAULTS = {
     "language": "bn",            # "bn" or "en": translation + TTS language
     "sound": "",                 # optional adhan/reminder file; empty = system chime
     "play_sound": True,          # chime / adhan for prayer and daily alerts
+    "hourly_dhikr": True,       # personal reminder, not a prescribed worship schedule
+    "dhikr_speak": True,       # short Arabic speech, independent of daily-text speech
+    "dhikr_quiet_start": "22:00",
+    "dhikr_quiet_end": "07:00",
     "speak": True,               # speak prayer name and daily text
 }
 
@@ -98,6 +105,11 @@ def load_settings(path=None):
     data["play_sound"] = bool(data.get("play_sound", True))
     data["speak"] = bool(data.get("speak", True))
     data["language"] = "bn" if str(data.get("language", "bn")).lower().startswith("bn") else "en"
+    for key, default in (("dhikr_quiet_start", (22, 0)), ("dhikr_quiet_end", (7, 0))):
+        hour, minute = _parse_hhmm(data.get(key), default)
+        data[key] = "%02d:%02d" % (hour, minute)
+    data["hourly_dhikr"] = bool(data.get("hourly_dhikr", True))
+    data["dhikr_speak"] = bool(data.get("dhikr_speak", True))
     return data
 
 
@@ -173,6 +185,20 @@ def build_events(now, settings, times_fn=None):
             hadith_at = at + _dt.timedelta(minutes=3)
             events.append(Event(at, "ayah", "", "Ayah of the day"))
             events.append(Event(hadith_at, "hadith", "", "Hadith of the day"))
+    if settings.get("hourly_dhikr", True):
+        # Iterate real UTC hours so DST gaps do not create nonexistent reminders.
+        start = _dt.datetime.combine(local_now.date(), _dt.time(), tzinfo=tz).astimezone(_dt.timezone.utc)
+        stop = _dt.datetime.combine(local_now.date() + _dt.timedelta(days=2), _dt.time(), tzinfo=tz).astimezone(_dt.timezone.utc)
+        at = start
+        occupied = [event.when for event in events]
+        while at < stop:
+            local = at.astimezone(tz)
+            if (not dhikr.quiet_at(local, settings.get("dhikr_quiet_start", "22:00"), settings.get("dhikr_quiet_end", "07:00"))
+                    and all(abs((at - other).total_seconds()) > 300 for other in occupied)):
+                item = dhikr.for_time(at)
+                events.append(Event(at, "dhikr", item["id"], "Dhikr · " + item["transliteration"],
+                                    dhikr.notification(item, settings.get("language", "bn"))))
+            at += _dt.timedelta(hours=1)
     # Keep prayer/reminder within LATE_GRACE; keep today's daily texts all day
     # so a late login still gets ayah/hadith once.
     keep = []
@@ -201,10 +227,11 @@ def due_events(events, now, fired, session_start=None, audio_ready_s=SESSION_AUD
     for e in events:
         if e.key in fired or e.when > now:
             continue
-        if e.kind in ("ayah", "hadith"):
+        if e.kind in ("ayah", "hadith", "dhikr"):
             if not ready:
                 continue
-            out.append(e)
+            if e.kind != "dhikr" or now - e.when <= LATE_GRACE:
+                out.append(e)
             continue
         if now - e.when <= LATE_GRACE:
             out.append(e)
@@ -313,6 +340,8 @@ _EDGE_VOICES = {
     ("bn", "male"): "bn-BD-PradeepNeural",
     ("en", "female"): "en-US-JennyNeural",
     ("en", "male"): "en-US-GuyNeural",
+    ("ar", "female"): "ar-SA-ZariyahNeural",
+    ("ar", "male"): "ar-SA-HamedNeural",
 }
 
 
@@ -344,10 +373,12 @@ def _tts_gender() -> str:
 
 
 def _edge_voice(language: str, gender: str = None) -> str:
-    lang = "bn" if language == "bn" else "en"
+    lang = language if language in ("ar", "bn") else "en"
     g = (gender or _tts_gender()).lower()
     if g not in ("female", "male"):
         g = "female"
+    if lang == "ar":
+        return _EDGE_VOICES[(lang, g)]
     try:
         assistant = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -364,6 +395,8 @@ def _edge_voice(language: str, gender: str = None) -> str:
 def _espeak_voice(language: str, gender: str = None) -> str:
     """Plain ``en``/``bn`` sound male — always attach a female/male variant."""
     g = (gender or _tts_gender()).lower()
+    if language == "ar":
+        return "ar"
     if language == "bn":
         return "bn+f2" if g == "female" else "bn"
     return "en+f3" if g == "female" else "en+m3"
@@ -713,6 +746,30 @@ def _speak_edge_tts(text, language, gender=None, gen=None):
         gen = _speech_generation()
     if _cancelled(gen):
         return "cancelled"
+    if language == "ar":
+        # Fixed dhikr clips are reused offline after successful synthesis.
+        voice = _edge_voice("ar", gender or _tts_gender())
+        folder = os.path.join(_TTS_CACHE, "dhikr")
+        key = hashlib.sha256((voice + "\0" + text).encode("utf-8")).hexdigest()
+        cached = os.path.join(folder, key + ".mp3")
+        if os.path.isfile(cached) and os.path.getsize(cached) > 32:
+            return "ok" if _play_audio_file(cached, gen) else "fail"
+        if not ensure_clear_voice() or _cancelled(gen):
+            return "fail"
+        py = os.path.join(_TTS_VENV, "bin", "python")
+        os.makedirs(folder, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix="dhikr-", suffix=".mp3", dir=folder)
+        os.close(fd)
+        try:
+            if not _synth_edge_chunk(py, text, voice, temporary, gen):
+                return "cancelled" if _cancelled(gen) else "fail"
+            os.replace(temporary, cached)
+            return "ok" if _play_audio_file(cached, gen) else "fail"
+        finally:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
     ensure_clear_voice()
     py = os.path.join(_TTS_VENV, "bin", "python")
     if not os.path.isfile(py) or not shutil.which("ffplay"):
@@ -733,7 +790,16 @@ def _speak_espeak(text, language, gender=None, gen=None):
         return False
     g = gender or _tts_gender()
     voice = _espeak_voice(language, g)
-    lang_flag = "bn" if language == "bn" else "en"
+    if language == "ar":
+        if not shutil.which("espeak-ng"):
+            return False
+        try:
+            voices = subprocess.check_output(["espeak-ng", "--voices=ar"], text=True, stderr=subprocess.DEVNULL, timeout=3)
+            if not re.search(r"(?m)^\s*\d+\s+ar(?:\s|[-_])", voices):
+                return False
+        except (OSError, subprocess.SubprocessError):
+            return False
+    lang_flag = language if language in ("ar", "bn") else "en"
     if not shutil.which("espeak-ng"):
         if shutil.which("spd-say"):
             # Try gendered speech-dispatcher voice, then plain language.
@@ -787,7 +853,7 @@ def speak_text(text, language="en", full=False):
     text = _cap_speech(text, None if full else _NOTIFY_SPEECH_CHARS)
     if not text:
         return
-    language = "bn" if str(language).lower().startswith("bn") else "en"
+    language = "ar" if str(language).lower().startswith("ar") else ("bn" if str(language).lower().startswith("bn") else "en")
     gender = _tts_gender()
     gen = _begin_speech()
     try:
@@ -819,7 +885,7 @@ def notify(title, body, sound="", speak="", language="en"):
         cmd = [
             "notify-send", "-a", APP_NAME, "-i", ICON, "-u", "normal",
             "--hint=string:desktop-entry:devos-islamic",
-            "--hint=string:sound-name:message-new-instant",
+            "--hint=boolean:suppress-sound:true",
             title, body,
         ]
         subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -834,10 +900,41 @@ def notify(title, body, sound="", speak="", language="en"):
         speak_text(speak, language)
 
 
+def dhikr_state_path():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "devos", "islamic-dhikr.json")
+
+
+def load_dhikr_fired():
+    try:
+        with open(dhikr_state_path(), encoding="utf-8") as handle:
+            value = json.load(handle)
+        return {key for key in value if isinstance(key, str) and key.startswith("dhikr:")} if isinstance(value, list) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def save_dhikr_fired(fired):
+    path = dhikr_state_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as handle:
+            json.dump(sorted(key for key in fired if key.startswith("dhikr:")), handle)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+def deliver_dhikr(event, settings):
+    item = next((item for item in dhikr.DHIKR if item["id"] == event.prayer), dhikr.for_time(event.when))
+    notify("Dhikr · " + item["transliteration"], dhikr.notification(item, settings.get("language", "bn")),
+           speak=item["ar"] if settings.get("dhikr_speak", True) else "", language="ar")
+
+
 def run():
     path = settings_path()
     settings, stamp = load_settings(path), None
-    fired = set()
+    fired = load_dhikr_fired()
     session_start = time.monotonic()
     while True:
         try:
@@ -851,10 +948,14 @@ def run():
         due = due_events(events, now, fired, session_start=session_start)
         # One spoken alert at a time. Prefer a single due event per wake when
         # any of them needs speech, so ayah/hadith catch-up never double-talks.
-        if settings.get("speak", True) and len(due) > 1:
+        if (settings.get("speak", True) or settings.get("dhikr_speak", True)) and len(due) > 1:
             due = due[:1]
         for event in due:
             fired.add(event.key)
+            if event.kind == "dhikr":
+                save_dhikr_fired(prune_fired(fired, now))
+                deliver_dhikr(event, settings)
+                continue
             body = event.body
             speak = ""
             lang = settings.get("language", "bn")

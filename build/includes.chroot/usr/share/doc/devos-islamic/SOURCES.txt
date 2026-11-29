@@ -55,3 +55,16 @@ Prayer times, Qibla and Hijri date are calculated on this PC (no network):
   methods Karachi (default), MWL, ISNA, Egypt, Umm al-Qura; Asr Hanafi
   (default) or Shafi'i; tabular Hijri calendar with a +/-2 day adjustment.
 No adhan recording is included; you can pick your own sound file.
+
+Hourly dhikr starter collection
+------------------------------
+Eight entries in components/islamic/dhikr.py. Arabic phrases are traditional
+texts; brief English and Bangla meanings are DevOS renderings.
+- Tasbih, tahmid, takbir, tahlil: https://sunnah.com/muslim:2137a
+- Seeking forgiveness: https://sunnah.com/muslim:591
+- Two phrases of praise: https://sunnah.com/bukhari:6406
+- La hawla wa la quwwata illa billah: https://sunnah.com/bukhari:6384
+- Opening words of salawat: https://sunnah.com/bukhari:3370
+The hourly timing and quiet hours are personal software preferences, not
+prescribed religious timings or repetition counts. This is a starter collection,
+not an exhaustive enumeration of dhikr in Islam. Arabic speech is synthesized.
