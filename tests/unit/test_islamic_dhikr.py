@@ -25,13 +25,43 @@ class DhikrTests(unittest.TestCase):
         return dt.datetime(2026, 11, 29, hour, minute, tzinfo=dt.timezone.utc)
 
     def test_hourly_rotation_and_translations_are_sourced(self):
-        items = [n.dhikr.for_time(self.now() + dt.timedelta(hours=i)) for i in range(8)]
-        self.assertEqual(len({item['id'] for item in items}), 8)
+        items = [n.dhikr.for_time(self.now() + dt.timedelta(hours=i)) for i in range(len(n.dhikr.HOURLY_DHIKR))]
+        self.assertEqual(len({item['id'] for item in items}), len(n.dhikr.HOURLY_DHIKR))
         for item in items:
             self.assertTrue(all(item[key] for key in ('ar', 'en', 'bn', 'source', 'url', 'transliteration')))
             body = n.dhikr.notification(item, 'bn')
             self.assertIn(item['ar'], body)
             self.assertIn(item['bn'], body)
+
+    def test_expanded_library_integrity_and_context_exclusion(self):
+        from collections import Counter
+        self.assertEqual(len(n.dhikr.DHIKR), 32)
+        self.assertEqual(len({item['id'] for item in n.dhikr.DHIKR}), 32)
+        self.assertEqual(Counter(item['category'] for item in n.dhikr.DHIKR),
+                         {'general': 16, 'morning_evening': 4, 'after_prayer': 4, 'everyday': 8})
+        for item in n.dhikr.DHIKR:
+            self.assertTrue(all(item[key] for key in ('title', 'ar', 'transliteration', 'en', 'bn', 'context', 'source', 'url')))
+            self.assertTrue(item['url'].startswith(('https://sunnah.com/', 'https://quran.com/')))
+        for hour in range(72):
+            self.assertEqual(n.dhikr.for_time(self.now() + dt.timedelta(hours=hour))['category'], 'general')
+
+    def test_search_and_category_filters(self):
+        self.assertEqual(len(n.dhikr.search(category='after_prayer')), 4)
+        self.assertEqual(n.dhikr.search('knowledge')[0]['id'], 'increase-knowledge')
+        self.assertEqual(n.dhikr.search('رَبِّ زِدْنِي')[0]['id'], 'increase-knowledge')
+        self.assertEqual(n.dhikr.search('জ্ঞান')[0]['id'], 'increase-knowledge')
+        self.assertEqual(n.dhikr.search('does-not-exist'), ())
+        self.assertEqual(n.dhikr.search('mosque', 'morning_evening'), ())
+
+    def test_library_expansion_keeps_previously_delivered_hour_consumed(self):
+        import json
+        with tempfile.TemporaryDirectory() as home, patch.object(n, 'dhikr_state_path', return_value=str(Path(home)/'state.json')):
+            Path(n.dhikr_state_path()).write_text(json.dumps(['dhikr:old-library-phrase:' + self.now().isoformat()]))
+            due = n.build_events(self.now(), self.settings(), self.times)
+            self.assertEqual(n.due_events(due, self.now(), n.load_dhikr_fired()), [])
+            first = n.Event(self.now(), 'dhikr', 'tasbih')
+            second = n.Event(self.now(), 'dhikr', 'increase-knowledge')
+            self.assertEqual(first.key, second.key)
 
     def test_hourly_schedule_respects_quiet_hours_and_disable(self):
         events = n.build_events(self.now(), self.settings(), self.times)

@@ -134,7 +134,10 @@ class Event:
 
     @property
     def key(self):
-        return "%s:%s:%s" % (self.kind, self.prayer, self.when.isoformat())
+        # A library expansion must not re-notify an hour already delivered
+        # simply because the rotated phrase for that hour changed.
+        identity = "slot" if self.kind == "dhikr" else self.prayer
+        return "%s:%s:%s" % (self.kind, identity, self.when.isoformat())
 
     def __repr__(self):
         return "Event(%s %s %s)" % (self.when.isoformat(), self.kind, self.prayer)
@@ -909,7 +912,14 @@ def load_dhikr_fired():
     try:
         with open(dhikr_state_path(), encoding="utf-8") as handle:
             value = json.load(handle)
-        return {key for key in value if isinstance(key, str) and key.startswith("dhikr:")} if isinstance(value, list) else set()
+        keys = set()
+        if isinstance(value, list):
+            for key in value:
+                if isinstance(key, str) and key.startswith("dhikr:"):
+                    parts = key.split(":", 2)
+                    if len(parts) == 3:
+                        keys.add("dhikr:slot:" + parts[2])
+        return keys
     except (OSError, ValueError):
         return set()
 
