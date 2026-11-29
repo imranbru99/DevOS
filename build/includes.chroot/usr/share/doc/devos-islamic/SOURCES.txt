@@ -56,15 +56,21 @@ Prayer times, Qibla and Hijri date are calculated on this PC (no network):
   (default) or Shafi'i; tabular Hijri calendar with a +/-2 day adjustment.
 No adhan recording is included; you can pick your own sound file.
 
-Hourly dhikr starter collection
-------------------------------
-Eight entries in components/islamic/dhikr.py. Arabic phrases are traditional
-texts; brief English and Bangla meanings are DevOS renderings.
-- Tasbih, tahmid, takbir, tahlil: https://sunnah.com/muslim:2137a
-- Seeking forgiveness: https://sunnah.com/muslim:591
-- Two phrases of praise: https://sunnah.com/bukhari:6406
-- La hawla wa la quwwata illa billah: https://sunnah.com/bukhari:6384
-- Opening words of salawat: https://sunnah.com/bukhari:3370
-The hourly timing and quiet hours are personal software preferences, not
-prescribed religious timings or repetition counts. This is a starter collection,
-not an exhaustive enumeration of dhikr in Islam. Arabic speech is synthesized.
+Dhikr and dua library
+---------------------
+32 entries in components/islamic/dhikr.py, with 16 general entries for hourly
+rotation, 4 morning/evening entries, 4 after-prayer entries and 8 everyday duas.
+Arabic phrases are traditional texts. English and Bangla meanings are brief
+DevOS renderings. Every entry includes a direct source link and a context note.
+General entries: Muslim 2137a, 591, 2695, 2697a, 2721a; Bukhari 3370, 6384,
+6403, 6406; Quran 2:201, 3:8, 20:114 and 21:87.
+Morning/evening: Bukhari 6306, Muslim 2726a, Tirmidhi 3391. The latter's
+morning and evening wordings follow that specific narration; variants exist.
+After prayer: Muslim 591, 594a; Bukhari 844; Abu Dawud 1522.
+Everyday: Bukhari 142, 1032, 5376, 5458, 6312, 6324; Muslim 713a.
+Hadith links: https://sunnah.com/<collection>:<reference>
+Quran links: https://quran.com/<chapter>/<verse>
+Occasion-specific entries are browsed manually, not put into hourly rotation.
+Hourly timing and quiet hours are personal software preferences, not prescribed
+religious timings or repetition counts. This is not an exhaustive enumeration
+of dhikr in Islam. Arabic speech is synthesized; preview reads each text once.

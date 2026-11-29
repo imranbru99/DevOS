@@ -22,6 +22,7 @@ PyQt5 is imported only when the window opens.
 """
 
 import argparse
+import html
 import datetime as _dt
 import json
 import math
@@ -845,9 +846,10 @@ def run_gui(screenshot=None):
             dhikr_layout.addLayout(quiet)
             dhikr_layout.addWidget(preview)
             explanation = QtWidgets.QLabel(
-                "8 sourced dhikr entries: Arabic, pronunciation and Bangla or English meaning. "
+                "%d sourced dhikr and duas; %d general entries rotate hourly. "
                 "No missed-hour replay. Prayer and daily readings take priority. "
-                "Equal quiet-hour times allow reminders all day. This is a personal reminder schedule.")
+                "Equal quiet-hour times allow reminders all day. Browse occasion-specific duas in the library."
+                % (len(notifier.dhikr.DHIKR), len(notifier.dhikr.HOURLY_DHIKR)))
             explanation.setWordWrap(True)
             explanation.setObjectName("small")
             dhikr_layout.addWidget(explanation)
@@ -926,26 +928,32 @@ def run_gui(screenshot=None):
         def preview_dhikr(self):
             import dhikr
             dialog = QtWidgets.QDialog(self)
-            dialog.setWindowTitle("Dhikr · preview and listen")
+            dialog.setWindowTitle("Dhikr & dua library")
             dialog.setMinimumWidth(520)
+            dialog.resize(680, 620)
             layout = QtWidgets.QVBoxLayout(dialog)
+            category = QtWidgets.QComboBox()
+            category.setObjectName("dhikr_category")
+            category.addItem("All categories", "all")
+            for key, label in dhikr.CATEGORIES.items():
+                category.addItem(label, key)
+            search = QtWidgets.QLineEdit()
+            search.setObjectName("dhikr_search")
+            search.setPlaceholderText("Search by title, Arabic, pronunciation or meaning")
             choices = QtWidgets.QComboBox()
-            for item in dhikr.DHIKR:
-                choices.addItem(item["transliteration"])
-            layout.addWidget(choices)
-            arabic = QtWidgets.QLabel()
-            arabic.setStyleSheet("font-family: '%s'; font-size: 32px; padding: 12px;" % self.fonts["ar"])
-            arabic.setAlignment(QtCore.Qt.AlignCenter)
-            arabic.setWordWrap(True)
-            arabic.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-            meaning = QtWidgets.QLabel()
-            meaning.setWordWrap(True)
-            reference = QtWidgets.QLabel()
-            reference.setOpenExternalLinks(True)
-            layout.addWidget(arabic)
-            layout.addWidget(meaning)
-            layout.addWidget(reference)
-            note = QtWidgets.QLabel("Arabic speech uses a synthesized voice; an internet connection may be needed.")
+            choices.setObjectName("dhikr_entries")
+            choices.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            choices.setMinimumContentsLength(20)
+            count = QtWidgets.QLabel()
+            for widget in (category, search, choices, count):
+                layout.addWidget(widget)
+            viewer = QtWidgets.QTextBrowser()
+            viewer.setObjectName("dhikr_text")
+            viewer.setOpenExternalLinks(True)
+            viewer.setFrameShape(QtWidgets.QFrame.NoFrame)
+            viewer.setStyleSheet("QTextBrowser { padding: 8px; background: transparent; }")
+            layout.addWidget(viewer, 1)
+            note = QtWidgets.QLabel("Arabic speech uses a synthesized voice; an internet connection may be needed. Preview reads the selected text once.")
             note.setWordWrap(True)
             layout.addWidget(note)
             buttons = QtWidgets.QHBoxLayout()
@@ -954,34 +962,69 @@ def run_gui(screenshot=None):
             buttons.addWidget(listen)
             buttons.addWidget(close)
             layout.addLayout(buttons)
+            by_id = {item["id"]: item for item in dhikr.DHIKR}
             dialog.speech_worker = None
             def stop():
                 if dialog.speech_worker and dialog.speech_worker.isRunning():
                     notifier._stop_speech()
+            def selected():
+                return by_id.get(choices.currentData())
             def update():
                 stop()
-                item = dhikr.DHIKR[choices.currentIndex()]
-                arabic.setText(item["ar"])
+                item = selected()
+                listen.setEnabled(bool(item))
+                if not item:
+                    viewer.setPlainText("No matching entries. Try another search or category.")
+                    return
                 lang = self.language.currentData() or "bn"
-                meaning.setText(item["transliteration"] + "\n\n" + item[lang])
-                reference.setText('<a href="%s">%s</a>' % (item["url"], item["source"]))
+                rotation = "Included in hourly rotation." if item["hourly"] else "Browse and listen for this occasion."
+                text = (
+                    '<p dir="rtl" align="center" style="font-family: &quot;%s&quot;; font-size: 30px; line-height: 150%%;">%s</p>'
+                    '<p>%s</p><p>%s</p><p><a href="%s">%s</a></p><p>%s · %s</p><p>%s</p>'
+                    % tuple(html.escape(str(value), quote=True) for value in (
+                        self.fonts["ar"], item["ar"], item["transliteration"], item[lang],
+                        item["url"], item["source"], dhikr.CATEGORIES[item["category"]], rotation, item["context"]))
+                )
+                viewer.setHtml(text)
+                viewer.verticalScrollBar().setValue(0)
+            def refill(*_):
+                previous = choices.currentData()
+                matches = dhikr.search(search.text(), category.currentData() or "all")
+                choices.blockSignals(True)
+                choices.clear()
+                for item in matches:
+                    choices.addItem(item["title"], item["id"])
+                index = choices.findData(previous)
+                if index >= 0:
+                    choices.setCurrentIndex(index)
+                choices.blockSignals(False)
+                count.setText("%d of %d entries · %d in hourly rotation" % (len(matches), len(dhikr.DHIKR), len(dhikr.HOURLY_DHIKR)))
+                update()
             def speak():
                 if dialog.speech_worker and dialog.speech_worker.isRunning():
                     stop()
                     return
+                item = selected()
+                if not item:
+                    return
                 listen.setText("Stop")
-                dialog.speech_worker = DhikrSpeakWorker(dhikr.DHIKR[choices.currentIndex()]["ar"])
+                dialog.speech_worker = DhikrSpeakWorker(item["ar"])
                 dialog.speech_worker.finished.connect(lambda: listen.setText("Listen"))
                 dialog.speech_worker.start()
             choices.currentIndexChanged.connect(update)
+            category.currentIndexChanged.connect(refill)
+            search.textChanged.connect(refill)
             listen.clicked.connect(speak)
             close.clicked.connect(dialog.accept)
             dialog.finished.connect(stop)
-            update()
+            refill()
             if screenshot:
                 def grab_preview():
                     root, ext = os.path.splitext(screenshot)
                     dialog.grab().save(root + "-dhikr" + ext)
+                    category.setCurrentIndex(category.findData("morning_evening"))
+                    app.processEvents()
+                    dialog.grab().save(root + "-dhikr-morning" + ext)
                     dialog.accept()
                 QtCore.QTimer.singleShot(250, grab_preview)
             dialog.exec_()
