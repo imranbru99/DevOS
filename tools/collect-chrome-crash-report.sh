@@ -56,6 +56,23 @@ if crashes.is_dir():
             pass
 for stamp, name, size in sorted(files, reverse=True)[:40]:
     print(datetime.fromtimestamp(stamp).isoformat(), size, name)
+state = Path(os.environ.get('XDG_STATE_HOME', str(Path.home()/'.local/state')))/'devos'
+print('Recent private launcher failure logs:')
+logs = []
+for p in state.glob('chrome-launch-*.log'):
+    try:
+        logs.append((p.stat().st_mtime, p))
+    except OSError:
+        pass
+for stamp, p in sorted(logs, reverse=True)[:5]:
+    print(datetime.fromtimestamp(stamp).isoformat(), p)
+    try:
+        # Bound both bytes and lines when reading a long-running browser log.
+        with p.open('rb') as handle:
+            handle.seek(max(0, p.stat().st_size - 32768))
+            print('\n'.join(handle.read().decode('utf-8', errors='replace').splitlines()[-80:]))
+    except OSError:
+        print('unreadable')
 keys = {'HardwareAccelerationModeEnabled', 'TotalMemoryLimitMb', 'HighEfficiencyModeEnabled', 'MemorySaverModeSavings', 'MetricsReportingEnabled'}
 for p in sorted(Path('/etc/opt/chrome/policies').glob('*/*.json')):
     try:

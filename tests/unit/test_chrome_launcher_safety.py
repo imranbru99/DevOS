@@ -50,6 +50,32 @@ awk() {{ echo {state}; }}
             result = subprocess.run(['bash', '-n', str(ROOT/name)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_exit_notification_keeps_private_failure_evidence(self):
+        source = (ROOT/'build/includes.chroot/usr/local/bin/devos-browser').read_text()
+        launch = source[source.index('# Keep failure evidence:'):]
+        for code in (0, 139):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temp:
+                base = Path(temp)
+                fake = base/'chrome'
+                fake.write_text(f'#!/bin/sh\necho "test diagnostic" >&2\nexit {code}\n')
+                fake.chmod(0o755)
+                prefix = 'set -u\nchrome="$FAKE_CHROME"\nargs=()\ntell() { echo "$1" >&2; }\n'
+                env = dict(os.environ, HOME=temp, XDG_STATE_HOME=str(base/'state'), FAKE_CHROME=str(fake))
+                result = subprocess.run(['bash', '-c', prefix+launch], env=env,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, code)
+                logs = list((base/'state/devos').glob('chrome-launch-*.log'))
+                if code:
+                    self.assertEqual(len(logs), 1)
+                    self.assertEqual(logs[0].stat().st_mode & 0o777, 0o600)
+                    self.assertIn('test diagnostic', logs[0].read_text())
+                    self.assertIn('exited with code 139', result.stderr)
+                    self.assertIn(str(logs[0]), result.stderr)
+                    self.assertNotIn('did not open', result.stderr)
+                else:
+                    self.assertEqual(logs, [])
+                    self.assertEqual(result.stderr, '')
+
     def test_report_survives_missing_diagnostics_and_stays_private(self):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)

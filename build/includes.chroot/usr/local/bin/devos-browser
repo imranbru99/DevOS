@@ -228,12 +228,23 @@ if [ -n "$desktop_id" ]; then
     esac
 fi
 
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+# Keep failure evidence: this wrapper waits for Chrome's full lifetime, so a
+# non-zero status can be a later crash rather than a failure to open.
+umask 077
+log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/devos"
+if mkdir -p "$log_dir" 2>/dev/null; then
+    log=$(mktemp "$log_dir/chrome-launch-XXXXXXXX.log") || exit 1
+else
+    log=$(mktemp /tmp/devos-chrome-launch-XXXXXXXX.log) || exit 1
+fi
+keep_log=0
+trap '[ "$keep_log" -eq 1 ] || rm -f -- "$log"' EXIT
+started=$SECONDS
 "$chrome" "${args[@]}" "$@" >"$log" 2>&1
 code=$?
 if [ "$code" -ne 0 ]; then
+    keep_log=1
     tail -n 8 "$log" >&2
-    tell "Google Chrome did not open. Open DevOS Browser or check Chrome from Terminal."
+    tell "Google Chrome exited with code $code after $((SECONDS - started)) seconds. Error log: $log"
 fi
 exit "$code"
