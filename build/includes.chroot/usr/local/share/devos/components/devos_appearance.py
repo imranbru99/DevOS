@@ -62,6 +62,68 @@ QStatusBar { padding: 4px; color: #94a3b8; }
 QScrollBar:vertical, QScrollBar:horizontal { background: transparent; }
 """
 
+def control_affordances(mode: str) -> str:
+    """Explicit semantic colors keep controls legible in either appearance.
+
+    Applied after app-authored styles. Scope action treatments to menu bars,
+    toolbars and named navigation; writing surfaces remain borderless.
+    """
+    light = mode in ("light", "mac-light")
+    surface, hover, pressed, ink, muted, edge, accent = (
+        ("#f1f5f9", "#e5edf8", "#dbeafe", "#172438", "#475569", "#d8e1ed", "#2563eb")
+        if light else
+        ("#192235", "#25334b", "#243e60", "#edf3fc", "#b3c1d5", "#35435b", "#60a5fa")
+    )
+    return """/* DevOS semantic control affordances */
+QPushButton { background: SURFACE; color: INK; border: 1px solid EDGE; border-radius: 8px; padding: 7px 14px; }
+QPushButton:hover { background: HOVER; border-color: ACCENT; }
+QPushButton:pressed { background: PRESSED; }
+QPushButton:focus { border: 2px solid ACCENT; }
+QPushButton:disabled { color: MUTED; background: SURFACE; border-color: EDGE; }
+QTabBar::tab { background: SURFACE; color: MUTED; border-radius: 7px; margin-right: 4px; }
+QTabBar::tab:hover { background: HOVER; color: INK; }
+QTabBar::tab:selected { background: PRESSED; color: INK; }
+QMenuBar::item { background: SURFACE; color: INK; border: 1px solid EDGE;
+    border-radius: 7px; margin: 3px 3px; padding: 5px 12px; }
+QMenuBar::item:selected { background: HOVER; color: INK; border-color: ACCENT; }
+QMenuBar::item:pressed { background: PRESSED; color: INK; border-color: ACCENT; }
+QMenu { background: SURFACE; color: INK; border: 1px solid EDGE; border-radius: 10px; padding: 6px; }
+QMenu::item { color: INK; padding: 8px 30px 8px 12px; border-radius: 6px; }
+QMenu::item:selected { background: PRESSED; color: INK; }
+QMenu::item:disabled { color: MUTED; }
+QMenu::separator { height: 1px; background: EDGE; margin: 5px 10px; }
+QToolButton#quickAction, QToolButton#gear, QToolBar QToolButton {
+    background: SURFACE; color: INK; border: 1px solid EDGE;
+    border-radius: 7px; padding: 5px 11px; margin: 2px; }
+QToolButton#quickAction:hover, QToolButton#gear:hover, QToolBar QToolButton:hover {
+    background: HOVER; color: INK; border-color: ACCENT; }
+QToolButton#quickAction:pressed, QToolButton#gear:pressed { background: PRESSED; }
+QToolButton#quickAction:focus, QToolButton#gear:focus, QToolBar QToolButton:focus {
+    border: 2px solid ACCENT; }
+QPushButton#chip { background: SURFACE; color: INK; border: 1px solid EDGE;
+    border-radius: 8px; padding: 7px 12px; }
+QPushButton#chip:hover { background: HOVER; border-color: ACCENT; }
+QRadioButton#modelChoice { background: SURFACE; color: INK; border: 1px solid EDGE;
+    border-radius: 9px; padding: 12px; spacing: 12px; }
+QRadioButton#modelChoice:checked { background: PRESSED; border-color: ACCENT; }
+QRadioButton#modelChoice:hover { border-color: ACCENT; }
+QRadioButton#modelChoice:disabled { color: MUTED; }
+QPushButton#nav { background: SURFACE; color: INK; border: 1px solid EDGE;
+    border-radius: 9px; padding: 8px 16px; }
+QPushButton#nav:hover { background: HOVER; border-color: ACCENT; }
+QPushButton#nav:checked { background: PRESSED; color: INK; border: 1px solid ACCENT; }
+QTabWidget#settingsTabs QTabBar::tab { background: SURFACE; color: MUTED;
+    border: 1px solid EDGE; border-radius: 9px; padding: 10px 20px; margin: 2px 8px 4px 0; }
+QTabWidget#settingsTabs QTabBar::tab:hover { background: HOVER; color: INK; }
+QTabWidget#settingsTabs QTabBar::tab:selected { background: PRESSED; color: INK;
+    border: 1px solid ACCENT; font-weight: 600; }
+QPushButton#primary { background: #2563eb; color: #ffffff; border: 1px solid #2563eb; }
+QPushButton#primary:hover { background: #1d4ed8; color: #ffffff; }
+QPushButton#primary:disabled { background: SURFACE; color: MUTED; border-color: EDGE; }
+""".replace("SURFACE", surface).replace("HOVER", hover).replace("PRESSED", pressed).replace(
+        "INK", ink).replace("MUTED", muted).replace("EDGE", edge).replace("ACCENT", accent)
+
+
 PALETTE_DARK = {
     "Window": "#0b101e",
     "WindowText": "#f1f5f9",
@@ -427,6 +489,8 @@ class Appearance(QtCore.QObject):
         if source is None or current != rendered:
             source = current
         result = adapt_stylesheet(source, self.mode) if source else source
+        if source and "{" in source and widget.isWindow():
+            result += control_affordances(self.mode)
         widget.setProperty("_devosSourceStyle", source)
         widget.setProperty("_devosRenderedStyle", result)
         if current != result:
@@ -436,12 +500,12 @@ class Appearance(QtCore.QObject):
         current = self.app.styleSheet()
         if self.app_source is None or current != self.app_rendered:
             # Strip previously injected premium controls before re-wrapping.
-            raw = current or ""
+            raw = (current or "").split("/* DevOS semantic control affordances */", 1)[0]
             if PREMIUM_CONTROLS_DARK.strip() and PREMIUM_CONTROLS_DARK in raw:
                 raw = raw.replace(PREMIUM_CONTROLS_DARK, "")
             self.app_source = raw
         source = PREMIUM_CONTROLS_DARK + (self.app_source or "")
-        result = adapt_stylesheet(source, self.mode)
+        result = adapt_stylesheet(source, self.mode) + control_affordances(self.mode)
         self.app_rendered = result
         if current != result:
             self.app.setStyleSheet(result)

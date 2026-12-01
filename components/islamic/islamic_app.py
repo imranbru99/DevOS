@@ -219,7 +219,9 @@ QPushButton:disabled { color: #64748b; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTimeEdit {
   background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 6px; }
 QListWidget { background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; }
-QListWidget::item:selected { background: #0c4a6e; }
+QListWidget::item { padding: 7px 12px; margin: 2px 4px; border-radius: 6px; }
+QListWidget::item:hover { background: #1e293b; }
+QListWidget::item:selected { background: #0c4a6e; color: #f8fafc; }
 QCheckBox { spacing: 10px; padding: 5px 0; }
 QCheckBox::indicator { width: 20px; height: 20px; border: 1px solid #64748b; border-radius: 5px; background: #0f172a; }
 QCheckBox::indicator:checked { background: #0284c7; border: 3px solid #7dd3fc; }

@@ -1089,7 +1089,7 @@ def _load_gui():
             mb = QMenuBar()
             layout.addWidget(mb)
             self.setMenuWidget(chrome)
-            m = mb.addMenu("File")
+            m = mb.addMenu("&File  ▾")
             self._act(m, "New tab", self.new_tab, "Ctrl+T")
             self._act(m, "Open…", self.open_dialog, "Ctrl+O")
             m.addSeparator()
@@ -1102,7 +1102,7 @@ def _load_gui():
             self._act(m, "Close tab", lambda: self.close_tab(self.tabbar.currentIndex()), ["Ctrl+W", "Ctrl+F4"])
             self._act(m, "Exit", self.close)
 
-            m = mb.addMenu("Edit")
+            m = mb.addMenu("&Edit  ▾")
             self.act_undo = self._act(m, "Undo", lambda: self._ed("undo"), "Ctrl+Z")
             self.act_redo = self._act(m, "Redo", lambda: self._ed("redo"), ["Ctrl+Y", "Ctrl+Shift+Z"])
             m.addSeparator()
@@ -1120,7 +1120,7 @@ def _load_gui():
             self._act(m, "Select all", lambda: self._ed("selectAll"), "Ctrl+A")
             self._act(m, "Time/Date", self.insert_time_date, "F5")
 
-            m = mb.addMenu("View")
+            m = mb.addMenu("&View  ▾")
             z = m.addMenu("Zoom")
             self._act(z, "Zoom in", lambda: self.zoom_step(1), ["Ctrl+=", "Ctrl++"])
             self._act(z, "Zoom out", lambda: self.zoom_step(-1), "Ctrl+-")

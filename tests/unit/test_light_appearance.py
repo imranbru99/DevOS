@@ -97,7 +97,7 @@ def test_style_roundtrip_and_new_dynamic_style():
     widget.setStyleSheet(original);manager.style(widget)
     assert widget.styleSheet()!=original
     manager.mode='dark';manager.style(widget)
-    assert widget.styleSheet()==original
+    assert widget.styleSheet().split("/* DevOS semantic control affordances */", 1)[0]==original
     widget.setStyleSheet('color:#94a3b8;');manager.mode='light';manager.style(widget)
     assert '#475569' in widget.styleSheet() or '#334155' in widget.styleSheet() or '#0f172a' in widget.styleSheet() or '#172438' in widget.styleSheet()
     widget.deleteLater()
@@ -128,13 +128,13 @@ def test_construction_keeps_original_style_for_dark_roundtrip(monkeypatch,tmp_pa
     widget=QtWidgets.QWidget()
     original='QWidget {background:#101828;color:#edf3fc;}'
     widget.setStyleSheet(original)
-    assert widget.styleSheet()==original
+    assert widget.styleSheet().split("/* DevOS semantic control affordances */", 1)[0]==original
     widget.show();app.processEvents()
     assert widget.styleSheet()!=original
     manager=app._devos_appearance;manager.mode='dark';manager.busy=True
     try:manager.style(widget)
     finally:manager.busy=False
-    assert widget.styleSheet()==original
+    assert widget.styleSheet().split("/* DevOS semantic control affordances */", 1)[0]==original
     widget.close()
 
 
@@ -164,3 +164,33 @@ def test_apps_manager_picks_papirus_by_mode():
     assert 'current_mode()' in text
     assert 'icon_theme = "Papirus" if current_mode()' in text
     assert 'Papirus-Dark' in text
+
+
+def test_semantic_control_colors_have_readable_contrast_and_no_editor_border():
+    from devos_appearance import control_affordances
+    def luminance(value):
+        channels = [int(value[i:i+2], 16)/255 for i in (1, 3, 5)]
+        channels = [v/12.92 if v <= .04045 else ((v+.055)/1.055)**2.4 for v in channels]
+        return sum(a*b for a,b in zip(channels, (.2126,.7152,.0722)))
+    for mode in ('light','dark'):
+        sheet = control_affordances(mode)
+        import re
+        body = sheet.split('QMenuBar::item {',1)[1].split('}',1)[0]
+        bg = re.search(r'background: (#[0-9a-f]+)',body)[1]
+        fg = re.search(r'color: (#[0-9a-f]+)',body)[1]
+        a,b = sorted((luminance(bg),luminance(fg)))
+        assert (b+.05)/(a+.05) >= 4.5
+        assert 'QPlainTextEdit' not in sheet
+        assert 'QPushButton#primary { background: #2563eb; color: #ffffff;' in sheet
+
+
+def test_shared_control_styles_do_not_accumulate_on_refresh():
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    app.setStyleSheet('QMenuBar { padding: 2px; }')
+    manager = Appearance(app)
+    for mode in ('light','dark','light','dark'):
+        manager.mode = mode
+        manager.sync_app()
+        manager.sync_app()
+        assert app.styleSheet().count('/* DevOS semantic control affordances */') == 1
+        assert app.styleSheet().count('QMenuBar { padding: 2px; }') == 1

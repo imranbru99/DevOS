@@ -86,6 +86,7 @@ class ModelsWindow(QtWidgets.QWidget):
             size = "Included" if model.get("built_in") else f"{model['size_mb'] / 1024:.1f} GB"
             radio = QtWidgets.QRadioButton(f"{text}\n{size}{' · downloaded' if have else ''}"
                                            f"{'' if model['fits'] else ' · needs ' + str(model['min_ram_gb']) + ' GB RAM'}")
+            radio.setObjectName("modelChoice")
             radio.setEnabled(model["fits"])
             radio.setChecked(model["id"] == self.choice["chat"])
             radio.setProperty("model_id", model["id"])
