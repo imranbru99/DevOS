@@ -25,7 +25,7 @@ import time
 import uuid
 
 APP_TITLE = "Notepad"
-APP_VERSION = "1.0"
+APP_VERSION = "1.1"
 SESSION_VERSION = 1
 SESSION_FILE = "session.json"
 BACKUP_FILE = "session.json.bak"
@@ -558,7 +558,7 @@ C_ACCENT = "#38bdf8"
 STYLESHEET = """
 QMainWindow, QWidget#central { background: %(win)s; }
 QPlainTextEdit#editor {
-    background: %(editor)s; color: %(text)s; border: none;
+    background: %(editor)s; color: %(text)s; border: 1px solid %(border)s; border-radius: 12px; margin: 0 14px 12px 14px; padding: 6px;
     selection-background-color: %(sel)s; selection-color: #ffffff;
 }
 QMenuBar { background: %(win)s; color: %(muted)s; padding: 4px 6px 0 6px; }
@@ -577,9 +577,9 @@ QMenu::indicator:checked { image: url(%(check)s); }
 QTabBar { background: %(win)s; }
 QTabBar::tab {
     background: transparent; color: %(muted)s;
-    padding: 7px 6px 7px 14px; margin: 6px 2px 0 0;
+    padding: 10px 10px 10px 18px; margin: 6px 4px 8px 0;
     border-top: 2px solid transparent;
-    border-top-left-radius: 8px; border-top-right-radius: 8px;
+    border-radius: 9px;
     min-width: 110px; max-width: 230px;
 }
 QTabBar::tab:selected { background: %(panel)s; color: %(text)s; border-top: 2px solid %(accent)s; }
@@ -600,7 +600,14 @@ QToolButton#gear {
     padding: 6px 12px; margin: 0 6px 0 0;
 }
 QToolButton#newTab:hover, QToolButton#gear:hover { background: #1e293b; color: %(text)s; }
-QWidget#tabStrip { background: %(win)s; }
+QWidget#tabStrip, QWidget#quickBar { background: %(win)s; }
+QLabel#editorBrand { color: %(text)s; font-size: 15px; font-weight: 600; }
+QLabel#editorHint { color: %(muted)s; font-size: 12px; }
+QToolButton#quickAction { color: %(text)s; background: %(panel)s; border: 1px solid %(border)s; border-radius: 8px; padding: 7px 14px; }
+QToolButton#quickAction:hover { border-color: %(accent)s; }
+QToolButton#saveAction { color: white; background: #2563eb; border: none; border-radius: 8px; padding: 8px 18px; }
+QToolButton#saveAction:hover { background: #1d4ed8; }
+
 QFrame#editorTop { background: %(panel)s; min-height: 0; max-height: 1px; border: none; }
 QFrame#infoBar { background: #0c1a33; border: none; border-bottom: 1px solid #1e3a5f; }
 QFrame#infoBar QLabel { color: %(text)s; }
@@ -625,7 +632,7 @@ QToolButton#findBtn {
 }
 QToolButton#findBtn:hover { background: #1e293b; color: %(text)s; }
 QToolButton#findBtn:checked { background: #1e293b; color: %(accent)s; }
-QStatusBar { background: %(win)s; color: %(muted)s; border-top: 1px solid %(panel)s; }
+QStatusBar { background: %(win)s; color: %(muted)s; border: none; padding-bottom: 4px; }
 QStatusBar::item { border: none; }
 QStatusBar QLabel { color: %(muted)s; padding: 3px 14px; border-left: 1px solid %(border)s; }
 QStatusBar QLabel#first { border-left: none; }
@@ -705,8 +712,9 @@ def _load_gui():
             self.win = win
             self.setObjectName("editor")
             self.setFrameShape(QFrame.NoFrame)
+            self.setPlaceholderText("Start writing here…")
             self.setCursorWidth(2)
-            self.document().setDocumentMargin(14)
+            self.document().setDocumentMargin(28)
             self.tab_id = state.id
             self.path = state.path
             self.encoding = state.encoding
@@ -1022,10 +1030,37 @@ def _load_gui():
             v.setContentsMargins(0, 0, 0, 0)
             v.setSpacing(0)
 
+            quick = QWidget()
+            quick.setObjectName("quickBar")
+            actions = QHBoxLayout(quick)
+            actions.setContentsMargins(22, 10, 22, 8)
+            actions.setSpacing(8)
+            brand = QLabel("Notepad")
+            brand.setObjectName("editorBrand")
+            actions.addWidget(brand)
+            hint = QLabel("A little space to think.")
+            hint.setObjectName("editorHint")
+            actions.addWidget(hint)
+            actions.addStretch(1)
+            for label, icon, tip, slot in (
+                    ("Open", "document-open", "Open a file (Ctrl+O)", self.open_dialog),
+                    ("Find", "edit-find", "Find in this document (Ctrl+F)", self.show_find),
+                    ("Save", "document-save", "Save this file (Ctrl+S)", lambda: self.save_editor(self.current_editor()))):
+                button = QToolButton()
+                button.setObjectName("saveAction" if label == "Save" else "quickAction")
+                button.setText(label)
+                button.setIcon(QIcon.fromTheme(icon))
+                button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+                button.setToolTip(tip)
+                button.setCursor(Qt.PointingHandCursor)
+                button.clicked.connect(lambda checked=False, callback=slot: callback())
+                actions.addWidget(button)
+            v.addWidget(quick)
+
             strip = QWidget()
             strip.setObjectName("tabStrip")
             h = QHBoxLayout(strip)
-            h.setContentsMargins(8, 0, 8, 0)
+            h.setContentsMargins(16, 0, 16, 0)
             h.setSpacing(4)
             self.tabbar = QTabBar()
             self.tabbar.setMovable(True)
