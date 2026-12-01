@@ -34,6 +34,13 @@ source "${SCRIPT_DIR}/lib-boot-iso.sh"
 devos_prepare_boot_tree "${ISODIR}" "${CHROOT_DIR}" "$(mktemp -d)"
 devos_master_iso "${ISODIR}" "${OUTPUT_ISO}"
 bash "${ROOT_DIR}/tests/boot/verify-iso-bootability.sh" "${OUTPUT_ISO}"
-[ "$(stat -c%s "${OUTPUT_ISO}")" -le 4294967296 ] || { echo "ISO exceeds the 4 GiB budget." >&2; exit 1; }
+# Full media includes optional package archives and may exceed 4 GiB.
+# A release pipeline can still request an explicit size budget.
+if [ -n "${DEVOS_MAX_ISO_BYTES:-}" ]; then
+    [[ "$DEVOS_MAX_ISO_BYTES" =~ ^[0-9]+$ ]] || { echo "Invalid ISO size budget." >&2; exit 1; }
+    [ "$(stat -c%s "${OUTPUT_ISO}")" -le "$DEVOS_MAX_ISO_BYTES" ] || {
+        echo "ISO exceeds the configured size budget." >&2; exit 1;
+    }
+fi
 (cd "${ROOT_DIR}/out" && sha256sum "$(basename "${OUTPUT_ISO}")" > "$(basename "${OUTPUT_ISO}").sha256")
 echo "Verified ISO: ${OUTPUT_ISO}"
