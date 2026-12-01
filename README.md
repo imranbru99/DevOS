@@ -13,7 +13,7 @@ A familiar Linux desktop with local AI, developer workflows, and thoughtful ever
 <p align="center">
   <a href="#try-devos">Download &amp; install</a> ·
   <a href="#a-closer-look">Screenshots</a> ·
-  <a href="#built-for-your-day">Features</a> ·
+  <a href="#complete-feature-guide">All features</a> ·
   <a href="#build-and-contribute">Build from source</a>
 </p>
 
@@ -127,6 +127,246 @@ including videos without people. [Filter behavior and limits](components/modesty
 Prayer reminders and browser filtering have independent controls. Downloaded texts
 and speech setup may require internet; hourly timing is a personal reminder preference.
 
+## Complete feature guide
+
+The sections below restore the detailed feature coverage alongside the product overview.
+Features can be built in, enabled by a preset, or installed on demand. The
+[complete app and feature catalog](docs/APP_CATALOG.md) lists **all 121 catalog entries**
+with their delivery method, rather than assuming every optional app ships installed.
+
+<details open>
+<summary><strong>Installation, desktop, files, and app management</strong></summary>
+
+### Installer and first boot
+
+- Guided Calamares installation with local account setup, language, disk, and package choices.
+- Manual partitioning or automatic erase-disk installation; ext4 default, with Btrfs options
+  and encryption where supported by the chosen installation path.
+- Optional data-drive planning for eligible additional drives, with volume sizes and explicit
+  formatting choices. Review the final disk summary before installation.
+- AI model selection based on available hardware; optional model downloads after installation.
+- App presets and individual selections, followed by Features controls after installation.
+- First-boot guidance for disks, sign-in, language, and the desktop.
+
+### Desktop and appearance
+
+- KDE Plasma, DevOS sign-in branding, taskbar, Start menu, tray, clock, and desktop shortcuts.
+- Light/dark appearance, Flagship wallpapers and the wider wallpaper collection, night light,
+  scaling, and consistent application identities/dialogs.
+- Window snapping, desktop navigation, screen locking, and familiar keyboard shortcuts.
+- Session restoration and application-specific document recovery where configured;
+  restoration depends on each application's support.
+- Tray overflow controls organize background icons; Chrome profile launchers provide
+  account-specific identities and badges on supported sessions.
+
+### Files, archives, and everyday applications
+
+- Tabbed File Explorer; Home, Gallery, This PC, quick access, breadcrumbs, search,
+  file properties, copy/move/delete, and Details/Preview panes.
+- Personal folder and drive cards, network browsing paths, and a Recycle Bin.
+- ZIP/7z creation and extraction through the archive helper and context menus.
+- DevOS Browser tabs, bookmarks, search, new windows, and a branded start page;
+  optional Chrome, Chromium-family browsers, and Firefox through the feature catalog.
+- Installed Apps search and filtering across supported Linux, Windows, and Android entries;
+  uninstall, cache cleanup, and app/browser data-reset controls.
+- App Hub accepts supported app-store links and looks for native, web, or compatibility-layer paths.
+  Availability varies by application.
+- Notepad tabs, find/replace, go-to-line, zoom, word wrap, status information, and session recovery.
+- Notes with notebooks, sticky notes, voice notes, and AI summarize/to-do/translation tools.
+
+</details>
+
+<details open>
+<summary><strong>AI, voice, coding, and developer services</strong></summary>
+
+### Assistant actions and conversation tools
+
+- History search, rename/delete, streaming answers, Stop, copy/regenerate, starter cards,
+  and attachment workflows.
+- Real system-information tools for PC configuration, RAM, installed applications, and status.
+- App launching, web searches, media playback controls, volume/brightness/settings shortcuts,
+  screenshots, and file/folder actions through supported tools.
+- Notes, timers, one-time reminders, and recurring daily/weekday/weekly schedules;
+  scheduled actions require the PC and relevant service to be running.
+- Durable remember/list/forget controls, webpage fetch/summarize/read-aloud workflows,
+  email/social drafting, and reviewed install/uninstall actions.
+- Troubleshooting routes for networking, sound, Bluetooth, printers, missing programs,
+  updates, storage, and suspicious links. Checks do not guarantee a repair.
+- Custom agent profiles with instructions, permitted folder/diagnostic/app capabilities,
+  reviewable actions, and Markdown report export.
+- Quran/Hadith lookup paths grounded in downloaded source datasets rather than generated scripture.
+
+### Documents, vision, and languages
+
+- PDF, supported Word/text attachments, and text extraction/OCR workflows.
+- English and Bangla image-text reading; optional vision assets for photo-description tasks.
+- Bangla, English, and Romanized Bangla interaction paths, with Auto/English/Bangla reply controls.
+- Local model selection from smaller desktop models through larger and coding options.
+  Exact models, sizes, downloads, and resource recommendations depend on the installed release.
+- Models can idle/unload according to engine settings; inference acceleration depends on the build and drivers.
+
+### Voice typing and spoken interaction
+
+- Push-to-talk assistant commands and optional hands-free mode with controls to pause listening.
+- Voice Typing into supported focused application fields with **Win+Alt+A / Win+Alt+H**,
+  click/hotkey-to-stop behavior, and clipboard fallback.
+- Bangla/English speech recognition paths and neural or offline speech output where available.
+- Plasma Wayland input integration and a local Notepad insertion socket.
+- Selected-text AI actions: rewrite, fix grammar, shorten, translate, summarize, and draft replies.
+- Speech engines have separate download/network requirements; local text inference does not
+  imply every voice provider operates offline.
+
+### DevOS Code and Code Agent
+
+- VS Code integration, local AI assistance, and configured autocomplete/chat extensions.
+- Code Agent planning, repository reading, diff review, prompt queues, cancellation,
+  retry/rerun, terminal execution, and development preview workflows.
+- Local inference and optional external providers with their own credentials and costs.
+- Coding automations for commit-message suggestions, review, explaining errors, summarizing
+  files, and optional Git hooks. Review generated code and commands before use.
+
+### AI Command Pipeline
+
+- Multiple project fields; project titles/prompts; named **command groups** and command editing.
+- Group-selection modal, batch projects, specification imports, Hold controls, blueprints,
+  recipes, activity logs, and agent slots.
+- Balanced, Quality, Overnight, and Speed presets; handoff memory, watchdog, quality-gate,
+  quota/failover, and scorecard paths as configured.
+- Local, Codex, Cursor, Claude, and Antigravity integration paths, depending on installed tools.
+- Dependent work waits for the required completion result; externally reported success still
+  needs review. Starting an external conversation does not prove the task completed.
+
+### Local AI API and agent browsers
+
+- OpenAI-compatible API at `http://127.0.0.1:11434/v1`, API docs at
+  `http://127.0.0.1:11434/docs`, and health/OpenAPI endpoints.
+- Local chat/coding/embedding model routes where installed and supported.
+- Optional API sharing on the local network using an API key and explicit network configuration.
+- Per-agent Chrome profiles, capacity checks, staged launches, and workload controls for
+  parallel browser tasks; capacity depends on hardware and workload.
+
+### Local development stack
+
+- Git/Git LFS/GitHub CLI, Node.js/npm, Python/pip/venv/pipx, PHP/Composer, and database tooling.
+- MariaDB, PostgreSQL, Redis, SQLite, Podman/compose tooling, and optional developer applications.
+- Neovim, tmux, ripgrep, fzf, btop, and jq in the development tooling paths.
+- `devos serve` project helpers for Laravel, Next.js, and FastAPI; local service status,
+  domain/HTTPS setup paths, and project directory workflows.
+- Develop DevOS itself from source; installed Python/Qt apps generally need reopening after changes.
+
+</details>
+
+<details open>
+<summary><strong>Compatibility, networking, sharing, and backup</strong></summary>
+
+### Windows, Android, and Linux applications
+
+- Windows `.exe`/`.msi` launch and diagnostic helpers, isolated Wine environments,
+  optional Bottles, and native-app alternatives.
+- Optional Windows VM tooling when a full Windows installation is needed;
+  supply the appropriate image/license. Compatibility with anti-cheat, drivers, and apps varies.
+- APK installation through Waydroid, one-time Android image setup, installed-app launchers,
+  and native alternatives for selected popular apps.
+- Linux packages, Flathub applications, AppImages, and selectable web apps.
+- Graphics, kernel, session, DRM, and provider constraints can affect compatibility.
+
+### Windows App and remote access
+
+- Dedicated Microsoft Windows App launch paths, persistent sign-in/profile handling,
+  application identity/window detection, and launcher error logs.
+- Separate local reminder companion with configurable timing, pause/reset, and tray controls.
+  The timer cannot measure or reset a remote provider's inactivity policy.
+- Optional AnyDesk, RustDesk, and Remmina catalog entries. Remote service availability,
+  Windows entitlements, and unattended Wayland support depend on the chosen tool.
+
+### Hardware, broadband, display, and power
+
+- NetworkManager Wi-Fi/Ethernet, Bluetooth, PipeWire audio, printing/scanning, and driver helpers.
+- PPPoE Broadband Connection for compatible direct ONU/modem setups: ISP credentials,
+  connection state, service/MTU configuration, and reconnection paths.
+- Display resolution, refresh and scaling controls, with keep/revert where supported;
+  native Plasma settings remain available for session-specific display configuration.
+- AC/battery power preferences, separate screen-off and sleep timeouts, power modes,
+  and supported lid/button actions. Hibernate requires compatible system configuration.
+- Hardware qualification/status tools report this PC's capabilities rather than universal certification.
+
+### Phone Link and public sharing
+
+- Phone Link browser pairing using QR/code flows, removable per-phone access keys,
+  PC statistics, clipboard/file transfer, screenshots, assistant access, and permitted controls.
+- KDE Connect integration for supported phone notifications, file exchange, and clipboard workflows.
+- DevOS Share public links/QR codes for local development servers; Cloudflare Quick Tunnel,
+  SSH tunnel, and direct/UPnP paths where supported. Public tunnels use external services.
+
+### Cloud backup and recovery
+
+- Optional Google Drive/OneDrive sign-in and folder selection for backup workflows.
+- Scheduled and download-triggered backup paths, restore controls, and cloud-side folder organization.
+- Deletion/retention behavior follows the selected backup implementation; check settings
+  and verify a restore before relying on a backup.
+- Btrfs/Snapper snapshot tools where configured; external backups remain necessary.
+- DevOS Vault provides password-protected folder encryption; it is distinct from full-disk encryption.
+
+</details>
+
+<details open>
+<summary><strong>Performance, security, family, and personal tools</strong></summary>
+
+### Task Manager, Dashboard, and Optimizer
+
+- Task Manager processes, CPU/memory/disk/network performance, app history, startup,
+  users/details, and service views; friendly process roles and accumulated CPU-time labels.
+- Dashboard hardware/storage overview, setup guidance, runtime/subsystem status, and disk tools.
+- Optimizer idle-app suggestions, Close/Keep/Don't ask controls, cache/temporary-file cleanup,
+  size previews, low-space warnings, and an AI-help route.
+- Optional bounded automatic cleanup of disposable aged caches; personal files require separate choices.
+- zram compression, workload priorities, AI resource budgets, and sustained-memory-pressure handling.
+- Storage & Boot Doctor disk/partition inspection, EFI/boot diagnostics, unformatted-volume discovery,
+  filesystem tools, formatting, and snapshot integration. Formatting is destructive.
+- Read-only crash/session collectors and private Chrome-launch failure logs aid diagnosis.
+  Resource tuning does not prevent all browser, application, driver, or hardware failures.
+
+### Security and sign-in
+
+- ClamAV scanning/quarantine paths, download/USB monitoring, compatibility-file checks,
+  signature updates, and a Security overview with configuration/status actions.
+- Browser/DNS protection policies, look-alike URL/scam checks, and local LinkGuard tooling.
+- Firewall, AppArmor integration, security-update controls, and account/encryption status checks.
+- Disk Guard identifies disk-filling writers and offers pause/stop workflows under its policy.
+- Password/PIN setup, supported fingerprint integration, optional password-manager apps,
+  and company-network/Active Directory tools.
+- Detections and security scores are aids, not a promise to block every attack.
+
+### Islamic features and family controls
+
+- Prayer calculations, city/manual coordinates, calculation/Asr methods, Qibla,
+  Hijri adjustment, prayer notifications, pre-prayer reminders, optional audio, and daily texts.
+- Arabic Quran/Hadith with source references and available Bangla/English translations;
+  downloaded texts are separate from model-generated explanations.
+- **40 dhikr/dua entries**, **24 hourly entries**, search/category filters, Arabic speech,
+  meanings, Listen/Stop, persistent delivery history, and the **quiet-hours checkbox**.
+- Modesty Filter automatic matching, whole-media blur, strict video option, video diagnostics,
+  and read/capture fallbacks. Age/gender estimates can be wrong or missed.
+- Optional Family Safety content/DNS/browser settings, SafeSearch/Restricted Mode policy paths,
+  and parent PIN controls. Provider, browser, privilege, and network limits apply.
+- Kids Mode's interactive space playground keeps background work running, with its configured
+  exit/PIN controls. It does not replace a restricted child account.
+
+### Creative, office, language, and accessibility tools
+
+- Screen Recorder with audio selection, signal meter, tray controls, trimming,
+  mute/cut/copy ranges, voice-track mixing/replacement, and MP4 export paths.
+- Clipboard history with Copy/Copied feedback, emoji search, screenshots, and desktop utilities.
+- Selectable office suites, PDF annotation/arrangement, mail/messaging, photo/vector tools,
+  audio/video editors, game launchers, and remote-desktop applications.
+- Bangla phonetic typing, multilingual fonts, on-screen keyboard, magnifier, and screen-reader options.
+- DevOS Features manages selections and default handlers for documents, sheets, presentations,
+  PDF, browser, mail, music, video, and images.
+- Presets include everyday, student, development, creator, gamer, business, family,
+  Islamic, minimal, and choose-later paths; actual selections depend on the release and hardware.
+
+</details>
+
 ## A closer look
 
 ### Your files, clearly arranged
@@ -237,6 +477,35 @@ instructions rather than replacing unrelated components. [Update guide](docs/UPD
 Availability depends on the installed feature and desktop shortcut configuration.
 Kids Mode is a supervised playground, not an OS-level security boundary.
 
+## Everyday commands
+
+These commands require an installation that includes the corresponding component.
+For available options, use that command's `--help`.
+
+| Command | Opens or manages |
+| --- | --- |
+| `devos features list` | Selectable features |
+| `devos apps search zoom` | App search |
+| `devos models list` | AI models |
+| `devos models api lan on` | Explicit local-network API sharing |
+| `devos pipeline gui` | AI Command Pipeline |
+| `devos serve status` | Development services |
+| `devos agents capacity` | Agent-browser capacity |
+| `devos auto review` | Local coding review workflow |
+| `devos win doctor app.exe` | Windows-app diagnostics |
+| `devos android setup` | Android setup |
+| `devos task` | Task Manager |
+| `devos disk` | Storage tools |
+| `devos link` | Phone Link |
+| `devos share start 3000` | Public sharing for a local server |
+| `devos backup` | Cloud Backup |
+| `devos vault` | Folder encryption |
+| `devos restore` | Configured restore-point tools |
+| `devos recorder` | Screen Recorder |
+| `devos islamic gui` | Islamic settings and daily information |
+| `devos modesty status` | Browser-filter status |
+| `devos update --check` | Stable update check |
+
 ## Build and contribute
 
 DevOS’s source targets **Ubuntu 26.04 LTS (Resolute), amd64**. Build with a compatible
@@ -273,7 +542,7 @@ excerpt. Review logs for private information before sharing them.
 
 | Start here | Go deeper |
 | --- | --- |
-| [Feature inventory](docs/FEATURES.md) | [Local AI](docs/LOCAL_AI.md) |
+| [Complete app catalog — 121 entries](docs/APP_CATALOG.md) | [Local AI](docs/LOCAL_AI.md) |
 | [Coming from Windows](docs/COMING_FROM_WINDOWS.md) | [AI Pipeline](docs/AI_PIPELINE.md) |
 | [Updates](docs/UPDATES.md) | [Storage & recovery](docs/STORAGE_MANAGEMENT.md) |
 | [Hardware & networking](docs/HARDWARE_DRIVERS_AND_NETWORKING.md) | [Maintenance](docs/LONG_TERM_MAINTENANCE.md) |
