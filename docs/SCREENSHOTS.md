@@ -17,6 +17,17 @@ Hourly dhikr: independent enable/speech controls, quiet-hours checkbox, and time
 
 Library: 40 entries, 24 hourly entries, Arabic, Bangla meaning, and source attribution.
 
+## Shared menu and navigation update
+
+Offscreen application captures from the December 2026 controls review.
+
+![Notepad with recognizable dropdown menus and action surfaces](images/showcase/notepad-controls-light.png)
+
+![Islamic Settings with distinct navigation and selected tabs](images/showcase/islamic-controls-light.png)
+
+See the [scope and validation report](audits/2026-12-02-ui-controls.md). These
+changes are newer than the ISO built earlier on 2 December.
+
 ## UI preview
 
 ![Clipboard light preview](images/showcase/clipboard-light-preview.png)
