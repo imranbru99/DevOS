@@ -25,7 +25,7 @@ import time
 import uuid
 
 APP_TITLE = "Notepad"
-APP_VERSION = "1.1"
+APP_VERSION = "1.2"
 SESSION_VERSION = 1
 SESSION_FILE = "session.json"
 BACKUP_FILE = "session.json.bak"
@@ -558,10 +558,10 @@ C_ACCENT = "#38bdf8"
 STYLESHEET = """
 QMainWindow, QWidget#central { background: %(win)s; }
 QPlainTextEdit#editor {
-    background: %(editor)s; color: %(text)s; border: 1px solid %(border)s; border-radius: 12px; margin: 0 14px 12px 14px; padding: 6px;
+    background: %(editor)s; color: %(text)s; border: none; border-radius: 0; margin: 0; padding: 0;
     selection-background-color: %(sel)s; selection-color: #ffffff;
 }
-QMenuBar { background: %(win)s; color: %(muted)s; padding: 4px 6px 0 6px; }
+QMenuBar { background: %(win)s; color: %(text)s; padding: 2px 4px; border: none; }
 QMenuBar::item { background: transparent; padding: 6px 12px; border-radius: 6px; }
 QMenuBar::item:selected { background: #1e293b; color: %(text)s; }
 QMenuBar::item:pressed { background: #1e293b; color: %(text)s; }
@@ -577,12 +577,12 @@ QMenu::indicator:checked { image: url(%(check)s); }
 QTabBar { background: %(win)s; }
 QTabBar::tab {
     background: transparent; color: %(muted)s;
-    padding: 10px 10px 10px 18px; margin: 6px 4px 8px 0;
-    border-top: 2px solid transparent;
+    padding: 7px 12px 7px 16px; margin: 4px 2px 3px 0;
+    border: none;
     border-radius: 9px;
-    min-width: 110px; max-width: 230px;
+    min-width: 140px; max-width: 240px;
 }
-QTabBar::tab:selected { background: %(panel)s; color: %(text)s; border-top: 2px solid %(accent)s; }
+QTabBar::tab:selected { background: %(panel)s; color: %(text)s; border: none; }
 QTabBar::tab:hover:!selected { background: #0f1626; color: %(text)s; }
 QTabBar::scroller { width: 26px; }
 QTabBar QToolButton { background: %(win)s; color: %(muted)s; border: none; }
@@ -593,20 +593,17 @@ QToolButton#tabClose {
 QToolButton#tabClose:hover { background: #1e293b; color: %(text)s; }
 QToolButton#newTab {
     background: transparent; color: %(muted)s; border: none; border-radius: 6px;
-    font-size: 15pt; min-width: 30px; min-height: 30px; margin-top: 6px;
+    font-size: 15pt; min-width: 30px; min-height: 30px; margin: 0;
 }
 QToolButton#gear {
     background: transparent; color: %(muted)s; border: none; border-radius: 6px;
     padding: 6px 12px; margin: 0 6px 0 0;
 }
 QToolButton#newTab:hover, QToolButton#gear:hover { background: #1e293b; color: %(text)s; }
-QWidget#tabStrip, QWidget#quickBar { background: %(win)s; }
-QLabel#editorBrand { color: %(text)s; font-size: 15px; font-weight: 600; }
-QLabel#editorHint { color: %(muted)s; font-size: 12px; }
-QToolButton#quickAction { color: %(text)s; background: %(panel)s; border: 1px solid %(border)s; border-radius: 8px; padding: 7px 14px; }
-QToolButton#quickAction:hover { border-color: %(accent)s; }
-QToolButton#saveAction { color: white; background: #2563eb; border: none; border-radius: 8px; padding: 8px 18px; }
-QToolButton#saveAction:hover { background: #1d4ed8; }
+QWidget#tabStrip, QWidget#notepadChrome, QWidget#menuTools { background: %(win)s; }
+QToolButton#quickAction { color: %(muted)s; background: transparent; border: none; border-radius: 6px; padding: 5px 10px; }
+QToolButton#quickAction:hover { color: %(text)s; background: %(panel)s; }
+QToolButton#quickAction:pressed { background: %(border)s; }
 
 QFrame#editorTop { background: %(panel)s; min-height: 0; max-height: 1px; border: none; }
 QFrame#infoBar { background: #0c1a33; border: none; border-bottom: 1px solid #1e3a5f; }
@@ -634,7 +631,7 @@ QToolButton#findBtn:hover { background: #1e293b; color: %(text)s; }
 QToolButton#findBtn:checked { background: #1e293b; color: %(accent)s; }
 QStatusBar { background: %(win)s; color: %(muted)s; border: none; padding-bottom: 4px; }
 QStatusBar::item { border: none; }
-QStatusBar QLabel { color: %(muted)s; padding: 3px 14px; border-left: 1px solid %(border)s; }
+QStatusBar QLabel { color: %(muted)s; padding: 5px 14px; border: none; font-size: 11px; }
 QStatusBar QLabel#first { border-left: none; }
 QScrollBar:vertical { background: transparent; width: 12px; margin: 2px; }
 QScrollBar:horizontal { background: transparent; height: 12px; margin: 2px; }
@@ -673,7 +670,7 @@ def _load_gui():
     from PyQt5.QtWidgets import (QAction, QApplication, QButtonGroup, QCheckBox,
                                  QDialog, QFileDialog, QFrame, QGridLayout,
                                  QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                                 QMainWindow, QMessageBox, QPlainTextEdit,
+                                 QMainWindow, QMenuBar, QMessageBox, QPlainTextEdit,
                                  QPushButton, QRadioButton, QStackedWidget,
                                  QTabBar, QToolButton, QVBoxLayout, QWidget)
 
@@ -712,9 +709,9 @@ def _load_gui():
             self.win = win
             self.setObjectName("editor")
             self.setFrameShape(QFrame.NoFrame)
-            self.setPlaceholderText("Start writing here…")
+            self.setPlaceholderText("")
             self.setCursorWidth(2)
-            self.document().setDocumentMargin(28)
+            self.document().setDocumentMargin(16)
             self.tab_id = state.id
             self.path = state.path
             self.encoding = state.encoding
@@ -1030,37 +1027,11 @@ def _load_gui():
             v.setContentsMargins(0, 0, 0, 0)
             v.setSpacing(0)
 
-            quick = QWidget()
-            quick.setObjectName("quickBar")
-            actions = QHBoxLayout(quick)
-            actions.setContentsMargins(22, 10, 22, 8)
-            actions.setSpacing(8)
-            brand = QLabel("Notepad")
-            brand.setObjectName("editorBrand")
-            actions.addWidget(brand)
-            hint = QLabel("A little space to think.")
-            hint.setObjectName("editorHint")
-            actions.addWidget(hint)
-            actions.addStretch(1)
-            for label, icon, tip, slot in (
-                    ("Open", "document-open", "Open a file (Ctrl+O)", self.open_dialog),
-                    ("Find", "edit-find", "Find in this document (Ctrl+F)", self.show_find),
-                    ("Save", "document-save", "Save this file (Ctrl+S)", lambda: self.save_editor(self.current_editor()))):
-                button = QToolButton()
-                button.setObjectName("saveAction" if label == "Save" else "quickAction")
-                button.setText(label)
-                button.setIcon(QIcon.fromTheme(icon))
-                button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-                button.setToolTip(tip)
-                button.setCursor(Qt.PointingHandCursor)
-                button.clicked.connect(lambda checked=False, callback=slot: callback())
-                actions.addWidget(button)
-            v.addWidget(quick)
-
             strip = QWidget()
             strip.setObjectName("tabStrip")
+            self.tab_strip = strip
             h = QHBoxLayout(strip)
-            h.setContentsMargins(16, 0, 16, 0)
+            h.setContentsMargins(10, 0, 10, 0)
             h.setSpacing(4)
             self.tabbar = QTabBar()
             self.tabbar.setMovable(True)
@@ -1083,12 +1054,7 @@ def _load_gui():
             h.addWidget(self.tabbar, 0, Qt.AlignBottom)
             h.addWidget(self.new_btn, 0, Qt.AlignVCenter)
             h.addStretch(1)
-            v.addWidget(strip)
 
-            top = QFrame()
-            top.setObjectName("editorTop")
-            top.setFixedHeight(1)
-            v.addWidget(top)
             self.infobar = InfoBar(self)
             v.addWidget(self.infobar)
             self.findbar = FindBar(self)
@@ -1113,7 +1079,16 @@ def _load_gui():
             return a
 
         def _build_menus(self):
-            mb = self.menuBar()
+            # Native OS title bar stays intact; compact tabs sit above menus.
+            chrome = QWidget()
+            chrome.setObjectName("notepadChrome")
+            layout = QVBoxLayout(chrome)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(0)
+            layout.addWidget(self.tab_strip)
+            mb = QMenuBar()
+            layout.addWidget(mb)
+            self.setMenuWidget(chrome)
             m = mb.addMenu("File")
             self._act(m, "New tab", self.new_tab, "Ctrl+T")
             self._act(m, "Open…", self.open_dialog, "Ctrl+O")
@@ -1170,7 +1145,27 @@ def _load_gui():
             gear.setCursor(Qt.PointingHandCursor)
             gear.setFocusPolicy(Qt.NoFocus)
             gear.clicked.connect(self.show_settings)
-            mb.setCornerWidget(gear, Qt.TopRightCorner)
+            tools = QWidget()
+            tools.setObjectName("menuTools")
+            row = QHBoxLayout(tools)
+            row.setContentsMargins(0, 0, 8, 0)
+            row.setSpacing(2)
+            for label, icon, tip, slot in (
+                    ("Open", "document-open", "Open (Ctrl+O)", self.open_dialog),
+                    ("Find", "edit-find", "Find (Ctrl+F)", self.show_find),
+                    ("Save", "document-save", "Save (Ctrl+S)", lambda: self.save_editor(self.current_editor()))):
+                button = QToolButton()
+                button.setObjectName("quickAction")
+                button.setText(label)
+                button.setAccessibleName(label)
+                button.setIcon(QIcon.fromTheme(icon))
+                button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+                button.setToolTip(tip)
+                button.setCursor(Qt.PointingHandCursor)
+                button.clicked.connect(lambda checked=False, callback=slot: callback())
+                row.addWidget(button)
+            row.addWidget(gear)
+            mb.setCornerWidget(tools, Qt.TopRightCorner)
 
         def _build_statusbar(self):
             sb = self.statusBar()
