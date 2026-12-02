@@ -2764,7 +2764,11 @@ class IconNameDelegate(QStyledItemDelegate):
         if not text:
             return
         selected = bool(option.state & QStyle.State_Selected)
-        light = opt.palette.color(QPalette.Base).lightness() > 128
+        # QSS can turn the viewport white without updating QPalette.Base.
+        # Use the explorer's semantic theme rather than that stale dark base.
+        window = widget.window() if widget is not None else None
+        light = (window._icon_view_is_light() if hasattr(window, "_icon_view_is_light")
+                 else opt.palette.color(QPalette.Base).lightness() > 128)
         # Qt's own text rectangle for icon view has zero width, so the marked
         # name was clipped. Place it in the gap under the icon instead.
         icon_h = widget.iconSize().height() if widget is not None else 48
@@ -6170,6 +6174,7 @@ class WindowsFileExplorer(QMainWindow):
                     pass
             self.table_view.verticalHeader().setDefaultSectionSize(28 if self._settings.get("compact", False) else 40)
             self.status.setVisible(self._settings.get("status_bar", True))
+            self._sync_icon_name_colors()
             return
         self._appearance_locked = True
         self._sync_icon_name_colors()
@@ -6441,6 +6446,8 @@ class WindowsFileExplorer(QMainWindow):
                 pass
         self.table_view.verticalHeader().setDefaultSectionSize(28 if self._settings.get("compact", False) else 40)
         self.status.setVisible(self._settings.get("status_bar", True))
+
+        self._sync_icon_name_colors()
 
     def _restore_detail_columns(self):
         config = self._settings.get("details_columns", {})
@@ -7455,6 +7462,9 @@ class WindowsFileExplorer(QMainWindow):
                                else marked if item.isSelected()
                                else hidden_normal if hidden else normal)
         palette = self.list_view.palette()
+        for group in (QPalette.Active, QPalette.Inactive, QPalette.Disabled):
+            palette.setColor(group, QPalette.Base, QColor("#ffffff" if light else "#0c131f"))
+            palette.setColor(group, QPalette.Text, normal)
         if light:
             palette.setColor(QPalette.Highlight, QColor("#d7e9fb"))
             palette.setColor(QPalette.HighlightedText, QColor("#0f172a"))
