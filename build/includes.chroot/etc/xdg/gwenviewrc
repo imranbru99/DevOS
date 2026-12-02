@@ -1,0 +1,3 @@
+[ImageView]
+# Gwenview::MouseWheelBehavior::Zoom; image canvas wheel zooms without Ctrl.
+MouseWheelBehavior=2
