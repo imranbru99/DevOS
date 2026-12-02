@@ -30,3 +30,10 @@ The live updater installs the viewer and launcher and changes image associations
 for the current user. Old viewer windows remain open until the user closes them.
 Reopen a picture through File Explorer to select the new viewer; the title ends
 in Photos, not Gwenview. The original advanced editor remains installed.
+
+The association installer writes and verifies both generic and desktop-specific
+user MIME configuration directly. This avoids older xdg-mime scripts trying to
+run a missing `qtpaths` executable on Qt 6. Existing non-image defaults and other
+handlers are retained; original files receive a one-time `.before-devos-photos`
+backup. Four regression tests cover precedence, preservation, repeat updates,
+custom desktop names and atomic-write failures.
