@@ -652,7 +652,7 @@ def build_categories(home=None, uid=None, tmp_roots=("/tmp", "/var/tmp")):
                  "Per-app Flatpak caches under ~/.var. Installed apps and runtimes are kept.",
                  flatpak_targets, default_checked=True),
         Category("dailytasks", "Daily tasks & desktop caches",
-                 "KDE Plasma desktop cache, thumbnails database, GStreamer media cache, and Flatpak app caches.",
+                 "Desktop cache, thumbnail database, media cache, and app caches.",
                  daily_targets, default_checked=True),
         Category("ai_cache", "AI & assistant temp caches",
                  "Antigravity crash/scratch buffers, ChatGPT/Claude caches, and Whisper voice typing audio buffers.",

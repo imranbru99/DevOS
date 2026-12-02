@@ -1,2 +1,5 @@
 [Module-kwallet]
 autoload=false
+
+[Module-donationmessage]
+autoload=false

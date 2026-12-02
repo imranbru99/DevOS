@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=DevOS Keyring
-Comment=Answer the KDE keyring probe without opening a KWallet window
+Comment=Provide desktop keyring compatibility without an extra password window
 Exec=/usr/local/bin/devos-kwallet-compat
 Icon=dialog-password
 Terminal=false

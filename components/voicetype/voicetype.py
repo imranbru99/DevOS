@@ -1081,7 +1081,7 @@ class Typer:
         # Last resort: clipboard is loaded — ask user to press Ctrl+V once.
         raise TypingError(
             "Text is on the clipboard — press Ctrl+V. "
-            "(Install ~/.local/bin/kwtypr for auto-type on Plasma Wayland.)"
+            "(Install ~/.local/bin/kwtypr for auto-type on the DevOS desktop.)"
         )
 
 
