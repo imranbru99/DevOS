@@ -191,7 +191,7 @@ def test_everyday_tools_use_search_friendly_names():
         "devos-thispc.desktop": "File Explorer",
         "devos-notepad.desktop": "Notepad",
         "devos-terminal.desktop": "Terminal",
-        "devos-editor.desktop": "Text Editor",
+        "devos-editor.desktop": "Code Editor",
         "devos-antigravity-studio.desktop": "Antigravity IDE",
         "devos-paint.desktop": "Paint",
         "devos-scanner.desktop": "Scanner",

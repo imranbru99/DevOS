@@ -100,7 +100,7 @@ _BANNED = [
     (r"flatpak", "app store"), (r"waydroid", "Android"), (r"wine", "Windows support"),
     (r"ubuntu", "DevOS"), (r"plasma", "Desktop"), (r"kde", ""),
     (r"Allow Plasma to show", "Allow the desktop to show"),
-    (r"kcalc", "Calculator"), (r"dolphin", "File Explorer"), (r"kate", "Text Editor"),
+    (r"kcalc", "Calculator"), (r"dolphin", "File Explorer"), (r"kate", "Code Editor"),
     (r"kwrite", "Text Editor"), (r"konsole", "Terminal"), (r"spectacle", "Snipping Tool"),
     (r"gwenview", "Photos"), (r"okular", "PDF Viewer"), (r"ark", "Zip Folders"),
     (r"kolourpaint", "Paint"), (r"skanlite", "Scanner"), (r"kcharselect", "Character Map"),
