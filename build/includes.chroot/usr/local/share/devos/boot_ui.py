@@ -1380,6 +1380,10 @@ def useful_log_lines(raw_lines, limit=18):
 
 
 def main():
+    from live_environment import current_is_live
+    if not current_is_live():
+        sys.stderr.write('DevOS: live chooser refused on a non-live root.\n')
+        return 1
     try:
         app = QApplication(sys.argv)
         app.setFont(QFont("Segoe UI", 12))
