@@ -10,9 +10,6 @@ target=/usr/local/share/devos/components/cloudpc/browser_launch.py
 curl -fLsS "https://raw.githubusercontent.com/imranbru99/DevOS/$revision/components/cloudpc/browser_launch.py" -o "$work/browser_launch.py"
 /usr/bin/python3 -m py_compile "$work/browser_launch.py"
 sudo install -m 0644 "$work/browser_launch.py" "$target"
-if [ -x /usr/local/bin/devos-chrome-graphics ]; then
-    sudo /usr/local/bin/devos-chrome-graphics hardware
-fi
-printf '\nInstalled Windows App window-detection repair. Profiles and logins were preserved.\n'
+printf '\nInstalled Windows App profile-selection repair. Profiles and logins were preserved.\n'
 printf 'Opening Windows App; no existing applications will be terminated.\n'
 /usr/local/bin/devos-windows-app

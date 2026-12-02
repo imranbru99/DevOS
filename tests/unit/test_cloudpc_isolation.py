@@ -70,6 +70,37 @@ def test_default_pwa_launch_command_shape():
     assert '--class=chrome-windows.cloud.microsoft__-Default' in cmd
 
 
+def test_pwa_launch_preserves_registration_profile(tmp_path, monkeypatch):
+    monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path))
+    apps = tmp_path / 'applications'
+    apps.mkdir()
+    app_id = 'b' * 32
+    shortcut = apps / f'chrome-{app_id}-Profile_2.desktop'
+    shortcut.write_text('[Desktop Entry]\nName=Windows App\nExec=/usr/local/bin/devos-windows-app\n')
+    with patch('browser_launch.browser_binary', return_value=('chrome', '/browser')):
+        cmd = launch_via_default_pwa(app_id)
+    assert '--profile-directory=Profile 2' in cmd
+    assert '--profile-directory=Default' not in cmd
+    shortcut.write_text('[Desktop Entry]\nName=Windows App\n'
+                        'Exec=chrome --user-data-dir="/private/app data" --profile-directory="Profile 3"\n')
+    with patch('browser_launch.browser_binary', return_value=('chrome', '/browser')):
+        cmd = launch_via_default_pwa(app_id)
+    assert '--profile-directory=Profile 3' in cmd
+    assert '--user-data-dir=/private/app data' in cmd
+
+
+def test_uninstalled_app_opens_once_without_parallel_installer():
+    import browser_launch as b
+    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'focus_existing_window', return_value=False), \
+         patch.object(b, 'discover_app_id', return_value=None), \
+         patch.object(b, 'open_via_devos_pwa') as installer, \
+         patch.object(b, '_portal_command', return_value=['/browser', '--app='+b.URL]), \
+         patch.object(b, '_spawn') as spawn:
+        b.open_isolated()
+    installer.assert_not_called()
+    spawn.assert_called_once_with(['/browser', '--app='+b.URL])
+
+
 def test_rewritten_shortcut_still_launches_app_id(tmp_path, monkeypatch):
     """An update replaces Exec with devos-windows-app and drops --app-id."""
     monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path))
