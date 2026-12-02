@@ -15,6 +15,15 @@ fi
 
 feature="PwaNavigationCapturing:aux_context_keep_same_container/true"
 args=(--ozone-platform=x11 --process-per-site)
+# Explicit caller overrides win. This opt-in compatibility changes UA only;
+# it is not an OS/fingerprint concealment mode or a Client Hints override.
+has_ua=0
+for arg in "$@"; do case "$arg" in --user-agent|--user-agent=*) has_ua=1 ;; esac; done
+identity=/usr/local/share/devos/components/browser/identity.py
+if [ "$has_ua" -eq 0 ] && [ -f "$identity" ]; then
+    mapfile -t identity_args < <(/usr/bin/python3 "$identity" --chrome-flags 2>/dev/null)
+    args+=("${identity_args[@]}")
+fi
 ram_gb=$(awk '/^MemTotal:/ {printf "%d", $2/1048576}' /proc/meminfo 2>/dev/null || echo 8)
 renderer_limit=8
 if [ "$ram_gb" -ge 24 ]; then
