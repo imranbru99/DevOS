@@ -13,6 +13,25 @@ spec.loader.exec_module(n)
 
 
 class DhikrTests(unittest.TestCase):
+    def test_saved_cycle_survives_restart_and_daily_updates(self):
+        import json
+        with tempfile.TemporaryDirectory() as home, patch.object(n, 'dhikr_state_path', return_value=str(Path(home)/'state.json')):
+            path = Path(n.dhikr_state_path())
+            path.write_text(json.dumps([]))  # migrate old delivered-slot history
+            items = n.dhikr.HOURLY_DHIKR
+            for item in items:
+                self.assertEqual(n.next_dhikr()['id'], item['id'])
+                self.assertTrue(n.save_fired(set(), last_dhikr=item['id']))
+                self.assertTrue(n.save_fired(set()))  # prayer/daily event must not reset cursor
+            self.assertEqual(n.next_dhikr()['id'], items[0]['id'])
+            event = n.Event(self.now(), 'dhikr', items[0]['id'])
+            n.save_fired({event.key}, last_dhikr=items[0]['id'])
+            self.assertIn(event.key, n.load_fired())
+            self.assertEqual(n.next_dhikr()['id'], items[1]['id'])
+            path.write_text(json.dumps([event.key]))
+            old_index = next(i for i, item in enumerate(items) if item['id'] == n.dhikr.for_time(event.when)['id'])
+            self.assertEqual(n.next_dhikr()['id'], items[(old_index + 1) % len(items)]['id'])
+
     def settings(self, **extra):
         return {**n.DEFAULTS, 'manual': {'name': 'Test', 'lat': 0, 'lon': 0, 'tz': 'UTC', 'offset': 0},
                 'daily_text': False, 'notify_at_prayer': False, 'remind_before_min': 0, **extra}

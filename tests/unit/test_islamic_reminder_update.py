@@ -53,7 +53,7 @@ esac
                 self.assertEqual(result.returncode, 0, result.stderr)
                 state = json.loads((base/'state/devos/islamic-dhikr.json').read_text())
                 self.assertEqual(len(state), 2)
-                self.assertEqual({key.split(':', 1)[0] for key in state}, {'ayah', 'hadith'})
+                self.assertEqual({key.split(':', 1)[0] for key in state['fired']}, {'ayah', 'hadith'})
                 self.assertFalse(json.loads(config.read_text())['hourly_dhikr'])
                 self.assertEqual((base/'active').read_text().strip(), '1' if active else '0')
                 calls = (base/'calls').read_text()
