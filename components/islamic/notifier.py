@@ -947,6 +947,8 @@ def load_fired():
         with open(dhikr_state_path(), encoding="utf-8") as handle:
             value = json.load(handle)
         keys = set()
+        if isinstance(value, dict):
+            value = value.get("fired", [])
         if isinstance(value, list):
             for key in value:
                 normal = _normalise_fired_key(key)
@@ -957,15 +959,51 @@ def load_fired():
         return set()
 
 
-def save_fired(fired):
+def next_dhikr():
+    """Advance only for delivered reminders, not hours spent offline/quiet."""
+    try:
+        with open(dhikr_state_path(), encoding="utf-8") as handle:
+            state = json.load(handle)
+        last = state.get("last_dhikr") if isinstance(state, dict) else None
+        if isinstance(state, list):
+            # The old version selected by UTC hour. Recover its last phrase
+            # from the saved slot when upgrading, where history is available.
+            slots = []
+            for key in state:
+                normal = _normalise_fired_key(key)
+                if normal and normal.startswith("dhikr:slot:"):
+                    slots.append(_dt.datetime.fromisoformat(normal.split(":", 2)[2]))
+            if slots:
+                last = dhikr.for_time(max(slots))["id"]
+    except (OSError, ValueError):
+        last = None
+    items = dhikr.HOURLY_DHIKR
+    index = next((i + 1 for i, item in enumerate(items) if item["id"] == last), 0)
+    return items[index % len(items)]
+
+
+def save_fired(fired, last_dhikr=None):
     path = dhikr_state_path()
     temporary = None
     try:
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         fd, temporary = tempfile.mkstemp(prefix=".islamic-fired-", dir=os.path.dirname(path))
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(sorted({normal for key in fired
-                              if (normal := _normalise_fired_key(key)) is not None}), handle)
+            if last_dhikr is None:
+                try:
+                    with open(path, encoding="utf-8") as previous:
+                        state = json.load(previous)
+                    last_dhikr = state.get("last_dhikr") if isinstance(state, dict) else None
+                    if isinstance(state, list) and any(
+                            (_normalise_fired_key(key) or "").startswith("dhikr:slot:") for key in state):
+                        items = dhikr.HOURLY_DHIKR
+                        upcoming = next_dhikr()["id"]
+                        index = next(i for i, item in enumerate(items) if item["id"] == upcoming)
+                        last_dhikr = items[(index - 1) % len(items)]["id"]
+                except (OSError, ValueError):
+                    pass
+            json.dump({"last_dhikr": last_dhikr, "fired": sorted({normal for key in fired
+                              if (normal := _normalise_fired_key(key)) is not None})}, handle)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, path)
@@ -1003,8 +1041,8 @@ def acquire_notifier_lock():
         raise
 
 
-def deliver_dhikr(event, settings):
-    item = next((item for item in dhikr.DHIKR if item["id"] == event.prayer), dhikr.for_time(event.when))
+def deliver_dhikr(event, settings, item=None):
+    item = item or next((item for item in dhikr.DHIKR if item["id"] == event.prayer), dhikr.for_time(event.when))
     notify("Dhikr · " + item["transliteration"], dhikr.notification(item, settings.get("language", "bn")),
            speak=item["ar"] if settings.get("dhikr_speak", True) else "", language="ar")
 
@@ -1040,12 +1078,15 @@ def _run_loop():
         if (settings.get("speak", True) or settings.get("dhikr_speak", True)) and len(due) > 1:
             due = due[:1]
         for event in due:
+            item = next_dhikr() if event.kind == "dhikr" else None
             fired.add(event.key)
             # Record before playing: an update/restart during a long reading
             # must not start that same reading again on the next launch.
-            save_fired(prune_fired(fired, now))
+            if not save_fired(prune_fired(fired, now), last_dhikr=item["id"] if item else None):
+                fired.discard(event.key)
+                continue
             if event.kind == "dhikr":
-                deliver_dhikr(event, settings)
+                deliver_dhikr(event, settings, item)
                 continue
             body = event.body
             speak = ""
