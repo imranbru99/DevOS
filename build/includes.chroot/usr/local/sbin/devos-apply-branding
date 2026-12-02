@@ -151,4 +151,4 @@ update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 update-desktop-database /usr/local/share/applications >/dev/null 2>&1 || true
 
 echo "DevOS branding applied: icons, launchers, About System, os-release."
-echo "Log out and back in (or restart plasmashell) to refresh taskbar icons."
+echo "Reopen affected apps to refresh labels. Desktop shell changes appear on your next normal sign-in."

@@ -891,7 +891,7 @@ def public_brand(text):
     return text.strip(" \t-–—")
 
 
-def brand_settings_qml():
+def brand_settings_qml(roots=None):
     """General Behavior and similar KCMs embed 'Plasma' in i18n source strings.
     English UI uses those msgids directly, so desktop-file branding never reaches
     them — rewrite the QML/UI copy in place."""
@@ -905,8 +905,13 @@ def brand_settings_qml():
         ('title: "Plasma"', 'title: "Desktop"'),
         ("title: 'Plasma'", "title: 'Desktop'"),
         (">Plasma<", ">Desktop<"),
+        ("Plasma Style", "Desktop Style"),
+        ("Plasma Search", "Desktop Search"),
+        ("Plasma Renderer", "Desktop Renderer"),
+        ("Plasma widgets", "desktop widgets"),
+        ("Plasma desktop", "DevOS desktop"),
     )
-    roots = (
+    roots = roots or (
         "/usr/share",
         "/usr/lib",
         "/usr/lib/x86_64-linux-gnu",
@@ -924,6 +929,8 @@ def brand_settings_qml():
                 if not name.endswith((".qml", ".ui", ".js")):
                     continue
                 path = os.path.join(dirpath, name)
+                if os.path.islink(path) or any(word in name.lower() for word in ("about", "license", "copyright", "credit")):
+                    continue
                 try:
                     with open(path, encoding="utf-8", errors="replace") as handle:
                         text = handle.read()
@@ -998,6 +1005,10 @@ def brand_json(path):
         nonlocal changed
         if isinstance(node, dict):
             for key, value in list(node.items()):
+                # Author objects also have a Name key. They are attribution,
+                # never desktop branding, and must survive the recursive pass.
+                if key.lower() in {"authors", "author", "credits", "translators", "copyright", "license", "licenses"}:
+                    continue
                 if key in JSON_KEYS and isinstance(value, str):
                     branded = public_brand(value)
                     if key == "Name" and not branded:

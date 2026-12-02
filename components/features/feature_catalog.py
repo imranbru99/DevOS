@@ -55,7 +55,7 @@ ROLE_NAMES = {
 
 # Built-in handlers that are always there (fallbacks in the Default apps list).
 BUILT_IN_HANDLERS = {
-    "pdf": [("org.kde.okular.desktop", "Document Viewer")],
+    "pdf": [("devos-pdf.desktop", "PDF Viewer")],
     "browser": [("devos-browser.desktop", "DevOS Browser"), ("org.kde.falkon.desktop", "Falkon")],
     "music": [("vlc.desktop", "VLC")],
     "video": [("vlc.desktop", "VLC")],
@@ -193,7 +193,7 @@ FEATURES: List[Dict] = [
       1, win="Outlook", presets=(), webapp={"url": "https://outlook.live.com/mail/",
                                                       "icon": "internet-mail", "names": ["Outlook"]}),
     F("torrent", "internet", "qBittorrent", "Torrent downloads.", 30, apt=["qbittorrent"]),
-    F("filezilla", "internet", "FileZilla", "FTP and SFTP file transfers.", 35, apt=["filezilla"]),
+    F("filezilla", "internet", "File Transfer", "FTP and SFTP file transfers.", 35, apt=["filezilla"]),
 
     # ---------------------------------------------------------------- chat
     F("whatsapp", "chat", "WhatsApp", "WhatsApp for desktop (ZapZap).", 250, win="WhatsApp",
@@ -338,7 +338,7 @@ FEATURES: List[Dict] = [
       5, win="Snipping Tool", apt=["kde-spectacle"], preinstalled=True, presets=ESSENTIAL),
     F("photos", "utilities", "Photos",
       "View your pictures, like Windows Photos. Turning it off only hides it from the menu.",
-      1, win="Photos", presets=ESSENTIAL, builtin={"desktop": ["org.kde.gwenview.desktop"]}),
+      1, win="Photos", presets=ESSENTIAL, builtin={"desktop": ["devos-photos.desktop"]}),
     F("explorer", "utilities", "File Explorer",
       "Browse your files, drives and USB sticks, like Windows File Explorer (DevOS Files / This PC). "
       "Turning it off only hides it from the menu.",
@@ -346,7 +346,7 @@ FEATURES: List[Dict] = [
       builtin={"desktop": ["devos-thispc.desktop"]}),
     F("terminal", "utilities", "Terminal",
       "A command window, like Windows Terminal. Turning it off only hides it from the menu.",
-      1, win="Terminal", presets=ESSENTIAL, builtin={"desktop": ["org.kde.konsole.desktop"]}),
+      1, win="Terminal", presets=ESSENTIAL, builtin={"desktop": ["devos-terminal.desktop"]}),
     F("charmap", "utilities", "Character Map",
       "Find and copy any letter or symbol, like Windows Character Map.",
       3, win="Character Map", apt=["kcharselect"], presets=("windows",)),
@@ -363,7 +363,7 @@ FEATURES: List[Dict] = [
       "Your Microsoft files in their own window. Cloud Backup can also copy folders to OneDrive.",
       1, win="OneDrive", presets=("windows", "student"),
       webapp={"url": "https://onedrive.live.com/", "icon": "folder-cloud", "names": ["OneDrive"]}),
-    F("diskusage", "utilities", "Disk usage map", "See what fills your disk (Filelight).", 5, win="Storage settings",
+    F("diskusage", "utilities", "Storage Sense", "See what fills your disk.", 5, win="Storage settings",
       apt=["filelight"], presets=EVERYONE),
     F("remote", "utilities", "Remote desktop (AnyDesk + RustDesk)",
       "Help or get help on another PC.", 200, win="Quick Assist / AnyDesk",
@@ -395,7 +395,7 @@ FEATURES: List[Dict] = [
     F("antivirus", "security", "ClamTk virus scanner window", "A classic scanner window for manual scans and "
       "schedules. Virus protection itself is built into DevOS Security.", 5, win="Windows Defender",
       apt=["clamtk"], remove=["clamtk"], presets=("windows",), min_ram_gb=4),
-    F("passwords", "security", "KeePassXC password manager", "Offline password vault.", 30,
+    F("passwords", "security", "Password Manager", "Offline password vault.", 30,
       apt=["keepassxc"], presets=("student", "developer", "professional")),
     F("bitwarden", "security", "Bitwarden", "Password manager with sync.", 300, flatpak=["com.bitwarden.desktop"], min_ram_gb=4),
     F("fingerprint", "security", "Fingerprint sign-in",
@@ -453,7 +453,7 @@ FEATURES += [
       2, win="WinMerge", apt=["meld"]),
     F("nextcloud", "utilities", "Nextcloud Desktop", "Sync folders with an existing Nextcloud server.",
       5, win="OneDrive / Dropbox", apt=["nextcloud-desktop"]),
-    F("keepassxc", "security", "KeePassXC", "Store passwords in an encrypted database on this PC.",
+    F("keepassxc", "security", "Password Manager", "Store passwords in an encrypted database on this PC.",
       12, win="KeePass", apt=["keepassxc"]),
     F("stellarium", "utilities", "Stellarium", "Explore an interactive night sky and plan stargazing sessions.",
       356, win="WorldWide Telescope", apt=["stellarium"], min_ram_gb=4),

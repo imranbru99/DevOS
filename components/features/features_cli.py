@@ -414,7 +414,7 @@ def ensure_universe_repo() -> None:
             return
     except (OSError, subprocess.SubprocessError):
         pass
-    log("Enabling Ubuntu universe (needed for KeePassXC and similar apps)…")
+    log("Enabling the additional software repository (needed for Password Manager and similar apps)…")
     if shutil.which("add-apt-repository"):
         run(["add-apt-repository", "-y", "universe"])
     else:

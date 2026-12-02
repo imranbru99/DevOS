@@ -226,7 +226,7 @@ class DiskDoctorWindow(QMainWindow):
         title_box.addLayout(header_text)
         title_box.addStretch()
         advanced_btn = QPushButton("Partition editor…")
-        advanced_btn.setToolTip("Create, resize and manage partitions in KDE Partition Manager")
+        advanced_btn.setToolTip("Create, resize and manage partitions in Disk Management")
         advanced_btn.clicked.connect(self.open_partition_editor)
         title_box.addWidget(advanced_btn)
 
@@ -509,7 +509,7 @@ class DiskDoctorWindow(QMainWindow):
     def open_partition_editor(self):
         executable = shutil.which("partitionmanager")
         if not executable:
-            QMessageBox.information(self, "Partition editor", "KDE Partition Manager is not installed.")
+            QMessageBox.information(self, "Partition editor", "Disk Management is not installed.")
             return
         subprocess.Popen([executable])
 

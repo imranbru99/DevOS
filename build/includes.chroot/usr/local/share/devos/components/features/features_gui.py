@@ -211,7 +211,7 @@ def failure_text(info: dict) -> str:
         elif fid in ("passwords", "keepassxc"):
             lines.append(
                 f"• {name} could not be installed from apt. Check internet, then Try again "
-                "(DevOS will enable the Ubuntu universe repo if needed)."
+                "(DevOS will enable the additional base-system repository if needed)."
             )
         else:
             lines.append(f"• {name} could not be downloaded or installed.")
