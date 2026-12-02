@@ -47,7 +47,7 @@ RENAME = {
         None,
     ),
     "org.kde.kate": (
-        "Text Editor", "Edit documents and code",
+        "Code Editor", "Edit documents and code",
         "text;editor;notepad;code;script;kate;",
         "accessories-text-editor",
     ),
@@ -479,11 +479,11 @@ StartupWMClass=antigravity-ide
     # Premium text editor (Kate backend) — never show the name "Kate".
     "devos-editor.desktop": """[Desktop Entry]
 Type=Application
-Name=Text Editor
+Name=Code Editor
 GenericName=Edit documents and code
 Comment=Write notes, scripts, and code — clean, modern, and easy
-Exec=kate --desktopfile /usr/share/applications/devos-editor.desktop %U
-Icon=devos-editor
+Exec=/usr/local/bin/devos-editor %U
+Icon=devos-code-editor
 Terminal=false
 Categories=Qt;Utility;TextEditor;
 MimeType=text/plain;text/x-python;text/x-csrc;text/x-c++src;text/html;text/css;text/markdown;application/x-shellscript;application/json;application/javascript;text/x-java;text/x-chdr;text/x-c++hdr;
@@ -629,10 +629,10 @@ def rewrite(app_id, name=None, generic=None, keywords=None, icon=None, hide=Fals
                 saw_keywords = True
             elif main and icon and stripped.startswith("Icon="):
                 line = f"Icon={icon}\n"
-            elif exec_prefix and re.match(r"Exec=(?:dolphin|kcalc)(?:\s|$)", stripped):
+            elif exec_prefix and re.match(r"Exec=(?:dolphin|kcalc|kate)(?:\s|$)", stripped):
                 # A renamed menu entry still started Dolphin or KCalc.
                 line = f"Exec={exec_prefix}\n"
-            elif exec_prefix and re.match(r"TryExec=(?:dolphin|kcalc)$", stripped):
+            elif exec_prefix and re.match(r"TryExec=(?:dolphin|kcalc|kate)$", stripped):
                 line = f"TryExec={exec_prefix.split()[0]}\n"
             out.append(line)
             if main and stripped == "[Desktop Entry]" and (hide or feature_hide):
@@ -673,7 +673,9 @@ for app_id, (name, generic, keywords, icon) in RENAME.items():
         hide=app_id in HIDE,
         feature_hide=app_id in OPTIONAL_APPS_HIDDEN,
         exec_prefix="/usr/local/bin/devos-files %U" if app_id == "org.kde.dolphin" else (
-            "/usr/local/bin/devos-calculator" if app_id == "org.kde.kcalc" else None
+            "/usr/local/bin/devos-calculator" if app_id == "org.kde.kcalc" else (
+                "/usr/local/bin/devos-editor %U" if app_id == "org.kde.kate" else None
+            )
         ),
     )
 
@@ -830,7 +832,7 @@ APP_BRAND = (
     (re.compile(r"\bKCalc\b", re.I), "Calculator"),
     (re.compile(r"\bkcalc\b"), "Calculator"),
     (re.compile(r"\bDolphin\b"), "File Explorer"),
-    (re.compile(r"\bKate\b"), "Text Editor"),
+    (re.compile(r"\bKate\b"), "Code Editor"),
     (re.compile(r"\bKWrite\b", re.I), "Text Editor"),
     (re.compile(r"\bKonsole\b"), "Terminal"),
     (re.compile(r"\bSpectacle\b"), "Snipping Tool"),

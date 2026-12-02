@@ -355,7 +355,7 @@ class TestInstalledSystemBoot(unittest.TestCase):
         self.assertIn("Name=Help Center", help_desktop)
         self.assertIn("Exec=/usr/local/bin/devos-about --help-center", help_desktop)
         editor = read("build/includes.chroot/usr/share/applications/devos-editor.desktop")
-        self.assertIn("Name=Text Editor", editor)
+        self.assertIn("Name=Code Editor", editor)
         self.assertNotRegex(editor, r"(?i)^Name=Kate\b")
         studio = read("build/includes.chroot/usr/share/applications/devos-antigravity-studio.desktop")
         self.assertIn("Name=Antigravity IDE", studio)

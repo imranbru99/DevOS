@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+apt-get install -y --no-install-recommends g++ pkg-config qt6-base-dev qt6-base-dev-tools
+bash /usr/local/sbin/devos-build-editor-ui

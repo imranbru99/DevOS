@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Build against the installed Qt ABI, never replace or patch the Kate binary.
+set -euo pipefail
+source_dir="${1:-/usr/local/share/devos/editor}"
+work="$(mktemp -d /tmp/devos-editor-build.XXXXXXXX)"
+trap 'rm -rf -- "$work"' EXIT
+cp "$source_dir/editor-ui.cpp" "$source_dir/editor-ui.json" "$work/"
+moc=/usr/lib/qt6/libexec/moc
+[ -x "$moc" ] || { echo 'Install qt6-base-dev and qt6-base-dev-tools first.' >&2; exit 1; }
+"$moc" "$work/editor-ui.cpp" -o "$work/editor-ui.moc"
+c++ -std=c++17 -shared -fPIC "$work/editor-ui.cpp" -o "$work/libdevoseditor.so" $(pkg-config --cflags --libs Qt6Widgets)
+install -d /usr/local/lib/devos/editor-plugins/generic
+install -m 0644 "$work/libdevoseditor.so" /usr/local/lib/devos/editor-plugins/generic/libdevoseditor.so
