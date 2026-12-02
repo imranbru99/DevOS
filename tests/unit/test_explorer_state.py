@@ -14,6 +14,32 @@ ROOT = Path(__file__).resolve().parents[2]
 MODULE = runpy.run_path(str(ROOT / 'build/includes.chroot/usr/local/bin/devos-files'))
 
 class ExplorerStateTests(unittest.TestCase):
+    def test_icon_labels_follow_theme_even_when_palette_is_stale(self):
+        from PyQt5.QtCore import QRect, QSize
+        from PyQt5.QtGui import QImage, QPainter, QColor, QPalette
+        from PyQt5.QtWidgets import QStyleOptionViewItem, QStyle
+        w = self.window(self.temp.name)
+        view = w.list_view
+        view.clear()
+        view.addItem('Readable filename.txt')
+        view.setIconSize(QSize(48, 48))
+        for light in (True, False):
+            for selected in (True, False):
+                with patch.object(w, '_icon_view_is_light', return_value=light):
+                    option = QStyleOptionViewItem()
+                    option.widget = view
+                    option.rect = QRect(0, 0, 180, 110)
+                    option.state = QStyle.State_Enabled | (QStyle.State_Selected if selected else QStyle.State_None)
+                    option.palette.setColor(QPalette.Base, QColor('#000000' if light else '#ffffff'))
+                    image = QImage(180, 110, QImage.Format_ARGB32)
+                    image.fill(QColor('#ffffff' if light else '#0c131f'))
+                    painter = QPainter(image)
+                    view.itemDelegate().paint(painter, option, view.model().index(0, 0))
+                    painter.end()
+                    pixels = [image.pixelColor(x, y) for x in range(6, 174) for y in range(56, 90)]
+                    ink = sum(c.lightness() < 90 if light else c.lightness() > 180 for c in pixels)
+                    self.assertGreater(ink, 20, (light, selected))
+
     def test_column_width_and_visibility_survive_reopening(self):
         w = self.window(self.temp.name)
         header = w.table_view.horizontalHeader()
