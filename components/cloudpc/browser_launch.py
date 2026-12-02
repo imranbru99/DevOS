@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import subprocess
 import time
 
@@ -220,10 +221,28 @@ def _chrome_extra() -> list[str]:
 def launch_via_default_pwa(app_id: str) -> list[str]:
     """Installed Windows App in the everyday Chrome profile — Cloud PC stays in-window."""
     _family, binary = browser_binary()
+    profile_args = ["--profile-directory=Default"]
+    # App registrations belong to a particular browser profile. Never send an
+    # id discovered in Profile 2 or a private data directory to Default.
+    for entry in sorted(applications_dir().glob(f"chrome-{app_id}-*.desktop")):
+        try:
+            text = entry.read_text(encoding="utf-8")
+            exec_line = next((line[5:] for line in text.splitlines() if line.startswith("Exec=")), "")
+            args = shlex.split(exec_line)
+        except (OSError, ValueError):
+            continue
+        match = re.fullmatch(r"chrome-[a-z0-9]{32}-(Default|Profile_\d+)\.desktop", entry.name)
+        directory = next((a for a in args if a.startswith("--profile-directory=")), None)
+        if directory is None and match:
+            directory = "--profile-directory=" + match.group(1).replace("_", " ")
+        data_dir = next((a for a in args if a.startswith("--user-data-dir=")), None)
+        if directory:
+            profile_args = ([data_dir] if data_dir else []) + [directory]
+            break
     return [
         binary,
         *_chrome_extra(),
-        "--profile-directory=Default",
+        *profile_args,
         f"--class={WM_CLASS}",
         f"--enable-features={BASE_FEATURES}",
         f"--app-id={app_id}",
@@ -449,10 +468,8 @@ def open_isolated():
 
     # No id yet. Still an app window (--app=), never a browser tab.
     if not force_isolated:
-        open_via_devos_pwa()
-        installed = discover_app_id(None)
-        if installed:
-            return _spawn(launch_via_default_pwa(installed))
+        # Do not start devos-pwa concurrently: its discovery may select a
+        # different profile and leave a second, ordinary Chrome window open.
         return _spawn(_portal_command())
 
     # Forced isolation: setup window only long enough to install, then --app-id.
