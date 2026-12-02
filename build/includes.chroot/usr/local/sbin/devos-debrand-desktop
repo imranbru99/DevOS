@@ -424,14 +424,14 @@ Type=Application
 Name=Photos
 GenericName=Photo Viewer
 Comment=View pictures and photos
-Exec=gwenview %U
+Exec=/usr/local/bin/devos-photos %U
 Icon=devos-photos
 Terminal=false
 Categories=Qt;Graphics;Viewer;
 MimeType=image/jpeg;image/png;image/gif;image/webp;image/tiff;image/bmp;image/svg+xml;
 Keywords=photos;pictures;images;gallery;viewer;gwenview;
 StartupNotify=true
-StartupWMClass=gwenview
+StartupWMClass=devos-photos
 """,
     "devos-zip.desktop": """[Desktop Entry]
 Type=Application

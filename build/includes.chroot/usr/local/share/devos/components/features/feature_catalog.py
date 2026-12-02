@@ -59,7 +59,7 @@ BUILT_IN_HANDLERS = {
     "browser": [("devos-browser.desktop", "DevOS Browser"), ("org.kde.falkon.desktop", "Falkon")],
     "music": [("vlc.desktop", "VLC")],
     "video": [("vlc.desktop", "VLC")],
-    "images": [("org.kde.gwenview.desktop", "Photos")],
+    "images": [("devos-photos.desktop", "Photos"), ("org.kde.gwenview.desktop", "Advanced Photo Editor")],
 }
 
 
