@@ -3,6 +3,10 @@
 # session with the Plasma desktop, and the status page then covers setup.
 set -u
 
+if ! /usr/bin/python3 /usr/local/share/devos/live_environment.py; then
+    exit 0
+fi
+
 grep -q 'boot=casper' /proc/cmdline || exit 0
 
 mkdir -p /etc/sddm.conf.d /run/devos-hidden-sessions
