@@ -454,6 +454,12 @@ Page {
             }
             SummaryCard {
                 Layout.fillWidth: true
+                kicker: "BROWSER"
+                title: "Compatibility identity"
+                body: ({ "default": "Default (Linux)", "windows": "Windows User-Agent", "macos": "macOS User-Agent" })[firstGlobal(["packagechooser_browseridentity"], "default")] || "Default (Linux)"
+            }
+            SummaryCard {
+                Layout.fillWidth: true
                 kicker: "YOU"
                 title: "Profile"
                 body: prettyUsertype(firstGlobal(["packagechooser_usertype", "usertype"], ""), "Recommended")

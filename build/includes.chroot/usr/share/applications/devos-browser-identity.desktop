@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Browser Compatibility
+Comment=Choose the browser User-Agent identity used for website compatibility
+Exec=/usr/local/bin/devos-browser-identity --gui
+Icon=devos-browser
+Terminal=false
+Categories=Settings;Network;
+Keywords=browser;compatibility;user-agent;windows;macos;linux;

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -639,6 +640,11 @@ class BrowserWindow(QMainWindow):
             self.profile.setPersistentStoragePath(data + "/browser")
             self.profile.setCachePath(cache + "/browser")
             self.profile.setPersistentCookiesPolicy(QWebEngineProfile.AllowPersistentCookies)
+        try:
+            from identity import apply_profile
+            self.identity_status = apply_profile(self.profile)
+        except ImportError:
+            self.identity_status = {"mode": "default"}
         self.profile.downloadRequested.connect(self.download)
         try:
             enable_modern_web(self.profile.settings())
@@ -817,6 +823,8 @@ class BrowserWindow(QMainWindow):
         menu.addAction("Copy page link", self.copy_url)
         command("Print…", self.print_page, "Ctrl+P")
         menu.addAction("Downloads folder", self.open_downloads)
+        menu.addAction("Browser compatibility identity…", lambda: subprocess.Popen(
+            [sys.executable, str(Path(__file__).with_name("identity.py")), "--gui"], start_new_session=True))
         if not self.private:
             menu.addAction("Clear recent history…", self.clear_recent)
         menu.addSeparator()

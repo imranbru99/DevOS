@@ -13,6 +13,7 @@ KEYS = (
     "packagechooser_features",
     "features",
     "packagechooser_voice",
+    "packagechooser_browseridentity",
     "packagechooser_aimodel",
     "packagechooser_usertype",
     "packagechooser_storage",
