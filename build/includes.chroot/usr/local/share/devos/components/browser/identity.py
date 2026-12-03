@@ -84,36 +84,38 @@ def chrome_flags(mode=None, version=None):
     return ['--user-agent='+user_agent(original, mode)]
 
 
+def create_dialog():
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'settings'))
+    from settings_ui import ChoiceDialog
+    return ChoiceDialog('Browser identity', 'Website compatibility',
+                        'Choose the identity sent to websites. Your browser version stays current.',
+                        [('default', 'Default · Linux', 'Use the original browser identity. Recommended for everyday browsing.', 'L'),
+                         ('windows', 'Windows', 'Send a Windows desktop User-Agent for website compatibility.', 'W'),
+                         ('macos', 'macOS', 'Send a Mac desktop User-Agent for website compatibility.', 'M')],
+                        load_mode(),
+                        'DevOS Browser also adjusts Client Hints when supported. Chrome changes User-Agent only. '
+                        'Other signals may reveal Linux; this is not an anonymity guarantee. Fully reopen browsers after saving.')
+
+
 def configure_gui():
     from PyQt5 import QtWidgets as W
+    from PyQt5.QtGui import QIcon
     app = W.QApplication.instance() or W.QApplication([])
+    app.setApplicationName('devos-browser-identity')
+    app.setApplicationDisplayName('Browser Compatibility')
+    app.setDesktopFileName('devos-browser-identity')
+    app.setWindowIcon(QIcon.fromTheme('devos-browser'))
     try:
         import sys
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from devos_appearance import install
         install(app)
     except ImportError: pass
-    dialog = W.QDialog()
-    dialog.setWindowTitle('Browser compatibility identity')
-    dialog.resize(540, 300)
-    layout = W.QVBoxLayout(dialog)
-    heading = W.QLabel('How should your browser identify itself?')
-    heading.setStyleSheet('font-size:18px; font-weight:600;')
-    layout.addWidget(heading)
-    combo = W.QComboBox()
-    for key, label in MODES.items(): combo.addItem(label, key)
-    combo.setCurrentIndex(combo.findData(load_mode()))
-    layout.addWidget(combo)
-    note = W.QLabel('DevOS Browser adjusts its User-Agent and Client Hints when supported. '
-                   'Chrome launched through DevOS changes its User-Agent only; other platform signals may still identify Linux. '
-                   'This does not change your OS or guarantee anonymity. Save browser work and fully exit/reopen browsers to apply.')
-    note.setWordWrap(True)
-    layout.addWidget(note)
-    buttons = W.QDialogButtonBox(W.QDialogButtonBox.Save | W.QDialogButtonBox.Cancel)
-    buttons.accepted.connect(dialog.accept)
-    buttons.rejected.connect(dialog.reject)
-    layout.addWidget(buttons)
-    if dialog.exec_() == W.QDialog.Accepted: save_mode(combo.currentData())
+    dialog = create_dialog()
+    if dialog.exec_() == W.QDialog.Accepted:
+        try: save_mode(dialog.selected())
+        except OSError as exc: W.QMessageBox.warning(None, 'Cannot save preference', str(exc))
 
 
 def main():
