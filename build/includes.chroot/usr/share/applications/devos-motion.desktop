@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Motion
+Comment=Choose window transition animations and reduced motion
+Exec=/usr/local/bin/devos-motion --gui
+Icon=devos-settings
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=motion;animation;windows;appearance;effects;accessibility;

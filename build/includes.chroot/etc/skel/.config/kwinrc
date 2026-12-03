@@ -6,15 +6,17 @@ Number=1
 Rows=1
 
 [Plugins]
+scaleEnabled=true
+maximizeEnabled=true
 breezedecorationEnabled=true
 overviewEnabled=true
 presentwindowsEnabled=true
-# Blur/fade/scale cost GPU every frame; off for Windows-like snappiness.
+# Short native transitions; Motion settings can reduce or disable them.
 blurEnabled=false
 kwin4_effect_fadeEnabled=false
-kwin4_effect_scaleEnabled=false
-slidingpopupsEnabled=false
-squashEnabled=false
+kwin4_effect_scaleEnabled=true
+slidingpopupsEnabled=true
+squashEnabled=true
 
 [Compositing]
 Enabled=true
@@ -45,3 +47,6 @@ CloseOnDoubleClickOnMenu=false
 ShowToolTips=true
 library=org.kde.breeze
 theme=Breeze
+
+[KDE]
+AnimationDurationFactor=0.6

@@ -13,6 +13,8 @@ for file in identity.py web_browser.py; do
     curl -fLsS "$base/components/browser/$file" -o "$work/$file"
     /usr/bin/python3 -m py_compile "$work/$file"
 done
+curl -fLsS "$base/components/settings/settings_ui.py" -o "$work/settings_ui.py"
+/usr/bin/python3 -m py_compile "$work/settings_ui.py"
 curl -fLsS "$base/build/includes.chroot/usr/local/lib/devos/chrome-app-windows" -o "$work/chrome-app-windows"
 curl -fLsS "$base/build/includes.chroot/usr/local/bin/devos-browser-identity" -o "$work/devos-browser-identity"
 curl -fLsS "$base/build/includes.chroot/usr/share/applications/devos-browser-identity.desktop" -o "$work/devos-browser-identity.desktop"
@@ -20,6 +22,7 @@ bash -n "$work/chrome-app-windows" "$work/devos-browser-identity"
 for file in identity.py web_browser.py; do
     sudo install -D -m 0644 "$work/$file" "/usr/local/share/devos/components/browser/$file"
 done
+sudo install -D -m 0644 "$work/settings_ui.py" /usr/local/share/devos/components/settings/settings_ui.py
 sudo install -D -m 0755 "$work/devos-browser-identity" /usr/local/bin/devos-browser-identity
 sudo install -D -m 0644 "$work/devos-browser-identity.desktop" /usr/share/applications/devos-browser-identity.desktop
 sudo install -D -m 0755 "$work/chrome-app-windows" /usr/local/lib/devos/chrome-app-windows
