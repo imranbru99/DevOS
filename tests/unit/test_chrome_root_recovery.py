@@ -1,6 +1,8 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,6 +13,21 @@ spec.loader.exec_module(m)
 
 
 class RecoveryTests(unittest.TestCase):
+    def test_cli_test_propagates_crash_and_normal_exit_status(self):
+        for chrome_code, expected in ((-11, 139), (1, 1), (0, 0)):
+            with self.subTest(chrome_code=chrome_code), tempfile.TemporaryDirectory() as folder:
+                root, manifest = self.setup_data(folder)
+                manifest = Path(folder)/'state/devos/chrome-root-recovery.json'
+                m.prepare(root, manifest)
+                results = [subprocess.CompletedProcess(['pgrep'], 1),
+                           subprocess.CompletedProcess(['chrome'], chrome_code)]
+                with patch.dict(os.environ, {'XDG_STATE_HOME': str(Path(folder)/'state')}), \
+                        patch('sys.argv', ['recover-chrome-data-root.py', 'test']), \
+                        patch.object(m.os, 'geteuid', return_value=1000), \
+                        patch.object(m.subprocess, 'run', side_effect=results), \
+                        patch('builtins.print'):
+                    self.assertEqual(m.main(), expected)
+
     def setup_data(self, folder):
         root = Path(folder)/'google-chrome'
         root.mkdir()
