@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 
 from PyQt5 import QtCore, QtGui, QtWidgets
+from dialog_surface import decorate, dialog_controls
 
 # Prefer 8-digit hex before 6-digit so #RRGGBBAA is not truncated to #RRGGBB.
 COLOR = re.compile(
@@ -491,6 +492,8 @@ class Appearance(QtCore.QObject):
         result = adapt_stylesheet(source, self.mode) if source else source
         if source and "{" in source and widget.isWindow():
             result += control_affordances(self.mode)
+        if isinstance(widget, QtWidgets.QDialog):
+            result = (result or "") + dialog_controls(self.mode)
         widget.setProperty("_devosSourceStyle", source)
         widget.setProperty("_devosRenderedStyle", result)
         if current != result:
@@ -523,6 +526,8 @@ class Appearance(QtCore.QObject):
             self.sync_app()
             for widget in self.app.allWidgets():
                 self.style(widget)
+                if isinstance(widget, QtWidgets.QDialog) and widget.isVisible():
+                    decorate(widget, mode)
         finally:
             self.busy = False
 
@@ -544,6 +549,8 @@ class Appearance(QtCore.QObject):
                     apply_palette(self.app, mode)
                 self.sync_app()
                 self.style(widget)
+                if isinstance(widget, QtWidgets.QDialog):
+                    decorate(widget, self.mode, opening=et == QtCore.QEvent.Show)
             finally:
                 self.busy = False
         return False
