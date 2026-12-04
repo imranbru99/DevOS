@@ -128,6 +128,9 @@ def main():
                                '--disable-sync', '--disable-extensions', '--disable-gpu',
                                '--no-first-run', 'chrome://settings/']).returncode
         print('Chrome test exit:', code, '(zero alone does not prove stability)')
+        # Preserve failure for shell callers (including `test && activate`).
+        # subprocess reports signal termination as negative signal numbers.
+        return 128 - code if code < 0 else code
     else:
         info = activate(manifest) if args.action == 'activate' else rollback(manifest)
         print('Status:', info['status'])
@@ -136,4 +139,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
