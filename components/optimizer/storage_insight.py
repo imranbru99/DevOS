@@ -133,6 +133,12 @@ def preferred_models_dir(home: Optional[Path] = None) -> Path:
 
 
 def human_size(num: int) -> str:
+    try:
+        num = int(num or 0)
+    except (TypeError, ValueError):
+        num = 0
+    if num < 0:
+        num = 0
     if num < 1024:
         return f"{num} B"
     units = ["KB", "MB", "GB", "TB"]
