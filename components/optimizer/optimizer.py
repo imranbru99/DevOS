@@ -116,17 +116,21 @@ PRETTY_NAMES = {
     "vlc": "VLC", "telegram-desktop": "Telegram", "slack": "Slack",
     "discord": "Discord", "spotify": "Spotify", "okular": "PDF Viewer", "btop": "Resource Monitor",
     "gwenview": "Photos", "dolphin": "File Explorer", "konsole": "Terminal", "kate": "Text Editor",
-    "dolphin": "Dolphin", "konsole": "Konsole", "kate": "Kate",
     "obs": "OBS Studio", "steam": "Steam", "zoom": "Zoom",
 }
 
 
 def human_size(num):
-    num = float(max(0, num))
+    try:
+        num = float(num or 0)
+    except (TypeError, ValueError):
+        num = 0.0
+    if num < 0:
+        num = 0.0
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if num < 1024 or unit == "TB":
-            if unit in ("B", "KB"):
-                return "%d %s" % (int(num), unit)
+            if unit == "B" or abs(num - round(num)) < 0.05:
+                return "%d %s" % (int(round(num)), unit)
             return "%.1f %s" % (num, unit)
         num /= 1024.0
     return "%.1f TB" % num
