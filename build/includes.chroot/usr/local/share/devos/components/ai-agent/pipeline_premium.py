@@ -184,7 +184,8 @@ def expand_blueprint(blueprint_id: str, project_dir: str = "{project_dir}") -> L
 
 def previous_step_summary(queue: List[Dict[str, Any]], task: Dict[str, Any]) -> Optional[str]:
     """Find the latest completed sibling step in the same project for handoff memory."""
-    project = str(Path(task.get("project") or "").expanduser())
+    raw_project = str(task.get("project") or "").strip()
+    project = str(Path(raw_project).expanduser()) if raw_project else ""
     slug = task.get("project_slug")
     best = None
     for other in queue:
