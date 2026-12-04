@@ -12,6 +12,10 @@ DESKTOP = 'devos-photos.desktop'
 
 
 def set_entry(text, section, key, value):
+    key = (str(key or "").splitlines() or [""])[0].strip()
+    value = (str(value or "").splitlines() or [""])[0].strip()
+    if not key:
+        return text
     lines = text.splitlines(keepends=True)
     start = next((i for i, line in enumerate(lines) if line.strip() == '['+section+']'), None)
     entry = key+'='+value+'\n'
