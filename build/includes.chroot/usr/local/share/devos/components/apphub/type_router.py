@@ -29,6 +29,8 @@ class AppTypeRouter:
         abs_path = os.path.abspath(os.path.expanduser(file_path))
         if not os.path.exists(abs_path):
             return {"error": f"File '{abs_path}' not found."}
+        if os.path.isdir(abs_path):
+            return {"error": f"'{abs_path}' is a folder, not a file."}
 
         with open(abs_path, "rb") as f:
             header = f.read(512)
