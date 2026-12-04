@@ -80,6 +80,20 @@ def load_config(path: str = CONFIG_FILE) -> Dict[str, Any]:
                     cfg.update(data)
         except Exception:
             pass
+    for key in ("screen_timeout_plugged", "screen_timeout_battery", "sleep_timeout_plugged", "sleep_timeout_battery"):
+        value = cfg[key]
+        try:
+            seconds = int(value)
+            if isinstance(value, bool) or seconds < 0 or (isinstance(value, float) and value != seconds):
+                raise ValueError("Invalid timeout")
+            cfg[key] = seconds
+        except (TypeError, ValueError, OverflowError):
+            cfg[key] = DEFAULT_CONFIG[key]
+    for key, choices in (("power_mode", ("power_saver", "balanced", "performance")),
+                         ("power_button", ("poweroff", "suspend", "screen_off", "ignore")),
+                         ("lid_close", ("suspend", "ignore", "poweroff"))):
+        if cfg[key] not in choices:
+            cfg[key] = DEFAULT_CONFIG[key]
     return cfg
 
 
