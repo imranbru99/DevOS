@@ -784,18 +784,20 @@ def selection_from_gs(data: dict):
     ``packagechooser_features``. Prefer the DevOS key when it lists apps.
     When it is missing or empty, fall back to Calamares' packageChoice so a
     ticked Chrome (or other app) is not dropped if only one key survived.
+    The generic ``features`` key belongs to other installer state and must not
+    select optional apps.
     """
     if INSTALLER_CHOICE_KEY in data:
         primary = _selection_value(data.get(INSTALLER_CHOICE_KEY))
         if isinstance(primary, str) and primary.strip():
             return catalog.parse_selection(primary)
-        for key in ("packagechooser_features", "features"):
+        for key in ("packagechooser_features",):
             parsed = _parsed_feature_ids(data, key)
             if parsed:
                 return parsed
         # Explicit empty string → no optional apps. Wrong types → unknown.
         return [] if isinstance(primary, str) else None
-    for key in ("packagechooser_features", "features"):
+    for key in ("packagechooser_features",):
         parsed = _parsed_feature_ids(data, key)
         if parsed:
             return parsed
