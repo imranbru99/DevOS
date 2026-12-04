@@ -50,7 +50,11 @@ def list_cameras(sys_root: Optional[Path] = None, include_all: bool = False) -> 
     if not root.is_dir():
         return []
     cameras: List[Dict[str, Any]] = []
-    for node in sorted(root.iterdir(), key=lambda p: p.name):
+    def video_index(node):
+        digits = "".join(ch for ch in node.name if ch.isdigit())
+        return int(digits) if digits else 0
+
+    for node in sorted(root.iterdir(), key=video_index):
         if not node.name.startswith("video"):
             continue
         if not include_all and not _is_capture_device(node):
