@@ -76,6 +76,20 @@ class RecoveryTests(unittest.TestCase):
             self.assertTrue((root/'shared-model').exists())
             self.assertTrue(Path(info['candidate']).is_dir())
 
+    def test_new_recovery_preserves_rolled_back_plan(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root, manifest = self.setup_data(folder)
+            m.prepare(root, manifest)
+            m.activate(manifest)
+            previous = m.rollback(manifest)
+            current = m.prepare(root, manifest)
+            history = list(manifest.with_name(manifest.stem+'-history').glob('*.json'))
+            self.assertEqual(len(history), 1)
+            self.assertEqual(json.loads(history[0].read_text()), previous)
+            self.assertTrue(Path(previous['retained']).is_dir())
+            self.assertNotEqual(current['candidate'], previous['candidate'])
+            self.assertEqual(json.loads(manifest.read_text()), current)
+
     def test_profile_traversal_is_rejected_before_copy(self):
         with tempfile.TemporaryDirectory() as folder:
             root, manifest = self.setup_data(folder)

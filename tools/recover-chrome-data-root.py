@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import uuid
 
 CACHES = {'Cache', 'Code Cache', 'GPUCache', 'ShaderCache',
           'GrShaderCache', 'DawnGraphiteCache', 'DawnWebGPUCache'}
@@ -25,6 +26,11 @@ def save(path, data):
 
 
 def prepare(source, manifest):
+    previous = None
+    if manifest.exists():
+        previous = json.loads(manifest.read_text())
+        if previous.get('status') != 'rolled-back':
+            raise ValueError('An existing recovery plan must be resolved before preparing another.')
     source = Path(source)
     if source.is_symlink() or not source.is_dir():
         raise ValueError('Chrome data root must be an existing real directory.')
@@ -41,6 +47,12 @@ def prepare(source, manifest):
         if path.is_symlink(): raise ValueError('Linked profile directories require manual review.')
         if path.is_dir(): profiles.append(key)
     if not profiles: raise ValueError('No existing profiles found; nothing changed.')
+    if previous is not None:
+        # Rollback retains the trial directory. Keep its location discoverable
+        # when the current-plan file is replaced by a subsequent recovery.
+        history = manifest.with_name(manifest.stem+'-history')
+        history.mkdir(parents=True, exist_ok=True, mode=0o700)
+        save(history/(uuid.uuid4().hex+'.json'), previous)
     candidate = Path(tempfile.mkdtemp(prefix=source.name+'-recovery-', dir=source.parent))
     info = {'source': str(source), 'candidate': str(candidate),
             'backup': str(candidate.with_name(candidate.name+'-original')),
