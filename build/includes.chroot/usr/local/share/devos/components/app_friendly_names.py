@@ -163,8 +163,8 @@ def friendly_app_name(agent: str) -> str:
             return tail.replace("-", " ").replace("_", " ").title()
     if "/" in key or key.startswith("."):
         return "App"
-    if key.islower() and key.isalpha() and len(key) <= 24:
-        return key.title()
+    if key.islower() and re.fullmatch(r"[a-z0-9_+-]{1,32}", key):
+        return key.replace("-", " ").replace("_", " ").replace("+", " ").title()
     return key
 
 
