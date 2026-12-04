@@ -169,6 +169,8 @@ def sample_once(path: Optional[str] = None, now: Optional[datetime] = None) -> d
         slot["updated"] = now.isoformat(timespec="seconds")
     # Drop ifaces that disappeared and have no recent days
     for name in list(ifaces.keys()):
+        if name not in counters:
+            ifaces[name]["days"] = prune_old_days(ifaces[name].get("days") or {}, now.date())
         if name not in counters and not ifaces[name].get("days"):
             del ifaces[name]
     store["sampled_at"] = now.isoformat(timespec="seconds")
