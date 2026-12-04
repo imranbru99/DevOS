@@ -193,7 +193,7 @@ def day_range(n: int = 30, end: Optional[date] = None) -> List[date]:
 def daily_totals(store: dict, iface: Optional[str] = None, days: int = 30) -> List[Dict]:
     """Per-day rx/tx for the last `days` (zeros when missing)."""
     ifaces = store.get("ifaces") or {}
-    names = [iface] if iface and iface in ifaces else list(ifaces.keys())
+    names = [iface] if iface else list(ifaces.keys())
     out = []
     for d in day_range(days):
         key = d.isoformat()
@@ -221,7 +221,7 @@ def weekly_totals(store: dict, iface: Optional[str] = None) -> List[Dict]:
 def current_month_days(store: dict, iface: Optional[str] = None) -> List[Dict]:
     """Per-day rows for the current calendar month only (1 … today)."""
     ifaces = store.get("ifaces") or {}
-    names = [iface] if iface and iface in ifaces else list(ifaces.keys())
+    names = [iface] if iface else list(ifaces.keys())
     today = date.today()
     out = []
     for day_n in range(1, today.day + 1):
@@ -274,7 +274,7 @@ def month_focus_summary(store: dict, iface: Optional[str] = None) -> List[Dict]:
 def monthly_totals(store: dict, iface: Optional[str] = None, months: int = 12) -> List[Dict]:
     """Last `months` calendar months of usage (oldest first) — Yearly panel content."""
     ifaces = store.get("ifaces") or {}
-    names = [iface] if iface and iface in ifaces else list(ifaces.keys())
+    names = [iface] if iface else list(ifaces.keys())
     today = date.today()
     out = []
     for i in range(months - 1, -1, -1):
