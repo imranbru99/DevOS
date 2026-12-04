@@ -117,6 +117,8 @@ STORE_NAME = "emoji-recent.json"
 
 
 def search(query, catalog=CATALOG, limit=48):
+    if limit <= 0:
+        return []
     q = (query or "").strip().lower()
     if not q:
         return [glyph for glyph, _words in catalog][:limit]
@@ -131,6 +133,8 @@ def search(query, catalog=CATALOG, limit=48):
 
 def visible(query, recent=(), catalog=CATALOG, limit=42):
     """Recents first when the box is empty. A search looks through the catalog."""
+    if limit <= 0:
+        return []
     if (query or "").strip():
         return search(query, catalog, limit)
     glyphs = []
