@@ -871,8 +871,9 @@ class BrowserWindow(QMainWindow):
             return list(DEFAULT_BOOKMARKS)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, list) and data:
-                return data
+            if isinstance(data, list):
+                return [item for item in data if isinstance(item, dict)
+                        and isinstance(item.get("url"), str) and item["url"].strip()]
         except (OSError, ValueError, TypeError):
             pass
         return list(DEFAULT_BOOKMARKS)
@@ -892,7 +893,8 @@ class BrowserWindow(QMainWindow):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, list):
-                return data
+                return [item for item in data if isinstance(item, dict)
+                        and isinstance(item.get("url"), str) and item["url"].strip()]
         except (OSError, ValueError, TypeError):
             pass
         return []
