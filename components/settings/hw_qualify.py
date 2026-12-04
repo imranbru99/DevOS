@@ -26,6 +26,18 @@ def _run(argv: List[str], timeout: float = 8.0) -> str:
         return ""
 
 
+def parse_secure_boot_text(text: str):
+    """True, False, or None when the tool did not say."""
+    low = (text or "").lower()
+    if not low.strip():
+        return None
+    if "disabled" in low or "not enabled" in low:
+        return False
+    if "enabled" in low:
+        return True
+    return None
+
+
 def secure_boot() -> Dict[str, Any]:
     path = "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
     info: Dict[str, Any] = {
@@ -46,11 +58,9 @@ def secure_boot() -> Dict[str, Any]:
     mok = _run(["mokutil", "--sb-state"])
     if mok:
         info["mokutil"] = mok
-        low = mok.lower()
-        if "enabled" in low:
-            info["secure_boot_enabled"] = True
-        elif "disabled" in low:
-            info["secure_boot_enabled"] = False
+        parsed = parse_secure_boot_text(mok)
+        if parsed is not None:
+            info["secure_boot_enabled"] = parsed
     return info
 
 
