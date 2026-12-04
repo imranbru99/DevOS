@@ -17,8 +17,10 @@ def is_port_alive(address: str) -> bool:
         return False
     try:
         addr = str(address).strip()
-        host = '127.0.0.1' if 'localhost' in addr or '127.0.0.1' in addr else addr.split(':')[0]
-        port = int(addr.split(':')[-1])
+        endpoint = urlparse(addr if '://' in addr else '//'+addr)
+        host, port = endpoint.hostname, endpoint.port
+        if not host or port is None or not 0 < port <= 65535:
+            return False
         with socket.create_connection((host, port), timeout=0.25):
             return True
     except Exception:
