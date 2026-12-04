@@ -51,15 +51,21 @@ ENC_UTF8 = "utf-8"
 ENC_UTF8_BOM = "utf-8-sig"
 ENC_UTF16LE = "utf-16-le"
 ENC_UTF16BE = "utf-16-be"
+ENC_UTF32LE = "utf-32-le"
+ENC_UTF32BE = "utf-32-be"
 ENC_LATIN1 = "latin-1"
 ENCODING_LABELS = {
     ENC_UTF8: "UTF-8",
     ENC_UTF8_BOM: "UTF-8 with BOM",
     ENC_UTF16LE: "UTF-16 LE",
     ENC_UTF16BE: "UTF-16 BE",
+    ENC_UTF32LE: "UTF-32 LE",
+    ENC_UTF32BE: "UTF-32 BE",
     ENC_LATIN1: "Latin-1",
 }
 _BOMS = (
+    (b"\xff\xfe\x00\x00", ENC_UTF32LE),
+    (b"\x00\x00\xfe\xff", ENC_UTF32BE),
     (b"\xef\xbb\xbf", ENC_UTF8_BOM),
     (b"\xff\xfe", ENC_UTF16LE),
     (b"\xfe\xff", ENC_UTF16BE),
@@ -186,6 +192,10 @@ def encode_text(text, encoding=ENC_UTF8, eol=EOL_LF):
         return b"\xff\xfe" + body.encode("utf-16-le")
     if encoding == ENC_UTF16BE:
         return b"\xfe\xff" + body.encode("utf-16-be")
+    if encoding == ENC_UTF32LE:
+        return b"\xff\xfe\x00\x00" + body.encode("utf-32-le")
+    if encoding == ENC_UTF32BE:
+        return b"\x00\x00\xfe\xff" + body.encode("utf-32-be")
     if encoding == ENC_LATIN1:
         return body.encode("latin-1")
     return body.encode("utf-8")
