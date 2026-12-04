@@ -62,4 +62,3 @@ can occur while gathering crash evidence and are not a usable stack trace.
 The optional [shared-root recovery helper](../tools/recover-chrome-data-root.py)
 stages copies of existing profiles before explicit activation. It is a recovery
 experiment, not a substitute for updating Chrome or a guarantee against crashes.
-
