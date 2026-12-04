@@ -364,7 +364,7 @@ class DevOSFileChooserPortal(dbus.service.Object):
         dialog_title = str(title) if title else ("Save As" if save_mode else "Open File")
         multiple = False if force_directory else bool(options.get("multiple", False))
         directory = True if force_directory else bool(options.get("directory", False))
-        current_name = clean_glob_pattern(str(options.get("current_name", "")))
+        current_name = str(options.get("current_name", ""))
         current_folder = parse_portal_folder(options.get("current_folder"))
         current_file = parse_portal_folder(options.get("current_file"))
         if current_file:
