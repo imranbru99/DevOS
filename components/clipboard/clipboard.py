@@ -78,7 +78,7 @@ def read_klipper(run):
     for exe in ("qdbus6", "qdbus", "qdbus-qt6"):
         try:
             result = run([exe, "org.kde.klipper", "/klipper", "getClipboardHistoryMenu"])
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             continue
         if result and getattr(result, "returncode", 1) == 0:
             text = getattr(result, "stdout", "") or ""
