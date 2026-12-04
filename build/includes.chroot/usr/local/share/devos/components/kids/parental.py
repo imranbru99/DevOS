@@ -56,7 +56,8 @@ def verify_pin(pin: str) -> bool:
     expected = data.get("kids_exit_pin_hash") or ""
     if not salt or not expected:
         return True
-    if not pin or len(pin) < 4:
+    pin = (pin or "").strip()
+    if len(pin) < 4:
         return False
     return secrets.compare_digest(_hash_pin(pin, salt), expected)
 
