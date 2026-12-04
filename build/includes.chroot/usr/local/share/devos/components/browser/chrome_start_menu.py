@@ -14,6 +14,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 _CHROME_DESKTOP = re.compile(
     r"^chrome-([a-p]{32})-(Default|Profile_\d+)\.desktop$"
@@ -67,14 +68,19 @@ _SYSTEM_APP_DIRS = (
 def friendly_url_name(name: str) -> str | None:
     """Return a popular name when Name= is a raw http(s) URL."""
     s = (name or "").strip()
-    if not (s.startswith("http://") or s.startswith("https://")):
-        return None
-    low = s.lower()
-    for needle, title in _URL_FRIENDLY:
-        if needle in low:
+    try:
+        parsed = urlsplit(s)
+        if parsed.scheme.lower() not in ("http", "https"):
+            return None
+        host = (parsed.hostname or "").lower().removeprefix("www.")
+    except ValueError:
+        return "Web App"
+    for needle, title in sorted(_URL_FRIENDLY, key=lambda item: len(item[0]), reverse=True):
+        domain, _, path = needle.lower().partition("/")
+        domain = domain.removeprefix("www.")
+        if (host == domain or host.endswith("."+domain)) and (not path or parsed.path.lower().startswith("/"+path)):
             return title
     # Last resort: host only (never leave the full URL in the Start menu).
-    host = re.sub(r"^https?://(www\.)?", "", low).split("/")[0]
     if not host:
         return "Web App"
     parts = [p for p in host.split(".") if p not in ("com", "org", "net", "io", "co", "uk", "us")]
