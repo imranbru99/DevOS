@@ -1904,11 +1904,18 @@ def run_gui(open_cleanup=False):
             if not chosen:
                 return
             size = sum(r["size"] for r in chosen)
+            labels = [r["label"] for r in chosen]
+            shown = labels[:6]
+            extra = len(labels) - len(shown)
+            summary = "\n".join("•  " + name for name in shown)
+            if extra:
+                summary += "\n•  and %d more" % extra
             box = QtWidgets.QMessageBox(self)
             box.setWindowTitle("Clean selected")
-            box.setText("Free %s of storage?" % human_size(size))
-            box.setInformativeText("The selected files will be permanently deleted. Review the categories before continuing.")
-            box.setDetailedText("Selected categories:\n" + "\n".join("• " + r["label"] for r in chosen))
+            box.setText("Free %s?" % human_size(size))
+            box.setInformativeText(
+                "These files are removed for good. What will be cleaned:\n\n" + summary
+            )
             clean_button = box.addButton("Delete selected files", QtWidgets.QMessageBox.DestructiveRole)
             clean_button.setProperty("devosDestructive", True)
             cancel_button = box.addButton(QtWidgets.QMessageBox.Cancel)
