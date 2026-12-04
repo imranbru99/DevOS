@@ -113,7 +113,24 @@ def load_store(path: Optional[str] = None) -> dict:
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
-        if isinstance(data, dict) and "ifaces" in data:
+        if isinstance(data, dict) and isinstance(data.get("ifaces"), dict):
+            def counter(value):
+                try:
+                    return max(0, int(value or 0))
+                except (TypeError, ValueError, OverflowError):
+                    return 0
+            valid = {}
+            for name, slot in data["ifaces"].items():
+                if not isinstance(slot, dict):
+                    continue
+                slot = dict(slot)
+                slot["last_rx"], slot["last_tx"] = counter(slot.get("last_rx")), counter(slot.get("last_tx"))
+                days = slot.get("days")
+                slot["days"] = {day: {"rx": counter(row.get("rx")), "tx": counter(row.get("tx"))}
+                                for day, row in (days.items() if isinstance(days, dict) else [])
+                                if isinstance(row, dict)}
+                valid[name] = slot
+            data["ifaces"] = valid
             return data
     except (OSError, ValueError):
         pass
