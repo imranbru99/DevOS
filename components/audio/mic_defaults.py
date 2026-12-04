@@ -32,7 +32,8 @@ def _whicht(cmd: str) -> bool:
 
 def _run(cmd: List[str], timeout: float = 4.0) -> Tuple[int, str]:
     try:
-        out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=timeout)
+        env = dict(os.environ, LC_ALL="C")
+        out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=timeout, env=env)
         return 0, out
     except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
         text = ""
