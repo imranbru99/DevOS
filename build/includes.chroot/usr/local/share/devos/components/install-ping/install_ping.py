@@ -32,20 +32,30 @@ SERVICE = "devos-install-ping.service"
 UA = "DevOS-install-ping/1"
 
 
-def _online_hint() -> bool:
-    """Cheap check: default route or NetworkManager connectivity."""
-    try:
-        with open("/proc/net/route", encoding="utf-8") as fh:
-            lines = fh.read().splitlines()
-        # destination 00000000 = default route
-        for line in lines[1:]:
-            parts = line.split()
-            if parts and parts[1] == "00000000":
-                return True
-    except OSError:
-        pass
+def has_default_route(ipv4_text: str, ipv6_text: str = "") -> bool:
+    """True when either the IPv4 or IPv6 table has a default route."""
+    for line in (ipv4_text or "").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) > 1 and parts[1] == "00000000":
+            return True
+    for line in (ipv6_text or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and set(parts[0]) == {"0"} and parts[1] in ("00", "0"):
+            return True
     return False
 
+
+def _online_hint() -> bool:
+    """Cheap check: an IPv4 or IPv6 default route."""
+    try:
+        ipv4 = Path("/proc/net/route").read_text(encoding="utf-8")
+    except OSError:
+        ipv4 = ""
+    try:
+        ipv6 = Path("/proc/net/ipv6_route").read_text(encoding="utf-8")
+    except OSError:
+        ipv6 = ""
+    return has_default_route(ipv4, ipv6)
 
 def mark_pending() -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
