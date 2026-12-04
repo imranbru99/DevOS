@@ -50,6 +50,12 @@ def feature_name(fid: str) -> str:
 
 def format_size(mb: float) -> str:
     """650 -> "650 MB", 1536 -> "1.5 GB"."""
+    try:
+        mb = float(mb or 0)
+    except (TypeError, ValueError):
+        mb = 0
+    if mb <= 0:
+        return "0 MB"
     if mb >= 1024:
         return f"{mb / 1024:.1f} GB"
     return f"{int(round(mb))} MB"
