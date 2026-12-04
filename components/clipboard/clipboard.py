@@ -27,7 +27,7 @@ def add_entry(history, text):
         return list(history or [])
     if len(raw) > MAX_CHARS:
         raw = raw[:MAX_CHARS]
-    items = [item for item in (history or []) if item != raw]
+    items = [item for item in (history or []) if isinstance(item, str) and item != raw]
     items.insert(0, raw)
     return items[:MAX_ITEMS]
 
@@ -42,8 +42,8 @@ def merge_history(current, klipper, saved):
 
 def preview(text, width=80):
     one = " ".join((text or "").split())
-    if len(one) <= width:
-        return one
+    if width < 2 or len(one) <= width:
+        return one if width >= 2 else ("…" if one else "")
     return one[: width - 1] + "…"
 
 
