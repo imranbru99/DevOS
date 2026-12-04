@@ -13,6 +13,7 @@ were using. Nothing is uploaded.
 import json
 import os
 import subprocess
+import tempfile
 import sys
 
 MAX_ITEMS = 25
@@ -67,10 +68,16 @@ def load_saved(home=None):
 def save_history(items, home=None):
     path = store_path(home)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump({"items": list(items)[:MAX_ITEMS]}, handle, ensure_ascii=False)
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(prefix=".clipboard-history-", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"items": list(items)[:MAX_ITEMS]}, handle, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def read_klipper(run):
