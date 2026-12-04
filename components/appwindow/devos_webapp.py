@@ -133,16 +133,22 @@ def fallback_command(url: str, app_id: str, home: Optional[str] = None, which=sh
 
 def host_port(url: str):
     parsed = urlparse(url)
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    return parsed.hostname or "127.0.0.1", port
+    if parsed.scheme.lower() not in ("http", "https", "ws", "wss") or not parsed.hostname:
+        raise ValueError("A web endpoint needs a host and HTTP/WebSocket scheme.")
+    port = parsed.port
+    if port is None:
+        port = 443 if parsed.scheme.lower() in ("https", "wss") else 80
+    if not 0 < port <= 65535:
+        raise ValueError("Invalid endpoint port.")
+    return parsed.hostname, port
 
 
 def port_open(url: str, timeout: float = 0.3) -> bool:
-    host, port = host_port(url)
     try:
+        host, port = host_port(url)
         with socket.create_connection((host, port), timeout=timeout):
             return True
-    except OSError:
+    except (OSError, ValueError):
         return False
 
 
