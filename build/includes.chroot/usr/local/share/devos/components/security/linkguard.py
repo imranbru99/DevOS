@@ -76,6 +76,7 @@ PUBLIC_HOSTS = {
 SHORTENERS = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "cutt.ly", "is.gd", "rb.gy", "ow.ly",
     "buff.ly", "shorturl.at", "rebrand.ly", "tiny.cc",
+    "t.ly", "tiny.one", "v.gd", "short.io", "cutt.us",
 }
 
 # Leftover pieces that still mean "this token is pretending to be the brand".
