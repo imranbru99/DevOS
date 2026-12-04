@@ -26,3 +26,9 @@ def test_matching_slug_still_supplies_handoff_without_a_path():
     queue = [{'id': 1, 'status': 'COMPLETED', 'project_slug': 'current', 'completion_summary': 'right project'}]
     result = m.previous_step_summary(queue, {'id': 2, 'project_slug': 'current'})
     assert result and 'right project' in str(result)
+
+
+def test_path_objects_still_supply_project_handoff(tmp_path):
+    queue = [{'id': 1, 'status': 'COMPLETED', 'project': str(tmp_path), 'completion_summary': 'path sibling'}]
+    result = m.previous_step_summary(queue, {'id': 2, 'project': tmp_path})
+    assert result and 'path sibling' in result
