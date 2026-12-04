@@ -233,12 +233,13 @@ def parse_human_size(text: str) -> Optional[int]:
     """'1.2 GB' / '352,6 MB' / '12 kB' / '900 bytes' -> bytes."""
     if not text:
         return None
-    m = re.search(r"([\d.,]+)\s*([kKMGT]?i?B|bytes?)?", text.replace(" ", " "))
+    m = re.search(r"([+-]?[\d.,]+)\s*([kKMGT]?i?B|bytes?)?", text.replace(" ", " "), re.I)
     if not m:
         return None
     raw_num = m.group(1)
     if "," in raw_num and "." in raw_num:
-        num = raw_num.replace(",", "")
+        num = (raw_num.replace(".", "").replace(",", ".")
+               if raw_num.rfind(",") > raw_num.rfind(".") else raw_num.replace(",", ""))
     elif re.fullmatch(r"\d{1,3}(?:,\d{3})+", raw_num):
         num = raw_num.replace(",", "")
     else:
@@ -248,6 +249,8 @@ def parse_human_size(text: str) -> Optional[int]:
     try:
         val = float(num)
     except ValueError:
+        return None
+    if val < 0:
         return None
     unit = (m.group(2) or "B").upper()
     mult = {"B": 1, "BYTE": 1, "BYTES": 1, "KB": 1000, "MB": 1000 ** 2, "GB": 1000 ** 3,
