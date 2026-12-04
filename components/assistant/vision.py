@@ -342,7 +342,7 @@ def downscaled_copy(path: str, max_side: int = MAX_SIDE) -> Optional[str]:
     """A temporary JPEG no larger than max_side (uses Qt's image reader when available)."""
     try:
         from PyQt5.QtCore import QSize, Qt
-        from PyQt5.QtGui import QImageReader
+        from PyQt5.QtGui import QImageReader, QImage, QPainter, QColor
     except Exception:
         return None
     reader = QImageReader(path)
@@ -354,6 +354,13 @@ def downscaled_copy(path: str, max_side: int = MAX_SIDE) -> Optional[str]:
     img = reader.read()
     if img.isNull():
         return None
+    if img.hasAlphaChannel():
+        background = QImage(img.size(), QImage.Format_RGB32)
+        background.fill(QColor("white"))
+        painter = QPainter(background)
+        painter.drawImage(0, 0, img)
+        painter.end()
+        img = background
     import tempfile
     fd, out = tempfile.mkstemp(prefix="devos-photo-", suffix=".jpg")
     os.close(fd)
