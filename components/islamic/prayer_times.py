@@ -215,6 +215,12 @@ def find_city(name):
 
 def search_cities(query, limit=20):
     """Cities whose name (or alias) starts with / contains the query; prefix hits first."""
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        limit = 20
+    if limit < 1:
+        return []
     key = _norm(query or "")
     if not key:
         return sorted(CITIES)[:limit]
