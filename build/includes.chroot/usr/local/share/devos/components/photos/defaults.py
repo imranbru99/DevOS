@@ -34,6 +34,8 @@ def set_entry(text, section, key, value):
     if not replaced:
         position = len(group)
         while position and not group[position-1].strip(): position -= 1
+        if position and not group[position-1].endswith(('\n', '\r')):
+            group[position-1] += '\n'
         group.insert(position, entry)
     return ''.join(lines[:start+1]+group+lines[end:])
 
