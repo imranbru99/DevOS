@@ -50,7 +50,9 @@ def read_state(path: str = STATE_FILE) -> dict:
 
 def names(ids):
     out = []
-    for fid in ids:
+    for fid in ids or []:
+        if not isinstance(fid, str) or not fid:
+            continue
         feature = catalog.feature(fid)
         out.append(feature["name"] if feature else fid)
     return out
