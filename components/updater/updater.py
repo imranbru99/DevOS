@@ -166,10 +166,17 @@ def unpack(data):
             if member.name != "manifest.json":
                 destination(member.name)
             files[member.name] = (archive.extractfile(member).read(), member.mode & 0o111)
-    manifest = json.loads(files.pop("manifest.json")[0])
-    if manifest.get("format") != 1 or not isinstance(manifest.get("version"), str):
+    raw_manifest = files.pop("manifest.json", None)
+    if raw_manifest is None:
+        raise ValueError("Release is missing manifest.json.")
+    manifest = json.loads(raw_manifest[0])
+    if not isinstance(manifest, dict):
+        raise ValueError("Update manifest must be an object.")
+    if type(manifest.get("format")) is not int or manifest["format"] != 1 or not isinstance(manifest.get("version"), str):
         raise ValueError("Unsupported update manifest.")
-    if set(manifest.get("files", {})) != set(files):
+    if not isinstance(manifest.get("files"), dict):
+        raise ValueError("Update manifest files must be an object.")
+    if set(manifest["files"]) != set(files):
         raise ValueError("Manifest does not match release contents.")
     for name, (body, _) in files.items():
         if hashlib.sha256(body).hexdigest() != manifest["files"][name]:
