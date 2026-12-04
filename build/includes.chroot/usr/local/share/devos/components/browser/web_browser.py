@@ -1164,7 +1164,20 @@ class BrowserWindow(QMainWindow):
                 dlg = QPrintDialog(printer, self)
                 accepted = run_dialog(dlg) == QPrintDialog.Accepted
             if accepted:
-                view.page().print(printer, lambda _ok: None)
+                if QT_MAJOR == 6:
+                    def finished(_ok, _printer=printer):
+                        try:
+                            view.printFinished.disconnect(finished)
+                        except (RuntimeError, TypeError):
+                            pass
+                    view.printFinished.connect(finished)
+                    try:
+                        view.print(printer)
+                    except BaseException:
+                        view.printFinished.disconnect(finished)
+                        raise
+                else:
+                    view.page().print(printer, lambda _ok, _printer=printer: None)
         except Exception:
             QMessageBox.information(self, "Print", "Printing is not available on this PC.")
 
