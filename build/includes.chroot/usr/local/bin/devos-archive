@@ -56,7 +56,7 @@ def compress_zip(paths: list) -> str:
 
     # Prefer 7z if available, otherwise native zipfile
     if shutil.which("7z"):
-        cmd = ["7z", "a", "-tzip", "-y", out_path] + [os.path.basename(os.path.abspath(p)) for p in paths]
+        cmd = ["7z", "a", "-tzip", "-y", out_path] + [os.path.abspath(p) for p in paths]
         res = subprocess.run(cmd, cwd=parent_dir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if res.returncode == 0 and os.path.exists(out_path):
             notify("ZIP Created", f"Successfully created {os.path.basename(out_path)}")
@@ -89,7 +89,7 @@ def compress_7z(paths: list) -> str:
     out_path = get_unique_path(parent_dir, name, ".7z")
 
     if shutil.which("7z"):
-        cmd = ["7z", "a", "-t7z", "-y", out_path] + [os.path.basename(os.path.abspath(p)) for p in paths]
+        cmd = ["7z", "a", "-t7z", "-y", out_path] + [os.path.abspath(p) for p in paths]
         res = subprocess.run(cmd, cwd=parent_dir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if res.returncode == 0 and os.path.exists(out_path):
             notify("7-Zip Archive Created", f"Successfully created {os.path.basename(out_path)}")
