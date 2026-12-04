@@ -236,7 +236,13 @@ def parse_human_size(text: str) -> Optional[int]:
     m = re.search(r"([\d.,]+)\s*([kKMGT]?i?B|bytes?)?", text.replace(" ", " "))
     if not m:
         return None
-    num = m.group(1).replace(",", ".")
+    raw_num = m.group(1)
+    if "," in raw_num and "." in raw_num:
+        num = raw_num.replace(",", "")
+    elif re.fullmatch(r"\d{1,3}(?:,\d{3})+", raw_num):
+        num = raw_num.replace(",", "")
+    else:
+        num = raw_num.replace(",", ".")
     if num.count(".") > 1:
         num = num.replace(".", "", num.count(".") - 1)
     try:
