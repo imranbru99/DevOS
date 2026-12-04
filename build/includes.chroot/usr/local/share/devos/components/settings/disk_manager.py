@@ -19,17 +19,21 @@ from typing import Dict, Any, List, Tuple
 
 def format_size(bytes_val: int) -> str:
     """Formats bytes into human readable MB, GB, or TB."""
-    if bytes_val <= 0:
+    try:
+        amount = float(bytes_val or 0)
+    except (TypeError, ValueError):
+        amount = 0
+    if amount <= 0:
         return "0 B"
     units = ["B", "KB", "MB", "GB", "TB", "PB"]
-    val = float(bytes_val)
+    val = amount
     unit_idx = 0
     while val >= 1024.0 and unit_idx < len(units) - 1:
         val /= 1024.0
         unit_idx += 1
-    if unit_idx >= 3:
-        return f"{val:.1f} {units[unit_idx]}"
-    return f"{int(val)} {units[unit_idx]}"
+    if unit_idx == 0 or abs(val - round(val)) < 0.05:
+        return f"{int(round(val))} {units[unit_idx]}"
+    return f"{val:.1f} {units[unit_idx]}"
 
 
 LSBLK_COLUMNS = "NAME,SIZE,FSAVAIL,FSUSED,FSUSE%,TYPE,FSTYPE,MOUNTPOINTS,MODEL,TRAN,ROTA,PTTYPE,LABEL,PARTLABEL,PARTTYPE,RO,SERIAL"
@@ -120,8 +124,12 @@ def parse_partition_parent(device_path: str) -> Tuple[str, str]:
     """
     Given a partition device like /dev/sda1 or /dev/nvme0n1p2,
     returns (parent_disk, partition_number), e.g. ('/dev/sda', '1') or ('/dev/nvme0n1', '2').
+    A short name such as nvme0n1p2 is accepted too.
     """
-    m = re.match(r"^(/dev/(?:nvme\d+n\d+|mmcblk\d+|[a-zA-Z]+))p?(\d+)$", device_path.strip())
+    text = (device_path or "").strip()
+    if text and not text.startswith("/dev/") and not text.startswith("/"):
+        text = "/dev/" + text
+    m = re.match(r"^(/dev/(?:nvme\d+n\d+|mmcblk\d+|[a-zA-Z]+))p?(\d+)$", text)
     if m:
         return m.group(1), m.group(2)
     return "", ""
