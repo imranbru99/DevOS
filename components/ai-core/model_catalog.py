@@ -251,7 +251,7 @@ def parse_choice(text: str) -> Dict:
             elif key in ("warmup", "warm_up", "preload"):
                 choice["warmup"] = value.lower() in ("1", "yes", "true", "on")
         return choice
-    parts = [p for p in text.split("+") if p]
+    parts = [p.strip().lower() for p in text.split("+") if p.strip()]
     if parts and chat_model(parts[0]):
         choice["chat"] = parts[0]
     choice["vision"] = "vision" in parts[1:]
