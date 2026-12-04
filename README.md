@@ -548,6 +548,8 @@ excerpt. Review logs for private information before sharing them.
 | [Hardware & networking](docs/HARDWARE_DRIVERS_AND_NETWORKING.md) | [Maintenance](docs/LONG_TERM_MAINTENANCE.md) |
 | [Screenshot gallery](docs/SCREENSHOTS.md) | [Changelog](CHANGELOG.md) |
 
+For browser startup or tab crashes, see [Chrome troubleshooting](docs/CHROME_TROUBLESHOOTING.md).
+
 Some detailed guides describe earlier layouts. This README’s source date and each
 release’s notes help distinguish current code from an installed image.
 
