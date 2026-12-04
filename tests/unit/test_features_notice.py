@@ -142,6 +142,15 @@ class TestFeaturesAndNotice(unittest.TestCase):
         self.assertEqual(cli.selection_from_gs({"devos_selected_features": ""}), [])
         self.assertEqual(cli.selection_from_gs({"devos_selected_features": ["vscode"]}), ["vscode"])
 
+    def test_unrelated_features_do_not_override_explicit_empty_choice(self):
+        self.assertEqual(cli.selection_from_gs({
+            "devos_selected_features": "", "features": "whatsapp"
+        }), [])
+        self.assertEqual(cli.selection_from_gs({
+            "devos_selected_features": "", "packagechooser_features": "vscode",
+            "features": "whatsapp"
+        }), ["vscode"])
+
     def test_browser_policy_uses_only_chosen_active_web_apps(self):
         windows = catalog.feature("winapp")
         other = catalog.feature("m365web")
