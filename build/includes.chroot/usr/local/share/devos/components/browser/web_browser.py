@@ -1229,9 +1229,22 @@ class BrowserWindow(QMainWindow):
         subprocess.Popen([sys.executable, str(script)], start_new_session=True)
 
     def download(self, item):
-        path, _ = QFileDialog.getSaveFileName(self, "Save download", item.path())
+        if QT_MAJOR == 6:
+            directory = (item.downloadDirectory()
+                         or QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)
+                         or str(Path.home() / "Downloads"))
+            name = item.downloadFileName() or item.suggestedFileName() or "download"
+            suggested = str(Path(directory) / Path(name).name)
+        else:
+            suggested = item.path()
+        path, _ = QFileDialog.getSaveFileName(self, "Save download", suggested)
         if path:
-            item.setPath(path)
+            if QT_MAJOR == 6:
+                destination = Path(path)
+                item.setDownloadDirectory(str(destination.parent))
+                item.setDownloadFileName(destination.name)
+            else:
+                item.setPath(path)
             item.accept()
             self.statusBar().showMessage("Downloading…", 2500)
         else:
