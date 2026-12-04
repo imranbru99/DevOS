@@ -191,7 +191,12 @@ def load_module_by_path(name: str, path: str):
 def human_size(n: Optional[float]) -> str:
     if n is None:
         return "unknown"
-    n = float(n)
+    try:
+        n = float(n)
+    except (TypeError, ValueError):
+        return "unknown"
+    if n < 0:
+        n = 0.0
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if abs(n) < 1024 or unit == "TB":
             if unit in ("B", "KB"):
