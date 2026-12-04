@@ -178,7 +178,7 @@ def clean_device_name(name):
     """Device names become a folder in the cloud, so drop path separators and
     characters Drive/OneDrive reject, and never allow '.' or '..'."""
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", str(name or "")).strip(" .")
-    return name[:64]
+    return name[:64].rstrip(" .")
 
 
 # ---------------------------------------------------------------------------
