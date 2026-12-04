@@ -61,7 +61,8 @@ class AppTypeRouter:
             }
 
         # 3. Check for Debian Package Archive (Magic: !<arch>\ndebian-binary)
-        if len(header) >= 8 and header[:7] == b"!<arch>":
+        if (len(header) >= 24 and header[:8] == b"!<arch>\n"
+                and header[8:24].strip().rstrip(b"/") == b"debian-binary"):
             return {
                 "file": abs_path,
                 "detected_runtime": cls.TARGET_DEB,
