@@ -30,6 +30,8 @@ def update_ini(path, values):
         end = next((i for i in range(start+1, len(lines)) if lines[i].lstrip().startswith('[')), len(lines))
         lines[start] = lines[start].rstrip('\r\n')+'\n'
         block = [line for line in lines[start+1:end] if line.partition('=')[0].strip() not in entries]
+        if block and not block[-1].endswith(('\n', '\r')):
+            block[-1] += '\n'
         text = ''.join(lines[:start+1]+block+[key+'='+value+'\n' for key, value in entries.items()]+lines[end:])
     path.parent.mkdir(parents=True, exist_ok=True)
     backup = path.with_name(path.name+'.before-devos-motion')

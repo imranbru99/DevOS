@@ -12,6 +12,18 @@ spec.loader.exec_module(m)
 
 
 class MotionTests(unittest.TestCase):
+    def test_config_without_final_newline_preserves_existing_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'kwinrc'
+            original = '[Plugins]\nblurEnabled=false'
+            path.write_text(original)
+            m.apply_mode('subtle', folder, notify=False)
+            config = configparser.ConfigParser()
+            config.read(path)
+            self.assertEqual(config['Plugins']['blurEnabled'], 'false')
+            self.assertEqual(config['Plugins']['scaleEnabled'], 'true')
+            self.assertEqual(path.with_name('kwinrc.before-devos-motion').read_text(), original)
+
     def test_profiles_preserve_unrelated_desktop_settings_and_backup(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/'kwinrc'
