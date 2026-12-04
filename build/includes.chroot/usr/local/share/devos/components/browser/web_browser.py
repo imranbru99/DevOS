@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import subprocess
 import sys
@@ -429,6 +430,14 @@ QLineEdit#findInput {{
 """
 
 
+def _is_ip_host(host):
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
 def address_url(text):
     text = text.strip()
     if not text:
@@ -436,7 +445,8 @@ def address_url(text):
     candidate = QUrl.fromUserInput(text)
     if candidate.isLocalFile() or (
         candidate.scheme() in ("http", "https") and candidate.host()
-        and ("://" in text or "." in candidate.host() or candidate.host() == "localhost")
+        and ("://" in text or "." in candidate.host() or candidate.host() == "localhost"
+             or _is_ip_host(candidate.host()))
     ):
         return candidate
     return QUrl("https://duckduckgo.com/?" + urlencode({"q": text}))
