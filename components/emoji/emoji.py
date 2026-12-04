@@ -184,7 +184,7 @@ def _run(argv, input_text=None):
 def _active_window():
     try:
         result = _run(["xdotool", "getactivewindow"])
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return ""
     if not result or result.returncode != 0:
         return ""
@@ -194,8 +194,8 @@ def _active_window():
 def _deliver(glyph, window_id):
     try:
         subprocess.run(["xclip", "-selection", "clipboard"], input=glyph, text=True, timeout=3)
-    except OSError:
-        pass
+    except (OSError, subprocess.TimeoutExpired):
+        return
     if not window_id:
         return
     for cmd in (
@@ -204,7 +204,7 @@ def _deliver(glyph, window_id):
     ):
         try:
             subprocess.run(cmd, timeout=3)
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             break
 
 
