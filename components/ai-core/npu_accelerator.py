@@ -19,6 +19,11 @@ class NPUAccelerator:
     @staticmethod
     def detect_npu() -> Dict[str, Any]:
         """Scans Linux sysfs and kernel devices for dedicated NPU silicon."""
+        return NPUAccelerator.classify_npu(os.path.exists)
+
+    @staticmethod
+    def classify_npu(exists) -> Dict[str, Any]:
+        """Vendor-specific nodes win over a generic accel device."""
         npu_info = {
             "npu_detected": False,
             "vendor": "none",
@@ -29,21 +34,7 @@ class NPUAccelerator:
             "ambient_readiness": "Ready via GPU/CPU fallback",
         }
 
-        # 1. Check Intel NPU (Meteor Lake / Lunar Lake / Arrow Lake via intel_vpu / accel driver)
-        if os.path.exists("/dev/accel/accel0") or os.path.exists("/sys/class/accel/accel0"):
-            npu_info.update({
-                "npu_detected": True,
-                "vendor": "Intel",
-                "device_model": "Intel AI Boost NPU (OpenVINO Engine)",
-                "driver": "intel_vpu / level-zero",
-                "rated_tops": 48,
-                "power_efficiency": "Ultra-Low Power (2.5W)",
-                "ambient_readiness": "Always-On Background Ambient Assistant Enabled",
-            })
-            return npu_info
-
-        # 2. Check AMD XDNA (Ryzen AI / Strix Point via /dev/accel/accel0 or amdxdna)
-        if os.path.exists("/dev/amdxdna") or (os.path.exists("/sys/module/amdxdna")):
+        if exists("/dev/amdxdna") or exists("/sys/module/amdxdna"):
             npu_info.update({
                 "npu_detected": True,
                 "vendor": "AMD",
@@ -55,8 +46,7 @@ class NPUAccelerator:
             })
             return npu_info
 
-        # 3. Check Qualcomm Snapdragon X Elite (compute_npu / hexagon)
-        if os.path.exists("/sys/class/misc/qcdsp") or os.path.exists("/dev/qce"):
+        if exists("/sys/class/misc/qcdsp") or exists("/dev/qce"):
             npu_info.update({
                 "npu_detected": True,
                 "vendor": "Qualcomm",
@@ -64,6 +54,19 @@ class NPUAccelerator:
                 "driver": "qcom_q6v5_pas",
                 "rated_tops": 45,
                 "power_efficiency": "Ultra-Low Power (2.0W)",
+                "ambient_readiness": "Always-On Background Ambient Assistant Enabled",
+            })
+            return npu_info
+
+        # Intel NPU (Meteor Lake / Lunar Lake / Arrow Lake via intel_vpu / accel driver)
+        if exists("/dev/accel/accel0") or exists("/sys/class/accel/accel0"):
+            npu_info.update({
+                "npu_detected": True,
+                "vendor": "Intel",
+                "device_model": "Intel AI Boost NPU (OpenVINO Engine)",
+                "driver": "intel_vpu / level-zero",
+                "rated_tops": 48,
+                "power_efficiency": "Ultra-Low Power (2.5W)",
                 "ambient_readiness": "Always-On Background Ambient Assistant Enabled",
             })
             return npu_info
