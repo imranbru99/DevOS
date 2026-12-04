@@ -294,7 +294,8 @@ def inspect_path(path):
     blob = _read_head(path)
     if not blob:
         return ok_result()
-    text = blob.decode("utf-8", "replace")
+    codec = "utf-16" if blob.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    text = blob.decode(codec, "replace")
     if name.endswith((".url", ".desktop")):
         found = _URL_LINE.findall(text)
     else:
