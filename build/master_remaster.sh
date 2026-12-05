@@ -304,6 +304,7 @@ fi
 
 # 7. Create filesystem.squashfs
 echo "==> Step 7: Creating new filesystem.squashfs with zstd compression..."
+python3 "${DEVOS_SRC}/build/verify-package-binaries.py" --root "${MNT}" --desktop
 mkdir -p "${STAGE_DIR}/casper"
 rm -f "${STAGE_DIR}/casper/filesystem.squashfs"
 

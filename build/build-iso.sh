@@ -138,10 +138,11 @@ fi
 python3 "${SCRIPT_DIR}/verify-base-release.py" --root "${CHROOT_DIR}" --version "${DISTRO_VERSION}" --codename "${DISTRO_RELEASE}"
 
 # A cached rootfs must not carry damaged executable libraries into a release.
-mapfile -t DAMAGED_PACKAGES < <(python3 "${SCRIPT_DIR}/verify-package-binaries.py" --root "${CHROOT_DIR}" --packages)
-if [ "${#DAMAGED_PACKAGES[@]}" -gt 0 ]; then
+damaged_packages="$(python3 "${SCRIPT_DIR}/verify-package-binaries.py" --root "${CHROOT_DIR}" --packages)"
+if [ -n "$damaged_packages" ]; then
+    mapfile -t DAMAGED_PACKAGES <<< "$damaged_packages"
     echo "Repairing cached package binaries: ${DAMAGED_PACKAGES[*]}"
-    chroot "${CHROOT_DIR}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "${DAMAGED_PACKAGES[@]}"
+    chroot "${CHROOT_DIR}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --reinstall "${DAMAGED_PACKAGES[@]}"
 fi
 python3 "${SCRIPT_DIR}/verify-package-binaries.py" --root "${CHROOT_DIR}"
 
@@ -222,6 +223,7 @@ fi
 chmod 755 "${CHROOT_DIR}"/etc/skel/Desktop/*.desktop 2>/dev/null || true
 chmod 755 "${CHROOT_DIR}"/usr/local/sbin/* 2>/dev/null || true
 chmod 755 "${CHROOT_DIR}"/usr/local/bin/* 2>/dev/null || true
+install -m 755 "${ROOT_DIR}/tools/collect-session-report.sh" "${CHROOT_DIR}/usr/local/bin/devos-incident-report"
 chmod 750 "${CHROOT_DIR}/etc/sudoers.d"
 chmod 440 "${CHROOT_DIR}"/etc/sudoers.d/* 2>/dev/null || true
 chmod 600 "${CHROOT_DIR}"/etc/NetworkManager/system-connections/* 2>/dev/null || true
@@ -290,7 +292,7 @@ else
 fi
 
 # Fail closed after branding and hooks: never edit packaged ELF binaries.
-python3 "${SCRIPT_DIR}/verify-package-binaries.py" --root "${CHROOT_DIR}"
+python3 "${SCRIPT_DIR}/verify-package-binaries.py" --root "${CHROOT_DIR}" --desktop
 for tool in sfdisk gawk nmcli mkswap; do
     chroot "${CHROOT_DIR}" "$tool" --version >/dev/null
 done
