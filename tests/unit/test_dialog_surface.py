@@ -29,6 +29,7 @@ def test_motion_off_and_hide_stop_background_animation(tmp_path, monkeypatch):
 
 
 def test_shared_confirm_keeps_buttons_and_default_action(tmp_path, monkeypatch):
+    monkeypatch.setenv('DEVOS_EXPERIMENTAL_DIALOG_UI', '1')
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
     app = W.QApplication.instance() or W.QApplication([])
     appearance = install(app)
@@ -55,3 +56,31 @@ def test_invalid_motion_config_falls_back_to_static(tmp_path, monkeypatch):
     (tmp_path / 'devos').mkdir()
     (tmp_path / 'devos/motion.ini').write_text('not an ini file')
     assert motion_mode() == 'off'
+
+
+def test_regular_dialog_does_not_load_experimental_dependency(monkeypatch):
+    monkeypatch.delenv('DEVOS_EXPERIMENTAL_DIALOG_UI', raising=False)
+    monkeypatch.setitem(sys.modules, 'dialog_surface', None)
+    app = W.QApplication.instance() or W.QApplication([])
+    install(app)
+    box = W.QMessageBox(W.QMessageBox.Information, 'Ready', 'Standard dialog')
+    box.show()
+    app.processEvents()
+    assert not hasattr(box, '_devos_dialog_surface')
+    box.close()
+
+
+def test_decoration_exception_does_not_escape_event_filter(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    monkeypatch.setenv('DEVOS_EXPERIMENTAL_DIALOG_UI', '1')
+    feature = SimpleNamespace(dialog_controls=lambda _: '', decorate=Mock(side_effect=RuntimeError('fixture')))
+    monkeypatch.setitem(sys.modules, 'dialog_surface', feature)
+    app = W.QApplication.instance() or W.QApplication([])
+    install(app)
+    box = W.QMessageBox(W.QMessageBox.Information, 'Ready', 'Still opens')
+    box.show()
+    app.processEvents()
+    assert box.isVisible()
+    assert box.property('_devosDialogFailed')
+    box.close()
