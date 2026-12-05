@@ -43,7 +43,7 @@ if [ "$has_shm" -eq 0 ]; then
     fi
 fi
 
-extra=""
+extra=()
 while [ "$#" -gt 0 ]; do
     a="$1"
     shift
@@ -53,21 +53,22 @@ while [ "$#" -gt 0 ]; do
             break
             ;;
         --enable-features=*)
-            piece="${a#--enable-features=}"
-            if [ -n "$extra" ]; then
-                extra="$extra,$piece"
-            else
-                extra="$piece"
-            fi
+            IFS=, read -r -a requested <<< "${a#--enable-features=}"
+            for piece in "${requested[@]}"; do
+                case "$piece" in
+                    PwaNavigationCapturing|PwaNavigationCapturing[:\<]*|'') ;;
+                    *) extra+=("$piece") ;;
+                esac
+            done
             ;;
         *)
             args+=("$a")
             ;;
     esac
 done
-if [ -n "$extra" ]; then
-    feature="$feature,$extra"
-fi
+for piece in "${extra[@]}"; do
+    feature+=",$piece"
+done
 
 # Keep argv0 as "google-chrome" so WM_CLASS stays google-chrome (not
 # google-chrome.devos-real). That lets the taskbar match profile launchers

@@ -10,6 +10,8 @@ download=(curl -fLsS --proto '=https' --tlsv1.2)
 "${download[@]}" "$base/build/includes.chroot/usr/local/bin/devos-browser" -o "$work/devos-browser"
 "${download[@]}" "$base/build/includes.chroot/usr/local/lib/devos/chrome-app-windows" -o "$work/chrome-app-windows"
 "${download[@]}" "$base/tools/collect-chrome-crash-report.sh" -o "$work/devos-chrome-crash-report"
+"${download[@]}" "$base/components/cloudpc/browser_launch.py" -o "$work/browser_launch.py"
+/usr/bin/python3 -m py_compile "$work/browser_launch.py"
 for file in devos-browser chrome-app-windows devos-chrome-crash-report; do
     bash -n "$work/$file"
 done
@@ -25,6 +27,9 @@ files = {
     Path('/usr/local/lib/devos/chrome-app-windows'): 'chrome-app-windows',
     Path('/usr/local/bin/devos-chrome-crash-report'): 'devos-chrome-crash-report',
 }
+windows_app = Path('/usr/local/share/devos/components/cloudpc/browser_launch.py')
+if windows_app.is_file():
+    files[windows_app] = 'browser_launch.py'
 chrome = Path('/opt/google/chrome/google-chrome')
 real = chrome.with_name(chrome.name + '.devos-real')
 diverted = subprocess.check_output(['/usr/bin/dpkg-divert', '--truename', str(chrome)], text=True).strip()
@@ -53,12 +58,13 @@ for target, name in files.items():
     old = (target.read_bytes(), target.stat().st_mode & 0o777) if target.exists() else None
     if old:
         write(backup / target.relative_to('/'), *old)
-    updates.append((target, (source / name).read_bytes(), old))
+    mode = 0o644 if target == windows_app else 0o755
+    updates.append((target, (source / name).read_bytes(), mode, old))
 
 applied = []
 try:
-    for target, data, old in updates:
-        write(target, data, 0o755)
+    for target, data, mode, old in updates:
+        write(target, data, mode)
         applied.append((target, old))
 except OSError:
     for target, old in reversed(applied):

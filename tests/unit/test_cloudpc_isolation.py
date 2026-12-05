@@ -101,6 +101,18 @@ def test_uninstalled_app_opens_once_without_parallel_installer():
     spawn.assert_called_once_with(['/browser', '--app='+b.URL])
 
 
+def test_successful_pwa_handoff_does_not_open_a_second_portal_window():
+    import browser_launch as b
+    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'focus_existing_window', return_value=False), \
+         patch.object(b, 'discover_app_id', return_value='b' * 32), \
+         patch.object(b, 'launch_via_default_pwa', return_value=['/browser', '--app-id=' + 'b' * 32]), \
+         patch.object(b, '_portal_command') as portal, patch.object(b, '_spawn') as spawn:
+        spawn.return_value.wait.return_value = 0
+        assert b.open_isolated() is spawn.return_value
+    spawn.assert_called_once()
+    portal.assert_not_called()
+
+
 def test_rewritten_shortcut_still_launches_app_id(tmp_path, monkeypatch):
     """An update replaces Exec with devos-windows-app and drops --app-id."""
     monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path))
