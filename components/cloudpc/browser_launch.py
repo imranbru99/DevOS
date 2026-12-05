@@ -155,7 +155,7 @@ def discover_app_id(profile: Path | None = None) -> str | None:
     return None
 
 
-def focus_existing_window() -> bool:
+def focus_existing_window(app_id: str | None = None) -> bool:
     """Raise an already-open Windows App window if one exists.
 
     A Chrome or installer process that merely mentions the portal is not a
@@ -177,8 +177,10 @@ def focus_existing_window() -> bool:
         # identity: a regular browser tab or terminal may mention Windows App.
         window_class = parts[2].casefold()
         expected = WM_CLASS.casefold()
-        if not (window_class == expected or window_class.startswith(expected+".")
-                or window_class.endswith("."+expected)):
+        classes = window_class.split(".")
+        native_app = bool(app_id and f"crx_{app_id.casefold()}" in classes)
+        if not native_app and not (window_class == expected or window_class.startswith(expected+".")
+                                   or window_class.endswith("."+expected)):
             continue
         title = parts[4].strip().casefold() if len(parts) > 4 else ""
         # --class can be inherited by normal tabs in the shared Chrome process.
@@ -197,7 +199,7 @@ def focus_existing_window() -> bool:
                 pass
         if role == "browser":
             continue
-        if role not in ("pop-up", "app") and not title.startswith(("windows app", "microsoft windows app")):
+        if not native_app and role not in ("pop-up", "app") and not title.startswith(("windows app", "microsoft windows app")):
             continue
         try:
             result = subprocess.run(["wmctrl", "-ia", wid], check=False, timeout=3)
@@ -220,7 +222,7 @@ def _chrome_extra() -> list[str]:
 
 def launch_via_default_pwa(app_id: str) -> list[str]:
     """Installed Windows App in the everyday Chrome profile — Cloud PC stays in-window."""
-    _family, binary = browser_binary()
+    family, binary = browser_binary()
     profile_args = ["--profile-directory=Default"]
     # App registrations belong to a particular browser profile. Never send an
     # id discovered in Profile 2 or a private data directory to Default.
@@ -239,6 +241,11 @@ def launch_via_default_pwa(app_id: str) -> list[str]:
         if directory:
             profile_args = ([data_dir] if data_dir else []) + [directory]
             break
+    if family == "chrome":
+        # Preserve Chrome's native PWA identity, including auxiliary windows.
+        # A shared --class can hide the app identity from the desktop.
+        extra = os.environ.get("DEVOS_PWA_CHROME_FLAGS", "").split()
+        return [binary, *profile_args, f"--enable-features={PWA_NAV}", *extra, f"--app-id={app_id}"]
     return [
         binary,
         *_chrome_extra(),
@@ -446,12 +453,12 @@ def restore_menu_entry() -> None:
 
 def open_isolated():
     restore_menu_entry()
-    if focus_existing_window():
+    app_id = discover_app_id(None)
+    if focus_existing_window(app_id):
         print("Windows App: activated an existing application window.")
         return None
 
     force_isolated = os.environ.get("DEVOS_WINDOWS_APP_ISOLATED", "").strip() in ("1", "true", "yes")
-    app_id = discover_app_id(None)
 
     # Installed Windows App PWA → its own app window, the way it ran before.
     # A normal Chrome window (--new-window) puts Cloud PC in a browser tab.
@@ -465,7 +472,7 @@ def open_isolated():
             return proc
         deadline = time.monotonic() + (2 if status == 0 else 0)
         while True:
-            if focus_existing_window():
+            if focus_existing_window(app_id):
                 return proc
             remaining = deadline - time.monotonic()
             if remaining <= 0 or not os.environ.get("DISPLAY") or not shutil.which("wmctrl"):
