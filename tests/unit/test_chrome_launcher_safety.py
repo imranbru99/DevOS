@@ -11,6 +11,47 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'Linux launcher')
 class ChromeLauncherSafetyTests(unittest.TestCase):
+    def launcher_args(self, free_kb, *args):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            source = ROOT / 'build/includes.chroot/usr/local/lib/devos/chrome-app-windows'
+            wrapper = base / source.name
+            shutil.copyfile(source, wrapper)
+            real = base / 'google-chrome.devos-real'
+            real.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            real.chmod(0o755)
+            df = base / 'df'
+            df.write_text(f'#!/bin/sh\necho header\necho "shm 1000000 0 {free_kb}"\n')
+            df.chmod(0o755)
+            env = dict(os.environ, PATH=str(base) + os.pathsep + os.environ['PATH'])
+            result = subprocess.run(['bash', str(wrapper), *args], capture_output=True,
+                                    text=True, env=env, check=True, timeout=10)
+            return result.stdout.splitlines()
+
+    def test_diverted_launcher_leaves_renderer_allocation_to_chrome(self):
+        args = self.launcher_args(500000, '--profile-directory=Profile 2', 'https://example.com/')
+        self.assertNotIn('--process-per-site', args)
+        self.assertFalse(any(arg.startswith('--renderer-process-limit') for arg in args))
+        self.assertNotIn('--no-sandbox', args)
+        self.assertIn('--ozone-platform=x11', args)
+        self.assertIn('--profile-directory=Profile 2', args)
+        self.assertIn('--enable-features=PwaNavigationCapturing:aux_context_keep_same_container/true', args)
+
+    def test_explicit_switches_are_preserved_and_shared_memory_override_is_not_duplicated(self):
+        args = self.launcher_args(200, '--ozone-platform=wayland', '--renderer-process-limit=23',
+                                  '--disable-dev-shm-usage', '--enable-features=CallerFeature')
+        self.assertIn('--renderer-process-limit=23', args)
+        self.assertIn('--ozone-platform=wayland', args)
+        self.assertNotIn('--ozone-platform=x11', args)
+        self.assertEqual(args.count('--disable-dev-shm-usage'), 1)
+        self.assertTrue(args[0].endswith(',CallerFeature'))
+
+    def test_wrapper_preserves_positionals_after_end_of_switches(self):
+        args = self.launcher_args(200, '--', '--ozone-platform=wayland', 'https://example.com/')
+        self.assertIn('--ozone-platform=x11', args[:args.index('--')])
+        self.assertEqual(args[args.index('--') + 1:], ['--ozone-platform=wayland', 'https://example.com/'])
+        self.assertEqual(args.count('--disable-dev-shm-usage'), 1)
+
     def test_existing_locks_are_owned_by_chrome(self):
         source = (ROOT/'build/includes.chroot/usr/local/bin/devos-browser').read_text()
         prelude = source.split('# Isolate Chromium', 1)[0]
@@ -46,7 +87,8 @@ awk() {{ echo {state}; }}
 
     def test_shell_syntax(self):
         for name in ['build/includes.chroot/usr/local/bin/devos-browser',
-                     'tools/collect-chrome-crash-report.sh', 'tools/update-chrome-stability.sh']:
+                     'tools/collect-chrome-crash-report.sh', 'tools/update-chrome-stability.sh',
+                     'build/includes.chroot/usr/local/lib/devos/chrome-app-windows']:
             result = subprocess.run(['bash', '-n', str(ROOT/name)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -103,6 +145,7 @@ awk() {{ echo {state}; }}
             self.assertIn('2026-11-29 14:00:00', report)
             self.assertIn('unavailable or failed', report)
             self.assertIn('Chrome crash file metadata', report)
+            self.assertIn('Allowlisted launch switches', report)
             self.assertIn('Browsers were left open', result.stdout)
 
 
