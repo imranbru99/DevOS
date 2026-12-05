@@ -101,16 +101,32 @@ def test_uninstalled_app_opens_once_without_parallel_installer():
     spawn.assert_called_once_with(['/browser', '--app='+b.URL])
 
 
-def test_successful_pwa_handoff_does_not_open_a_second_portal_window():
+def test_pwa_that_maps_after_handoff_does_not_open_a_second_portal_window():
     import browser_launch as b
-    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'focus_existing_window', return_value=False), \
+    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'focus_existing_window', side_effect=[False, False, True]), \
          patch.object(b, 'discover_app_id', return_value='b' * 32), \
          patch.object(b, 'launch_via_default_pwa', return_value=['/browser', '--app-id=' + 'b' * 32]), \
+         patch.dict(b.os.environ, {'DISPLAY': ':0'}), patch.object(b.shutil, 'which', return_value='/usr/bin/wmctrl'), \
+         patch.object(b.time, 'sleep'), \
          patch.object(b, '_portal_command') as portal, patch.object(b, '_spawn') as spawn:
         spawn.return_value.wait.return_value = 0
         assert b.open_isolated() is spawn.return_value
     spawn.assert_called_once()
     portal.assert_not_called()
+
+
+def test_pwa_handoff_without_a_window_still_opens_the_portal_as_an_app():
+    import browser_launch as b
+    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'focus_existing_window', return_value=False), \
+         patch.object(b, 'discover_app_id', return_value='b' * 32), \
+         patch.object(b, 'launch_via_default_pwa', return_value=['/browser', '--app-id=' + 'b' * 32]), \
+         patch.object(b.time, 'monotonic', side_effect=[0, 2]), \
+         patch.object(b, '_portal_command', return_value=['/browser', '--app=' + b.URL]), \
+         patch.object(b, '_spawn') as spawn:
+        spawn.return_value.wait.return_value = 0
+        b.open_isolated()
+    assert spawn.call_count == 2
+    assert spawn.call_args.args[0] == ['/browser', '--app=' + b.URL]
 
 
 def test_rewritten_shortcut_still_launches_app_id(tmp_path, monkeypatch):
