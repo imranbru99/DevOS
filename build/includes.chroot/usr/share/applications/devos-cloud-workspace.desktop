@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Cloud Workspace
+Comment=Connect to a remote desktop or open Windows 365
+Exec=/usr/local/bin/devos-cloud-workspace
+Icon=preferences-system-network
+StartupWMClass=devos-cloud-workspace
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupNotify=true
