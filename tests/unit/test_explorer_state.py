@@ -126,6 +126,24 @@ class ExplorerStateTests(unittest.TestCase):
         last.click()
         self.assertEqual(w.folder_tabs.count(), 1)
 
+    def test_details_header_and_preview_have_clear_controls(self):
+        w = self.window(self.temp.name)
+        header = w.table_view.horizontalHeader()
+        self.assertTrue(header.defaultAlignment() & MODULE['Qt'].AlignLeft)
+        self.assertEqual(header.height(), 34)
+        w.show()
+        w.preview.show()
+        self.app.processEvents()
+        w.preview_button.setChecked(True)
+        w.preview_close_button.click()
+        self.assertTrue(w.preview.isHidden())
+        self.assertFalse(w.preview_button.isChecked())
+
+    def test_root_has_a_readable_caption(self):
+        self.assertEqual(MODULE['folder_caption']('/'), 'DevOS (C:)')
+        self.assertEqual(MODULE['folder_caption'](''), 'This PC')
+        self.assertEqual(MODULE['folder_caption']('/home/dev/Downloads/'), 'Downloads')
+
     def test_drive_properties_distinguish_reserved_space_from_usage(self):
         drive = dict(title="Data (D:)", letter="D", label="Data", path="/dev/sdb1",
                      mount=self.temp.name, fstype="ext4", total=916 * 2**30,
