@@ -27,6 +27,19 @@ def patched_features(installed, source):
     return installed.replace(OLD_CHECK, replacement, 1)
 
 
+def without_legacy_binary_branding(script):
+    if b'def patch_phrases(' not in script:
+        return script
+    marker = b'# About this PC rows are compiled into the settings module.'
+    if script.count(marker) != 1 or script.count(b'def patch_phrases(') != 1:
+        raise ValueError('The legacy branding helper has an unexpected binary-patching block.')
+    start = script.index(marker)
+    end = script.index(b'\nPY\n', start)
+    if b'patch_phrases(os.path.join(dirpath, name))' not in script[start:end]:
+        raise ValueError('The legacy branding helper could not be patched safely.')
+    return script[:start] + script[end + 1:]
+
+
 def atomic_write(path, data, mode):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.devos-hotfix-', dir=path.parent) as temporary:
@@ -40,7 +53,14 @@ def install(root, source):
     features = root / 'usr/local/share/devos/components/features/features_cli.py'
     report = root / 'usr/local/bin/devos-incident-report'
     journal = root / 'etc/systemd/journald.conf.d/60-devos-launch-recovery.conf'
-    for path in (features, report, journal):
+    branding = root / 'usr/local/sbin/devos-debrand-desktop'
+    runtime_files = {
+        'usr/local/bin/devos-desktop-health': 0o755,
+        'etc/systemd/system/devos-desktop-health.service': 0o644,
+        'etc/systemd/system/devos-desktop-health.timer': 0o644,
+        'etc/apt/apt.conf.d/99zz-devos-desktop-health': 0o644,
+    }
+    for path in (features, report, journal, branding, *(root / name for name in runtime_files)):
         if path.resolve() != path:
             raise ValueError(f'Unexpected symbolic link at {path}; no files were changed.')
 
@@ -52,6 +72,14 @@ def install(root, source):
         raise ValueError('The incident collector must be checked out with Linux line endings.')
     updates = [(features, updated.encode(), 0o644), (report, collector, 0o755),
                (journal, b'[Journal]\nStorage=persistent\n', 0o644)]
+    overlay = source / 'build/includes.chroot'
+    updates.extend((root / name, (overlay / name).read_bytes(), mode)
+                   for name, mode in runtime_files.items())
+    if branding.exists():
+        current_branding = branding.read_bytes()
+        patched_branding = without_legacy_binary_branding(current_branding)
+        if patched_branding != current_branding:
+            updates.append((branding, patched_branding, branding.stat().st_mode & 0o777))
     changes = []
     for path, data, mode in updates:
         previous = (path.read_bytes(), path.stat().st_mode & 0o777) if path.exists() else None
@@ -92,7 +120,9 @@ def main():
             print(f'Launch recovery files installed. Backup: {backup}', flush=True)
         subprocess.run(['systemctl', 'restart', 'systemd-journald.service'], check=True)
         subprocess.run(['journalctl', '--flush'], check=True)
-    print('Launch recovery is ready. Run devos-incident-report as your desktop user.')
+        subprocess.run(['systemctl', 'daemon-reload'], check=True)
+        subprocess.run(['systemctl', 'enable', '--now', 'devos-desktop-health.timer'], check=True)
+    print('Launch protection is ready. Run devos-desktop-health to check the Qt runtime now.')
 
 
 if __name__ == '__main__':
