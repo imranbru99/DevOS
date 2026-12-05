@@ -2750,6 +2750,31 @@ class ExplorerTableWidget(QTableWidget):
         super().dropEvent(event)
 
 
+def icon_label_lines(text, metrics, width, max_lines=3):
+    """Wrap filenames before eliding, so meaningful words survive icon view."""
+    remaining = " ".join(str(text).split())
+    lines = []
+    while remaining and len(lines) < max_lines:
+        if metrics.horizontalAdvance(remaining) <= width:
+            lines.append(remaining)
+            break
+        if len(lines) == max_lines - 1:
+            lines.append(metrics.elidedText(remaining, Qt.ElideRight, width))
+            break
+        low, high = 1, len(remaining)
+        while low < high:
+            middle = (low + high + 1) // 2
+            if metrics.horizontalAdvance(remaining[:middle]) <= width:
+                low = middle
+            else:
+                high = middle - 1
+        boundary = remaining.rfind(" ", 0, low + 1)
+        take = boundary if boundary > 0 else low
+        lines.append(remaining[:take])
+        remaining = remaining[take:].lstrip()
+    return lines
+
+
 class IconNameDelegate(QStyledItemDelegate):
     """Icon view names. The style paints a marked name in white, which vanishes on a light folder."""
 
@@ -2778,21 +2803,14 @@ class IconNameDelegate(QStyledItemDelegate):
         painter.setClipRect(option.rect.adjusted(-2, 0, 2, 4))
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setFont(opt.font)
-        flags = int(Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap)
-        shown = painter.fontMetrics().elidedText(text, Qt.ElideRight, band.width())
-        text = shown
-        bounds = painter.fontMetrics().boundingRect(band, flags, text)
-        if selected:
-            fill = QColor("#dbeafe") if light else QColor("#1e3a5f")
-            ink = QColor("#1e3a8a") if light else QColor("#f8fafc")
-            pill = bounds.adjusted(-8, -3, 8, 3).intersected(option.rect.adjusted(4, 4, -4, -2))
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(fill)
-            painter.drawRoundedRect(pill, 6, 6)
-        else:
-            ink = QColor("#0f172a") if light else QColor("#e2e8f0")
+        metrics = painter.fontMetrics()
+        line_height = metrics.lineSpacing()
+        lines = icon_label_lines(text, metrics, band.width(), max(1, min(3, band.height() // line_height)))
+        ink = QColor("#0f172a") if light else QColor("#e2e8f0")
         painter.setPen(ink)
-        painter.drawText(band, flags, text)
+        for line_index, line in enumerate(lines):
+            line_rect = QRect(band.left(), band.top() + line_index * line_height, band.width(), line_height)
+            painter.drawText(line_rect, int(Qt.AlignHCenter | Qt.AlignTop), line)
         painter.restore()
 
 
@@ -3674,6 +3692,44 @@ def polish_picker_bar(bar, action, cancel):
 
 # Painted on the command bar itself. The window sheet still had a taller
 # chip rule, and that is the row that stayed on screen.
+_FLUENT_EXPLORER_STYLE = """
+/* Explorer-only chrome: flat navigation, quiet edges and clear interaction. */
+QWidget#tabContainer { background: #111827; border: none; }
+QTabBar#windowTabs::tab {
+    background: transparent; color: #94a3b8; border: none;
+    border-top-left-radius: 7px; border-top-right-radius: 7px;
+    min-width: 132px; max-width: 210px; padding: 9px 14px; margin: 0 4px 0 0;
+    font-size: 12px; font-weight: 400;
+}
+QTabBar#windowTabs::tab:selected { background: #090e17; color: #f1f5f9; border: none; font-weight: 500; }
+QTabBar#windowTabs::tab:hover { background: #243247; }
+QToolButton#tabCloseBtn { background: transparent; border: none; border-radius: 4px; padding: 0; }
+QToolButton#tabCloseBtn:hover { background: #334155; }
+QWidget#navToolbar { background: #182234; border: none; }
+QToolButton#navBtn, QToolButton#crumbCopyBtn {
+    background: transparent; border: none; border-radius: 6px; color: #cbd5e1;
+    font-size: 17px; font-weight: 400; padding: 0;
+}
+QToolButton#navBtn:hover, QToolButton#crumbCopyBtn:hover { background: #243247; }
+QToolButton#navBtn:disabled { background: transparent; color: #64748b; border: none; }
+QWidget#breadcrumbBar { background: #090e17; border: none; border-radius: 6px; }
+QWidget#breadcrumbBar:hover { background: #162033; border: none; }
+QPushButton#crumbBtn { background: transparent; border: none; border-radius: 4px; padding: 3px 9px; color: #e2e8f0; font-size: 12px; font-weight: 400; }
+QPushButton#crumbBtn:hover { background: #243247; }
+QLineEdit#searchBox { background: #090e17; color: #f1f5f9; border: none; border-radius: 6px; padding: 0 12px; font-size: 12px; }
+QLineEdit#searchBox:focus { border-bottom: 2px solid #0078d4; }
+QWidget#sidebar { background: #111827; border: none; }
+QPushButton#sideBtn { border: none; padding: 8px 10px; border-radius: 5px; font-size: 12px; font-weight: 400; }
+QPushButton#sideBtn:hover { background: #243247; border: none; }
+QPushButton#sideBtnSelected { background: #243247; color: #f1f5f9; border: none; border-left: 3px solid #0078d4; border-radius: 5px; padding: 8px 10px; font-size: 12px; font-weight: 500; }
+QLabel#sideSection { color: #94a3b8; font-size: 10px; font-weight: 500; padding: 14px 10px 6px; }
+QSplitter#mainSplitter::handle { background: transparent; width: 1px; }
+QWidget#previewPane { background: #111827; border: none; }
+QStatusBar#statusBar { background: #111827; color: #94a3b8; border: none; padding: 4px 14px; font-size: 11px; }
+QScrollBar:vertical { width: 6px; border: none; background: transparent; }
+QScrollBar::handle:vertical { background: #475569; border-radius: 3px; min-height: 32px; }
+"""
+
 _CMD_BAR_STYLE = """
 QWidget#commandBar {
     background: #ffffff;
@@ -3682,28 +3738,28 @@ QWidget#commandBar {
     padding: 0;
 }
 QPushButton#newBtn {
-    background: #1d4ed8;
-    color: #ffffff;
+    background: transparent;
+    color: #0f172a;
     border: none;
     border-radius: 6px;
     padding: 0 12px 0 8px;
     font-size: 12px;
-    font-weight: 700;
-    min-height: 28px;
-    max-height: 28px;
+    font-weight: 500;
+    min-height: 34px;
+    max-height: 34px;
 }
-QPushButton#newBtn:hover { background: #1e40af; }
-QPushButton#newBtn:pressed { background: #1e3a8a; }
+QPushButton#newBtn:hover { background: #e2e8f0; }
+QPushButton#newBtn:pressed { background: #cbd5e1; }
 QPushButton#cmdIconBtn {
     background: transparent;
     color: #0f172a;
     border: none;
     border-radius: 6px;
     padding: 0;
-    min-width: 28px;
-    max-width: 28px;
-    min-height: 28px;
-    max-height: 28px;
+    min-width: 34px;
+    max-width: 34px;
+    min-height: 34px;
+    max-height: 34px;
 }
 QPushButton#cmdIconBtn:hover { background: #e2e8f0; }
 QPushButton#cmdIconBtn:pressed { background: #cbd5e1; }
@@ -3714,15 +3770,15 @@ QPushButton#cmdBtn, QPushButton#cmdMenuBtn {
     border-radius: 6px;
     padding: 0 10px;
     font-size: 12px;
-    font-weight: 600;
-    min-height: 28px;
-    max-height: 28px;
+    font-weight: 500;
+    min-height: 34px;
+    max-height: 34px;
 }
 QPushButton#cmdBtn:hover, QPushButton#cmdMenuBtn:hover { background: #e2e8f0; }
 QPushButton#cmdBtn:pressed, QPushButton#cmdMenuBtn:pressed { background: #cbd5e1; }
 QPushButton#cmdBtn:checked {
-    background: #1d4ed8;
-    color: #ffffff;
+    background: #dbeafe;
+    color: #1e3a8a;
 }
 QPushButton#cmdBtn:disabled, QPushButton#cmdIconBtn:disabled {
     color: #94a3b8;
@@ -3732,21 +3788,79 @@ QFrame#cmdSep { background: #cbd5e1; max-width: 1px; min-width: 1px; margin: 6px
 """
 
 
+def get_command_icon(name, size=18):
+    """Consistent 24-unit line icons, rasterized at 2x for crisp toolbars."""
+    key = ('command-' + name, size)
+    if key in _ICON_CACHE:
+        return _ICON_CACHE[key]
+    pix = QPixmap(size * 2, size * 2)
+    pix.setDevicePixelRatio(2)
+    pix.fill(Qt.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(size / 24.0, size / 24.0)
+    p.setPen(QPen(QColor('#64748b'), 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(Qt.NoBrush)
+    def line(x1, y1, x2, y2):
+        p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+    def rect(x, y, w, h):
+        p.drawRoundedRect(QRectF(x, y, w, h), 1.5, 1.5)
+    if name == 'new':
+        p.drawEllipse(QRectF(3, 3, 18, 18)); line(8, 12, 16, 12); line(12, 8, 12, 16)
+    elif name == 'cut':
+        p.drawEllipse(QRectF(3, 14, 6, 6)); p.drawEllipse(QRectF(15, 14, 6, 6))
+        line(7, 15, 17, 3); line(17, 15, 7, 3)
+    elif name == 'copy':
+        rect(8, 7, 12, 14); line(5, 16, 3, 16); line(3, 16, 3, 3); line(3, 3, 15, 3)
+    elif name == 'paste':
+        rect(5, 5, 14, 16); rect(9, 3, 6, 4)
+    elif name == 'rename':
+        rect(3, 7, 18, 10); line(13, 3, 13, 21); line(10, 3, 16, 3); line(10, 21, 16, 21)
+    elif name == 'copy-path':
+        rect(2, 8, 13, 8); rect(9, 8, 13, 8)
+    elif name == 'share':
+        line(4, 13, 4, 21); line(4, 21, 20, 21); line(20, 21, 20, 13)
+        line(12, 16, 12, 3); line(7, 8, 12, 3); line(12, 3, 17, 8)
+    elif name == 'delete':
+        line(3, 6, 21, 6); rect(6, 6, 12, 15); line(9, 3, 15, 3); line(10, 10, 10, 17); line(14, 10, 14, 17)
+    elif name == 'sort':
+        line(7, 3, 7, 21); line(3, 17, 7, 21); line(7, 21, 11, 17)
+        line(13, 6, 21, 6); line(13, 12, 19, 12); line(13, 18, 17, 18)
+    elif name in ('view', 'details'):
+        for y in (5, 11, 17):
+            line(4, y, 20, y)
+    elif name == 'preview':
+        rect(3, 4, 18, 16); line(15, 4, 15, 20)
+    elif name == 'more':
+        p.setBrush(QColor('#64748b'))
+        for x in (5, 11, 17):
+            p.drawEllipse(QRectF(x, 11, 2, 2))
+    elif name == 'close':
+        line(7, 7, 17, 17); line(7, 17, 17, 7)
+    else:
+        p.end()
+        return get_win_icon(name, size)
+    p.end()
+    icon = QIcon(pix)
+    _ICON_CACHE[key] = icon
+    return icon
+
+
 def polish_command_bar(bar):
     bar.setObjectName("commandBar")
-    bar.setFixedHeight(36)
+    bar.setFixedHeight(48)
     bar.setStyleSheet(_CMD_BAR_STYLE)
     for button in bar.findChildren(QPushButton):
         button.setCursor(Qt.PointingHandCursor)
         name = button.objectName()
         if name == "newBtn":
-            button.setFixedHeight(28)
-            button.setIconSize(QSize(16, 16))
+            button.setFixedHeight(34)
+            button.setIconSize(QSize(18, 18))
         elif name == "cmdIconBtn":
-            button.setFixedSize(28, 28)
-            button.setIconSize(QSize(16, 16))
+            button.setFixedSize(34, 34)
+            button.setIconSize(QSize(18, 18))
         else:
-            button.setFixedHeight(28)
+            button.setFixedHeight(34)
 
 
 def finish_properties_buttons(dialog):
@@ -5038,6 +5152,7 @@ class WindowsFileExplorer(QMainWindow):
             self.folder_tabs.setTabsClosable(True)
             self.folder_tabs.setUsesScrollButtons(True)
             self.folder_tabs.addTab(get_win_icon("this-pc", 16), "This PC")
+            self._install_tab_close_button(0)
             self.folder_tabs.setTabData(0, {"path": "", "history": [], "future": []})
             self.folder_tabs.currentChanged.connect(self._switch_tab)
             self.folder_tabs.tabCloseRequested.connect(self._close_tab)
@@ -5056,7 +5171,7 @@ class WindowsFileExplorer(QMainWindow):
         # 1. Top Navigation & Address Toolbar
         nav_toolbar = QWidget()
         nav_toolbar.setObjectName("navToolbar")
-        nav_toolbar.setFixedHeight(52)
+        nav_toolbar.setFixedHeight(56)
         nav_layout = QHBoxLayout(nav_toolbar)
         nav_layout.setContentsMargins(12, 0, 12, 0)
         nav_layout.setSpacing(6)
@@ -5107,7 +5222,7 @@ class WindowsFileExplorer(QMainWindow):
         self.search_box = QLineEdit()
         self.search_box.setObjectName("searchBox")
         self.search_box.setPlaceholderText("Search This PC")
-        self.search_box.setFixedSize(240, 36)
+        self.search_box.setFixedSize(280, 36)
         self.search_box.textChanged.connect(self._on_search_text_changed)
         nav_layout.addWidget(self.search_box)
 
@@ -5123,7 +5238,7 @@ class WindowsFileExplorer(QMainWindow):
 
         # "+ New ˇ" Dropdown Button
         self.btn_new = QPushButton("  New  ")
-        self.btn_new.setIcon(get_win_icon("new", 16))
+        self.btn_new.setIcon(get_command_icon("new"))
         self.btn_new.setObjectName("newBtn")
         self.btn_new.setToolTip("Create new item")
         self.btn_new.setFixedHeight(28)
@@ -5162,7 +5277,7 @@ class WindowsFileExplorer(QMainWindow):
             (self.btn_delete, "delete", "Delete (Delete)", self.action_delete),
         ]
         for btn, name, tip, cb in action_defs:
-            btn.setIcon(get_win_icon(name, 18))
+            btn.setIcon(get_command_icon(name))
             btn.setObjectName("cmdIconBtn")
             btn.setToolTip(tip)
             btn.setFixedSize(28, 28)
@@ -5224,7 +5339,7 @@ class WindowsFileExplorer(QMainWindow):
 
         # "⇅ Sort ˇ"
         self.btn_sort = QPushButton("Sort")
-        self.btn_sort.setIcon(get_win_icon("sort", 16))
+        self.btn_sort.setIcon(get_command_icon("sort"))
         self.btn_sort.setObjectName("cmdMenuBtn")
         self.btn_sort.setMinimumWidth(72)
         self.btn_sort.setFixedHeight(28)
@@ -5241,7 +5356,7 @@ class WindowsFileExplorer(QMainWindow):
 
         # "⊞ View ˇ"
         self.btn_view = QPushButton("View")
-        self.btn_view.setIcon(get_win_icon("view", 16))
+        self.btn_view.setIcon(get_command_icon("view"))
         self.btn_view.setObjectName("cmdMenuBtn")
         self.btn_view.setMinimumWidth(72)
         self.btn_view.setFixedHeight(28)
@@ -5285,7 +5400,7 @@ class WindowsFileExplorer(QMainWindow):
 
         # "···" See More Menu
         self.btn_more = QPushButton()
-        self.btn_more.setIcon(get_win_icon("more", 18))
+        self.btn_more.setIcon(get_command_icon("more"))
         self.btn_more.setIconSize(QSize(18, 18))
         self.btn_more.setObjectName("cmdIconBtn")
         self.btn_more.setFixedSize(28, 28)
@@ -5320,7 +5435,7 @@ class WindowsFileExplorer(QMainWindow):
 
         # Right-aligned Details & Preview toggle
         self.details_button = QPushButton("Details")
-        self.details_button.setIcon(get_win_icon("file-doc", 16))
+        self.details_button.setIcon(get_command_icon("details"))
         self.details_button.setObjectName("cmdBtn")
         self.details_button.setCheckable(True)
         self.details_button.setMinimumWidth(72)
@@ -5332,7 +5447,7 @@ class WindowsFileExplorer(QMainWindow):
         cmd_layout.addWidget(self.details_button)
 
         self.preview_button = QPushButton("Preview")
-        self.preview_button.setIcon(get_win_icon("preview", 16))
+        self.preview_button.setIcon(get_command_icon("preview"))
         self.preview_button.setObjectName("cmdBtn")
         self.preview_button.setCheckable(True)
         self.preview_button.setMinimumWidth(76)
@@ -5361,7 +5476,7 @@ class WindowsFileExplorer(QMainWindow):
         # Sidebar
         self.sidebar = QWidget()
         self.sidebar.setObjectName("sidebar")
-        self.sidebar.setFixedWidth(220)
+        self.sidebar.setFixedWidth(188)
         sidebar_layout = QVBoxLayout(self.sidebar)
         sidebar_layout.setContentsMargins(10, 12, 10, 12)
         sidebar_layout.setSpacing(2)
@@ -5453,7 +5568,7 @@ class WindowsFileExplorer(QMainWindow):
         sidebar_scroll.setWidgetResizable(True)
         sidebar_scroll.setFrameShape(QFrame.NoFrame)
         sidebar_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        sidebar_scroll.setFixedWidth(236)
+        sidebar_scroll.setFixedWidth(200)
         splitter.addWidget(sidebar_scroll)
 
         # Right Stacked Widget: Page 0 = This PC view, Page 1 = Folder browser view
@@ -5558,7 +5673,7 @@ class WindowsFileExplorer(QMainWindow):
         """)
         self.list_view.setViewMode(QListWidget.IconMode)
         self.list_view.setIconSize(QSize(96, 96))
-        self.list_view.setGridSize(QSize(152, 174))
+        self.list_view.setGridSize(QSize(132, 162))
         self.list_view.setResizeMode(QListWidget.Adjust)
         self.list_view.setWordWrap(True)
         self.list_view.itemDoubleClicked.connect(lambda item: self._on_list_item_double_clicked(item) if self._picker_mode or not self._settings.get("single_click", False) else None)
@@ -6154,7 +6269,7 @@ class WindowsFileExplorer(QMainWindow):
             QPushButton#pickerCancelBtn:pressed {
                 background: #1f232b;
             }
-        """)
+        """ + _FLUENT_EXPLORER_STYLE)
 
     CONFIG_DIR = os.path.expanduser("~/.config/devos")
     PINNED_FILE = os.path.join(CONFIG_DIR, "quick_access.json")
@@ -6436,7 +6551,7 @@ class WindowsFileExplorer(QMainWindow):
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ef4444, stop:1 #f87171);
                 border-radius: 4px;
             }
-        """)
+        """ + _FLUENT_EXPLORER_STYLE)
         app = QApplication.instance()
         mgr = getattr(app, "_devos_appearance", None) if app else None
         if mgr is not None:
@@ -7359,12 +7474,30 @@ class WindowsFileExplorer(QMainWindow):
         except OSError:
             self.preview_metadata.setText("This file is no longer accessible")
 
+    def _install_tab_close_button(self, index):
+        button = QToolButton(self.folder_tabs)
+        button.setIcon(get_command_icon('close', 14))
+        button.setIconSize(QSize(14, 14))
+        button.setFixedSize(22, 22)
+        button.setObjectName('tabCloseBtn')
+        button.setToolTip('Close tab')
+        button.setAccessibleName('Close tab')
+        def close_tab():
+            for tab in range(self.folder_tabs.count()):
+                if self.folder_tabs.tabButton(tab, QTabBar.RightSide) is button:
+                    self._close_tab(tab)
+                    break
+        button.clicked.connect(close_tab)
+        self.folder_tabs.setTabButton(index, QTabBar.LeftSide, None)
+        self.folder_tabs.setTabButton(index, QTabBar.RightSide, button)
+
     def _new_tab(self, path=""):
         self._save_tab()
         self.folder_tabs.blockSignals(True)
         tab_name = os.path.basename(path) or "This PC"
         tab_icon = get_win_icon("this-pc" if not path else "folder", 16)
         index = self.folder_tabs.addTab(tab_icon, tab_name)
+        self._install_tab_close_button(index)
         self.folder_tabs.setTabData(index, {"path": path, "history": [], "future": []})
         self.folder_tabs.blockSignals(False)
         self.folder_tabs.setCurrentIndex(index)
@@ -7602,7 +7735,7 @@ class WindowsFileExplorer(QMainWindow):
             size = icon_size or 96
             self.list_view.setIconSize(QSize(size, size))
             # Leave a full line under the icon. A short cell clips the name.
-            self.list_view.setGridSize(QSize(size + 56, size + 78))
+            self.list_view.setGridSize(QSize(size + 36, size + 66))
             self.btn_view.setText("View: Icons")
             self.details_button.setChecked(False)
             self._thumbnail_timer.start()

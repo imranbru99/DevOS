@@ -104,6 +104,28 @@ class ExplorerStateTests(unittest.TestCase):
                 self.assertFalse(pixmap.isNull())
                 self.assertEqual(w.preview_name.text(), file.name)
 
+    def test_icon_label_wraps_before_eliding(self):
+        from PyQt5.QtGui import QFont, QFontMetrics
+        metrics = QFontMetrics(QFont('Sans', 10))
+        label = 'Annual sales report 2026.xlsx'
+        lines = MODULE['icon_label_lines'](label, metrics, 110, 3)
+        self.assertGreater(len(lines), 1)
+        self.assertEqual(' '.join(lines), label)
+        self.assertTrue(all(metrics.horizontalAdvance(line) <= 110 for line in lines))
+        long_lines = MODULE['icon_label_lines']('a' * 300, metrics, 110, 3)
+        self.assertEqual(len(long_lines), 3)
+        self.assertTrue(long_lines[-1].endswith('\u2026'))
+
+    def test_tab_close_button_tracks_tab_after_another_closes(self):
+        w = self.window(self.temp.name)
+        w._new_tab(self.temp.name)
+        w._new_tab(self.temp.name)
+        last = w.folder_tabs.tabButton(2, MODULE['QTabBar'].RightSide)
+        w._close_tab(0)
+        self.assertEqual(w.folder_tabs.count(), 2)
+        last.click()
+        self.assertEqual(w.folder_tabs.count(), 1)
+
     def test_drive_properties_distinguish_reserved_space_from_usage(self):
         drive = dict(title="Data (D:)", letter="D", label="Data", path="/dev/sdb1",
                      mount=self.temp.name, fstype="ext4", total=916 * 2**30,
