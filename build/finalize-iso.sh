@@ -26,6 +26,7 @@ find "${CHROOT_DIR}/run" "${CHROOT_DIR}/tmp" "${CHROOT_DIR}/var/tmp" -mindepth 1
 mkdir -p "${ROOT_DIR}/out" "${ISODIR}/casper"
 chroot "${CHROOT_DIR}" dpkg-query -W --showformat='${Package} ${Version}\n' > "${ISODIR}/casper/filesystem.manifest"
 du -sx --block-size=1 "${CHROOT_DIR}" | cut -f1 > "${ISODIR}/casper/filesystem.size"
+python3 "${SCRIPT_DIR}/verify-package-binaries.py" --root "${CHROOT_DIR}" --desktop
 rm -f "${ISODIR}/casper/filesystem.squashfs"
 mksquashfs "${CHROOT_DIR}" "${ISODIR}/casper/filesystem.squashfs" \
     -comp zstd -Xcompression-level "${DEVOS_ZSTD_LEVEL:-15}" -b 1048576 \

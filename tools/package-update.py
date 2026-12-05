@@ -38,6 +38,9 @@ def package(root, output, version):
         if path.is_file() and not path.is_symlink():
             files["overlay/" + rel] = path.read_bytes()
     overlay = root / "build/includes.chroot"
+    incident_collector = root / "tools/collect-session-report.sh"
+    if incident_collector.is_file() and not incident_collector.is_symlink():
+        files["overlay/usr/local/bin/devos-incident-report"] = incident_collector.read_bytes()
     assets = list((overlay / "usr/share/applications").glob("devos-*.desktop"))
     assets += list((overlay / "usr/share/icons/hicolor").glob("*/apps/devos-*.png"))
     assets += list((overlay / "usr/share/icons/hicolor").glob("*/apps/devos-*.svg"))

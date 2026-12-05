@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Read-only incident collection. Creates a private report in the user's home.
+# Read-only incident collection. Creates a private report in the user's state directory.
 set -u
 umask 077
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+    printf 'Usage: %s [SINCE [UNTIL]]\n' "${0##*/}"
+    printf 'Example: %s "2026-12-05 22:30:00" "2026-12-05 22:45:00"\n' "${0##*/}"
+    exit 0
+fi
 if [ "$(id -u)" -eq 0 ]; then
     echo "Run as your desktop user, without sudo. The script requests log access."
     exit 1
@@ -10,7 +15,9 @@ SINCE="6 hours ago"
 UNTIL="now"
 if [ "$#" -gt 0 ]; then SINCE="$1"; fi
 if [ "$#" -gt 1 ]; then UNTIL="$2"; fi
-REPORT="$HOME/devos-session-report-$(date +%Y%m%d-%H%M%S).txt"
+REPORT_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/devos/incidents"
+mkdir -p -- "$REPORT_DIR" || exit 1
+REPORT=$(mktemp -- "$REPORT_DIR/session-$(date +%Y%m%d-%H%M%S)-XXXXXXXX.txt") || exit 1
 PRIV=()
 if command -v sudo >/dev/null && sudo -v; then
     PRIV=(sudo -n)
@@ -25,7 +32,7 @@ capture() {
         printf '[command exit %s; collection continues]\n' "$status"
     fi
 }
-{
+if ! {
     printf 'DevOS session incident report\nWindow: %s through %s (PC local time)\n' "$SINCE" "$UNTIL"
     capture "Clock and timezone" timedatectl
     capture "Kernel and uptime" sh -c 'uname -a; uptime; cat /proc/sys/kernel/random/boot_id'
@@ -33,13 +40,19 @@ capture() {
     capture "Recorded boots" "${PRIV[@]}" journalctl --list-boots --no-pager
     capture "System incident journal" "${PRIV[@]}" journalctl --since "$SINCE" --until "$UNTIL" -n 2500 --no-pager -o short-iso
     capture "User incident journal" journalctl --user --since "$SINCE" --until "$UNTIL" -n 1800 --no-pager -o short-iso
-    capture "Kernel incident journal" "${PRIV[@]}" journalctl -k --since "$SINCE" --until "$UNTIL" -n 1200 --no-pager -o short-iso
+    # journalctl -k implies the current boot and misses earlier incidents.
+    capture "Kernel incident journal" "${PRIV[@]}" journalctl _TRANSPORT=kernel --since "$SINCE" --until "$UNTIL" -n 1200 --no-pager -o short-iso
+    capture "Desktop launch failures" "${PRIV[@]}" journalctl "_UID=$(id -u)" --since "$SINCE" --until "$UNTIL" --grep='symbol lookup error|Qt_6_PRIVATE_API|Failed to launch process|org\.freedesktop\.DBus\.Error\.NoReply|StartTransientUnit' -n 500 --no-pager -o short-iso
     capture "OOM services" "${PRIV[@]}" journalctl -u systemd-oomd -u earlyoom --since "$SINCE" --until "$UNTIL" -n 400 --no-pager -o short-iso
     capture "Crash metadata" "${PRIV[@]}" coredumpctl list --since "$SINCE" --until "$UNTIL" --no-pager
     capture "Coredump journal metadata" "${PRIV[@]}" journalctl -t systemd-coredump --since "$SINCE" --until "$UNTIL" -n 200 --no-pager -o short-iso
     capture "Crash handler configuration" sh -c 'cat /proc/sys/kernel/core_pattern; command -v coredumpctl; ls -lh /var/crash /var/lib/systemd/coredump'
     capture "Compositor journal" journalctl --user -u plasma-kwin_wayland.service --since "$SINCE" --until "$UNTIL" -n 250 --no-pager -o short-iso
     capture "Compositor and icon library packages" dpkg-query -W kwin-wayland libkf6iconthemes6 libkf6iconwidgets6
+    capture "Package database audit (current state)" dpkg --audit
+    capture "Installed Qt package versions and APT sources (current state)" apt-cache policy libqt6gui6 libqt6core6t64 konsole kwin-wayland
+    capture "Qt library package checksum verification (current state)" dpkg --verify libqt6gui6 libqt6core6t64
+    capture "Recent dpkg transactions" "${PRIV[@]}" tail -n 300 /var/log/dpkg.log
     capture "Previous boot final warnings" "${PRIV[@]}" journalctl -b -1 -p warning -n 300 --no-pager -o short-iso
     capture "System failed services" systemctl --failed --no-pager
     capture "User failed services" systemctl --user --failed --no-pager
@@ -83,7 +96,9 @@ if p.exists():
         print("key:", key, "photo_exists:", bool(name and (p.parent/key/Path(name).name).is_file()))
 '
     printf '\nCollection complete. Original journals were left intact.\n'
-} > "$REPORT" 2>&1
-chmod 600 "$REPORT"
+} > "$REPORT" 2>&1; then
+    printf 'Report could not be fully written: %s\n' "$REPORT" >&2
+    exit 1
+fi
 printf '\nSaved report:\n%s\n' "$REPORT"
 printf 'It can contain application names, paths, and log text. Review before sharing.\n'

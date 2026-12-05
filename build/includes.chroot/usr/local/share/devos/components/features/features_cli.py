@@ -598,8 +598,17 @@ def remove_feature(feature: dict, no_triggers: bool = False) -> bool:
         return True
     pkgs = [p for p in feature["remove"] if p.split(":", 1)[0] not in PROTECTED and deb_installed(p)]
     if pkgs:
-        sim = subprocess.run(["apt-get", "-s", "purge"] + pkgs, capture_output=True, text=True).stdout
-        hits = removal_hits_protected(sim)
+        try:
+            simulation = subprocess.run(["apt-get", "-s", "purge", *pkgs], capture_output=True,
+                                        text=True, timeout=60, env={**os.environ, "LC_ALL": "C"})
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            log(f"  kept {feature['name']}: cannot check what APT would remove ({exc})")
+            return False
+        if simulation.returncode:
+            detail = (simulation.stderr or simulation.stdout).strip()
+            log(f"  kept {feature['name']}: APT removal check failed: {detail}")
+            return False
+        hits = removal_hits_protected(simulation.stdout)
         if hits:
             log(f"  kept {feature['name']}: removing it would also remove {', '.join(hits)}")
             return False

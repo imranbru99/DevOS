@@ -172,6 +172,7 @@ chmod 1777 "${WORK_DIR}/tmp" "${WORK_DIR}/var/tmp" 2>/dev/null || true
 
 # 9. Build SquashFS on host
 echo "==> Step 7: Creating filesystem.squashfs with zstd compression..."
+python3 "${DEVOS_SRC}/build/verify-package-binaries.py" --root "${WORK_DIR}" --desktop
 rm -f "${ISO_DIR}/casper/filesystem.squashfs"
 mksquashfs "${WORK_DIR}" "${ISO_DIR}/casper/filesystem.squashfs" \
     -comp zstd -Xcompression-level 15 \
