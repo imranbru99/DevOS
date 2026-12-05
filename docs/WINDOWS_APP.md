@@ -1,10 +1,11 @@
 # Windows App on DevOS
 
 Windows App uses Microsoft's official web portal at https://windows.cloud.microsoft/.
-The launcher prefers Google Chrome, then Microsoft Edge or Chromium. Its normal
-launch uses the browser profile that registered Windows App. Setting
-`DEVOS_WINDOWS_APP_ISOLATED=1` selects a persistent profile under
-`~/.local/share/devos/windows-app/<browser>`.
+The launcher prefers installed Microsoft Edge, otherwise Chrome/Chromium, with a
+separate persistent user-data directory under
+`~/.local/share/devos/windows-app/<browser>`. This prevents reuse of the everyday
+browser process and profile. It does not eliminate system memory pressure, GPU
+driver failures, network failures, or remote Cloud PC problems.
 
 Cloud PC uses `window.open()` inside the portal. That stays in the Windows App
 window only when launch uses an installed PWA (`--app-id`) plus Chrome's
@@ -40,8 +41,9 @@ and does **not** prompt for the unofficial Flatpak client. Use
 Run `devos-windows-app --reminder` for the optional reminder companion. Opening a
 login page does not start its countdown; start reminders after connecting.
 
-The installed Chrome PWA keeps its native window identity, including Cloud PC
-popups. In windowed mode, use the title bar to minimize or close the local
-window. For a full-screen Cloud PC session, leave full screen from the session
-toolbar to bring the title bar back. Close and reopen Windows App after a launcher
-update.
+Taskbar identity: Chromium URL app windows on Wayland use
+`chrome-windows.cloud.microsoft__-Default`, independently of `--class`.
+The Windows App desktop entry matches that identity; the X11 launch class uses
+the same value. Historical hidden Chrome shortcuts must not claim this class.
+After an update, close and reopen Windows App to refresh its taskbar association.
+The persistent isolated profile is retained, including its existing sign-in data.
