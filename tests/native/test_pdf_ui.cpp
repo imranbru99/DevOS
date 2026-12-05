@@ -31,7 +31,8 @@ int main(int argc, char **argv)
     assert(app.styleSheet().contains(QStringLiteral("#141d2c")));
     assert(app.styleSheet().count(QStringLiteral("QToolTip { padding: 7px; }")) == 1);
     assert(readerTitle(QStringLiteral("Okular")) == QStringLiteral("DevOS PDF Reader"));
-    assert(readerTitle(QStringLiteral("Okular project notes")) == QStringLiteral("Okular project notes"));
+    assert(readerTitle(QStringLiteral("Okular project notes")) == QStringLiteral("Okular project notes — DevOS PDF Reader"));
+    assert(window.menuBar()->cornerWidget(Qt::TopLeftCorner));
     PdfPlugin plugin;
     qunsetenv("DEVOS_PDF_READER");
     assert(plugin.create(QStringLiteral("devospdf"), {}) == nullptr);

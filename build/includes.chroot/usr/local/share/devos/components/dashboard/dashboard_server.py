@@ -585,7 +585,7 @@ class DevOSDashboardHandler(SimpleHTTPRequestHandler):
                 "vscodium": ["devos-code"],
                 "code": ["devos-code"],
                 "browser": ["devos-browser"],
-                "pdf": ["okular"],
+                "pdf": ["devos-pdf", "okular"],
                 "notepad": ["kwrite"],
                 "settings": ["systemsettings"],
                 "dolphin": ["dolphin"],

@@ -5,6 +5,8 @@
 #include <QGenericPlugin>
 #include <QIcon>
 #include <QMainWindow>
+#include <QLabel>
+#include <QMenuBar>
 #include <QPalette>
 #include <QPointer>
 #include <QRegularExpression>
@@ -16,6 +18,8 @@ static QString readerTitle(QString title)
     if (title == QStringLiteral("Okular")) return QStringLiteral("DevOS PDF Reader");
     title.replace(QRegularExpression(QStringLiteral("(?: — | – | - )Okular$")),
                   QStringLiteral(" — DevOS PDF Reader"));
+    if (!title.isEmpty() && !title.endsWith(QStringLiteral(" — DevOS PDF Reader")))
+        title += QStringLiteral(" — DevOS PDF Reader");
     return title;
 }
 
@@ -29,6 +33,7 @@ static QString readerStyle(bool light)
     const QString edge = light ? "#dce3ed" : "#304057";
     return QStringLiteral(
         "QMainWindow { background: %3; }"
+        "QLabel#pdfBrand { color: %1; background: transparent; font-size: 14px; font-weight: 600; padding: 5px 20px 5px 8px; }"
         "QMenuBar { background: %3; color: %1; padding: 4px 8px; spacing: 3px; border: none; }"
         "QMenuBar::item { padding: 6px 11px; border-radius: 6px; background: transparent; }"
         "QMenuBar::item:selected { background: %5; }"
@@ -38,12 +43,12 @@ static QString readerStyle(bool light)
         "QToolButton:hover { background: %5; }"
         "QToolButton:checked { background: %5; color: %1; }"
         "QToolButton:disabled { color: %2; }"
+        "QToolButton::menu-button { background: transparent; border: none; width: 16px; }"
+        "QToolButton::menu-arrow { width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid %2; }"
         "QLineEdit, QSpinBox, QComboBox { background: %4; color: %1; border: 1px solid %6; border-radius: 6px; padding: 6px 9px; selection-background-color: #2563eb; selection-color: #ffffff; }"
         "QLineEdit:focus, QSpinBox:focus, QComboBox:focus { border-color: #2563eb; }"
         "QComboBox::drop-down { border: none; width: 22px; }"
         "QDockWidget::title { color: %2; background: %3; padding: 10px; }"
-        "QTabBar::tab { color: %2; padding: 9px 14px; background: %3; border: none; }"
-        "QTabBar::tab:selected { color: %1; background: %4; border-bottom: 2px solid #2563eb; }"
         "QMenu { color: %1; background: %4; border: 1px solid %6; padding: 6px; }"
         "QMenu::item { padding: 8px 30px 8px 12px; border-radius: 5px; }"
         "QMenu::item:selected { background: %5; }"
@@ -66,11 +71,12 @@ class PdfUi : public QObject {
         QTimer::singleShot(0, this, [this] {
             queued = false;
             const bool light = qApp->palette().color(QPalette::Window).lightness() > 128;
-            if (styledMode == int(light)) return;
             QScopedValueRollback<bool> guard(updating, true);
-            if (styledMode == -1) originalStyle = qApp->styleSheet();
-            styledMode = int(light);
-            qApp->setStyleSheet(originalStyle + readerStyle(light));
+            if (styledMode != int(light)) {
+                if (styledMode == -1) originalStyle = qApp->styleSheet();
+                styledMode = int(light);
+                qApp->setStyleSheet(originalStyle + readerStyle(light));
+            }
         });
     }
 public:
@@ -93,6 +99,12 @@ public:
             QApplication::setApplicationDisplayName(QStringLiteral("DevOS PDF Reader"));
             const auto title = readerTitle(window->windowTitle());
             if (title != window->windowTitle()) window->setWindowTitle(title);
+            auto *menu = window->menuBar();
+            if (!menu->cornerWidget(Qt::TopLeftCorner)) {
+                auto *brand = new QLabel(QStringLiteral("DevOS PDF Reader"), menu);
+                brand->setObjectName(QStringLiteral("pdfBrand"));
+                menu->setCornerWidget(brand, Qt::TopLeftCorner);
+            }
             const QIcon icon = QIcon::fromTheme(QStringLiteral("devos-pdf"));
             if (!icon.isNull()) window->setWindowIcon(icon);
         }

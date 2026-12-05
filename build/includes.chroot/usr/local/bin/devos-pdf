@@ -3,7 +3,7 @@ set -euo pipefail
 # Keep native PDF rendering, selection, annotations, accessibility and printing.
 plugin=/usr/local/lib/devos/pdf-plugins
 args=(--desktopfile devos-pdf --qwindowicon devos-pdf)
-if [ -f "$plugin/generic/libdevospdf.so" ]; then
+if [ "${DEVOS_PDF_UI:-on}" != off ] && [ -f "$plugin/generic/libdevospdf.so" ]; then
     export DEVOS_PDF_READER=1
     export QT_PLUGIN_PATH="$plugin${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
     args+=(--plugin devospdf)
