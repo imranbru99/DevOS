@@ -18,6 +18,8 @@ import re
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
+from devos_dialogs import polish_dialog
+
 # Prefer 8-digit hex before 6-digit so #RRGGBBAA is not truncated to #RRGGBB.
 COLOR = re.compile(
     r"#[0-9a-fA-F]{8}\b|#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|\b(?:white|black)\b|"
@@ -30,8 +32,6 @@ HEX8 = re.compile(r"#([0-9a-fA-F]{8})\b")
 # Canonical dark chrome. Light mode is derived; never ship light-only sheets
 # as the only source or dark mode will stay washed out.
 PREMIUM_CONTROLS_DARK = """
-QToolTip { background: #172135; color: #f8fafc; border: 1px solid #425574;
-    padding: 8px; border-radius: 6px; }
 QPushButton { border-radius: 8px; padding: 7px 14px; color: #f8fafc; }
 QPushButton:focus, QToolButton:focus { border: 2px solid #38bdf8; }
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QTextEdit, QPlainTextEdit {
@@ -43,21 +43,11 @@ QTextEdit:focus, QPlainTextEdit:focus { border: 2px solid #38bdf8; }
 QLineEdit::placeholder, QTextEdit::placeholder, QPlainTextEdit::placeholder {
     color: #94a3b8;
 }
-QComboBox QAbstractItemView {
-    background: #111827; color: #f8fafc;
-    selection-background-color: #1e3a5f; selection-color: #ffffff;
-}
 QLabel { color: #e2e8f0; }
 QCheckBox, QRadioButton { color: #e2e8f0; }
 QTabBar::tab { padding: 10px 16px; margin-right: 3px; color: #94a3b8; }
 QTabBar::tab:selected { border-bottom: 2px solid #38bdf8; color: #f8fafc; }
 QHeaderView::section { padding: 9px; background: #111827; color: #e2e8f0; }
-QMenu { background: #1e222a; color: #f8fafc; border: 1px solid #334155;
-    border-radius: 10px; padding: 6px; }
-QMenu::item { background: transparent; color: #f8fafc; padding: 8px 28px 8px 12px;
-    margin: 2px 4px; border-radius: 6px; }
-QMenu::item:selected { background: #1d4ed8; color: #ffffff; }
-QMenu::separator { height: 1px; background: #475569; margin: 5px 10px; }
 QStatusBar { padding: 4px; color: #94a3b8; }
 QScrollBar:vertical, QScrollBar:horizontal { background: transparent; }
 """
@@ -87,11 +77,6 @@ QMenuBar::item { background: SURFACE; color: INK; border: 1px solid EDGE;
     border-radius: 7px; margin: 3px 3px; padding: 5px 12px; }
 QMenuBar::item:selected { background: HOVER; color: INK; border-color: ACCENT; }
 QMenuBar::item:pressed { background: PRESSED; color: INK; border-color: ACCENT; }
-QMenu { background: SURFACE; color: INK; border: 1px solid EDGE; border-radius: 10px; padding: 6px; }
-QMenu::item { color: INK; padding: 8px 30px 8px 12px; border-radius: 6px; }
-QMenu::item:selected { background: PRESSED; color: INK; }
-QMenu::item:disabled { color: MUTED; }
-QMenu::separator { height: 1px; background: EDGE; margin: 5px 10px; }
 QToolButton#quickAction, QToolButton#gear, QToolBar QToolButton {
     background: SURFACE; color: INK; border: 1px solid EDGE;
     border-radius: 7px; padding: 5px 11px; margin: 2px; }
@@ -121,7 +106,62 @@ QPushButton#primary { background: #2563eb; color: #ffffff; border: 1px solid #25
 QPushButton#primary:hover { background: #1d4ed8; color: #ffffff; }
 QPushButton#primary:disabled { background: SURFACE; color: MUTED; border-color: EDGE; }
 """.replace("SURFACE", surface).replace("HOVER", hover).replace("PRESSED", pressed).replace(
-        "INK", ink).replace("MUTED", muted).replace("EDGE", edge).replace("ACCENT", accent)
+        "INK", ink).replace("MUTED", muted).replace("EDGE", edge).replace("ACCENT", accent) + popup_surfaces(mode)
+
+
+def popup_surfaces(mode: str) -> str:
+    light = mode in ("light", "mac-light")
+    colors = {
+        "surface": "#fbfcff" if light else "#182236",
+        "raised": "#f0f5fc" if light else "#202e46",
+        "selected": "#e1edfc" if light else "#2b4264",
+        "edge": "#d2def0" if light else "#3b4d68",
+        "ink": "#17263b" if light else "#f1f6ff",
+        "muted": "#55667e" if light else "#a9b9d0",
+        "accent": "#245dcc" if light else "#87baff",
+        "danger": "#a52542" if light else "#ffb3c1",
+        "danger_bg": "#fce9ef" if light else "#4b2a3d",
+    }
+    return """
+QMenu {{
+    background: {surface}; color: {ink}; border: 1px solid {edge};
+    border-radius: 12px; padding: 6px; font-size: 13px;
+}}
+QMenu::item {{
+    background: transparent; color: {ink}; border-radius: 7px;
+    padding: 7px 28px 7px 12px; margin: 1px 2px;
+}}
+QMenu::item:selected {{ background: {selected}; color: {ink}; }}
+QMenu::item:disabled {{ color: {muted}; }}
+QMenu::separator {{ height: 1px; background: {edge}; margin: 4px 7px; }}
+QWidget#explorerQuickActions {{
+    background: {raised}; border: 1px solid {edge}; border-radius: 9px;
+}}
+QToolButton[explorerQuickAction="true"] {{
+    background: transparent; color: {ink}; border: 1px solid transparent;
+    border-radius: 6px; padding: 4px 6px; font-size: 12px;
+}}
+QToolButton[explorerQuickAction="true"]:hover,
+QToolButton[explorerQuickAction="true"]:focus {{
+    background: {selected}; border-color: {accent};
+}}
+QToolButton[explorerQuickAction="true"]:pressed {{ background: {surface}; }}
+QToolButton[explorerQuickAction="true"][devosDestructive="true"]:hover,
+QToolButton[explorerQuickAction="true"][devosDestructive="true"]:focus {{
+    background: {danger_bg}; color: {danger}; border-color: {danger};
+}}
+QComboBox QAbstractItemView {{
+    background: {surface}; color: {ink}; border: 1px solid {edge};
+    border-radius: 8px; padding: 3px; outline: none;
+    selection-background-color: {selected}; selection-color: {ink};
+}}
+QComboBox QAbstractItemView::item {{ min-height: 25px; padding: 3px 6px; }}
+QComboBox QAbstractItemView::item:selected {{ border-radius: 5px; background: {selected}; color: {ink}; }}
+QToolTip {{
+    background: {surface}; color: {ink}; border: 1px solid {edge};
+    border-radius: 7px; padding: 5px 8px;
+}}
+""".format(**colors)
 
 
 PALETTE_DARK = {
@@ -465,6 +505,7 @@ class Appearance(QtCore.QObject):
         self.mode = current_mode()
         self.app_source = None
         self.app_rendered = None
+        self.app_mode = None
         self.watcher = QtCore.QFileSystemWatcher(self)
         self.debounce = QtCore.QTimer(self)
         self.debounce.setSingleShot(True)
@@ -489,8 +530,12 @@ class Appearance(QtCore.QObject):
         if source is None or current != rendered:
             source = current
         result = adapt_stylesheet(source, self.mode) if source else source
-        if source and "{" in source and widget.isWindow():
+        if isinstance(widget, QtWidgets.QMenu):
+            result += popup_surfaces(self.mode)
+        elif source and "{" in source and widget.isWindow():
             result += control_affordances(self.mode)
+        if isinstance(widget, QtWidgets.QDialog):
+            result += polish_dialog(widget, self.mode)
         widget.setProperty("_devosSourceStyle", source)
         widget.setProperty("_devosRenderedStyle", result)
         if current != result:
@@ -498,6 +543,8 @@ class Appearance(QtCore.QObject):
 
     def sync_app(self) -> None:
         current = self.app.styleSheet()
+        if current == self.app_rendered and self.mode == self.app_mode:
+            return
         if self.app_source is None or current != self.app_rendered:
             # Strip previously injected premium controls before re-wrapping.
             raw = (current or "").split("/* DevOS semantic control affordances */", 1)[0]
@@ -506,6 +553,7 @@ class Appearance(QtCore.QObject):
             self.app_source = raw
         source = PREMIUM_CONTROLS_DARK + (self.app_source or "")
         result = adapt_stylesheet(source, self.mode) + control_affordances(self.mode)
+        self.app_mode = self.mode
         self.app_rendered = result
         if current != result:
             self.app.setStyleSheet(result)
@@ -532,6 +580,8 @@ class Appearance(QtCore.QObject):
         if not isinstance(widget, QtWidgets.QWidget):
             return False
         et = event.type()
+        if et == QtCore.QEvent.Polish and isinstance(widget, QtWidgets.QMenu):
+            widget.setAttribute(QtCore.Qt.WA_TranslucentBackground)
         if et == QtCore.QEvent.Show or (
             et == QtCore.QEvent.StyleChange and widget.isVisible()
         ):

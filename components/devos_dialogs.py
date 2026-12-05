@@ -1,54 +1,78 @@
-"""Shared presentation for DevOS Qt dialogs; authentication remains with Polkit."""
-from PyQt5 import QtCore, QtGui, QtWidgets
+"""Shared presentation for stock Qt prompts and file dialogs."""
+from PyQt5 import QtCore, QtWidgets
 
 
-class DialogStyle(QtCore.QObject):
-    def eventFilter(self, widget, event):
-        if event.type() == QtCore.QEvent.Show and isinstance(widget, (QtWidgets.QMessageBox, QtWidgets.QInputDialog)):
-            if not widget.property('devosDialogStyled'):
-                widget.setProperty('devosDialogStyled', True)
-                dark = widget.palette().color(QtGui.QPalette.Window).lightness() < 128
-                # Most branded apps use a dark stylesheet rather than a dark palette.
-                dark = dark or bool(widget.parentWidget() and '#080d1a' in widget.parentWidget().styleSheet())
-                bg, fg, panel, border = ('#101828', '#edf3fc', '#1e2d43', '#34465f') if dark else ('#f7f9fd', '#172438', '#e8eef7', '#b9c8da')
-                widget.setStyleSheet('''
-                    QDialog { background: %s; color: %s; font-family: "Inter", "Noto Sans"; font-size: 11pt; }
-                    QLabel { background: transparent; color: %s; padding: 6px 2px; }
-                    QPushButton { min-height: 28px; min-width: 86px; padding: 6px 16px;
-                        border-radius: 9px; border: 1px solid %s; background: %s; color: %s; }
-                    QPushButton:hover { border-color: #38bdf8; }
-                    QPushButton:focus { border: 2px solid #38bdf8; }
-                    QPushButton:default { border: 2px solid #38bdf8; }
-                    QPushButton[devosDestructive="true"] { background: #a52c40; color: white; border-color: #d75a6c; }
-                    QPushButton[devosDestructive="true"]:hover { background: #bf354b; }
-                    QLineEdit, QTextEdit { padding: 10px; border: 1px solid %s; border-radius: 8px; background: %s; color: %s; }
-                    QLineEdit:focus { border: 2px solid #38bdf8; }
-                ''' % (bg, fg, fg, border, panel, fg, border, panel, fg))
-                screen = widget.screen() or QtWidgets.QApplication.primaryScreen()
-                available = screen.availableGeometry().width() - 48 if screen else 600
-                widget.setMinimumWidth(min(580, available))
-                for button in widget.findChildren(QtWidgets.QPushButton):
-                    width = max(110, len(button.text().replace('&', '')) * 9 + 16)
-                    # Keep dialog button colors — only size, never wipe the themed sheet.
-                    button.setMinimumWidth(width)
-                    button.setMinimumHeight(44)
-                if widget.layout():
-                    widget.layout().setContentsMargins(24, 20, 24, 20)
-                    widget.layout().setSpacing(14)
-                if isinstance(widget, QtWidgets.QMessageBox):
-                    for label in widget.findChildren(QtWidgets.QLabel):
-                        if label.objectName() in ('qt_msgbox_label', 'qt_msgbox_informativelabel'):
-                            label.setWordWrap(True)
-                            label.setMaximumWidth(520)
-                            label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse | QtCore.Qt.LinksAccessibleByMouse)
-                widget.setWindowIcon(QtWidgets.QApplication.windowIcon())
-        return False
+def polish_dialog(widget, mode):
+    custom = widget.property("devosCompactDialog") is True
+    compact = isinstance(widget, (QtWidgets.QMessageBox, QtWidgets.QInputDialog, QtWidgets.QProgressDialog))
+    if not custom and not compact and not isinstance(widget, QtWidgets.QFileDialog):
+        return ""
+
+    if compact and not widget.property("devosDialogStyled"):
+        widget.setProperty("devosDialogStyled", True)
+        if widget.layout():
+            widget.layout().setContentsMargins(22, 18, 22, 18)
+            widget.layout().setSpacing(12)
+        if isinstance(widget, QtWidgets.QMessageBox):
+            for label in widget.findChildren(QtWidgets.QLabel):
+                if label.objectName() in ("qt_msgbox_label", "qt_msgbox_informativelabel"):
+                    label.setTextInteractionFlags(
+                        label.textInteractionFlags() | QtCore.Qt.TextSelectableByMouse
+                    )
+    light = mode in ("light", "mac-light")
+    surface, field, panel, ink, muted, edge, focus = (
+        ("#f8faff", "#ffffff", "#edf3fb", "#17263b", "#55667e", "#ccdaed", "#245dcc")
+        if light else
+        ("#141e30", "#10192a", "#202e46", "#f1f6ff", "#a9b9d0", "#3b4d68", "#87baff")
+    )
+    # Scope the rules so a dialog's child menus keep the shared popup style.
+    if custom:
+        selector = 'QDialog[devosCompactDialog="true"]'
+    else:
+        selector = next(cls.__name__ for cls in (
+            QtWidgets.QMessageBox, QtWidgets.QInputDialog, QtWidgets.QProgressDialog, QtWidgets.QFileDialog
+        ) if isinstance(widget, cls))
+    return f"""
+{selector} {{ background: {surface}; color: {ink}; }}
+{selector} QLabel {{ background: transparent; color: {ink}; }}
+{selector} QLabel#compactHeading {{ font-size: 16px; font-weight: 600; }}
+{selector} QLabel#compactHint {{ color: {muted}; }}
+{selector} QLabel#qt_msgbox_label {{ font-weight: 600; }}
+{selector} QLabel#qt_msgbox_informativelabel {{ color: {muted}; }}
+{selector} QPushButton {{
+    background: {panel}; color: {ink}; border: 1px solid {edge};
+    border-radius: 8px; padding: 6px 13px; min-height: 22px;
+}}
+{selector} QPushButton:hover, {selector} QPushButton:focus {{ border-color: {focus}; }}
+{selector} QPushButton:default {{
+    background: #245dcc; color: #ffffff; border-color: #245dcc; font-weight: 600;
+}}
+{selector} QPushButton:default:hover, {selector} QPushButton:default:focus {{
+    background: #194eaf; border-color: {focus};
+}}
+{selector} QPushButton:pressed {{ background: {field}; }}
+{selector} QPushButton:default:pressed {{ background: #133f8f; }}
+{selector} QPushButton:disabled {{ background: {surface}; color: {muted}; border-color: {edge}; }}
+{selector} QPushButton[devosDestructive="true"] {{
+    background: #a52542; color: #ffffff; border-color: #a52542;
+}}
+{selector} QPushButton[devosDestructive="true"]:hover,
+{selector} QPushButton[devosDestructive="true"]:focus {{ background: #8e2038; border-color: {focus}; }}
+{selector} QLineEdit, {selector} QComboBox, {selector} QPlainTextEdit, {selector} QTextEdit {{
+    background: {field}; color: {ink}; border: 1px solid {edge};
+    border-radius: 7px; padding: 6px 9px; selection-background-color: #245dcc;
+}}
+{selector} QLineEdit:focus, {selector} QComboBox:focus, {selector} QPlainTextEdit:focus,
+{selector} QTextEdit:focus {{ border-color: {focus}; }}
+{selector} QProgressBar {{
+    background: {panel}; color: {ink}; border: 1px solid {edge};
+    border-radius: 5px; min-height: 8px; text-align: center;
+}}
+{selector} QProgressBar::chunk {{ background: {focus}; border-radius: 4px; }}
+"""
 
 
 def install(app):
-    """Install once per application without changing dialog results or safe defaults."""
+    """Compatibility entry point for apps that install dialog styling directly."""
     from devos_appearance import install as install_appearance
     install_appearance(app)
-    if not hasattr(app, '_devos_dialog_style'):
-        app._devos_dialog_style = DialogStyle(app)
-        app.installEventFilter(app._devos_dialog_style)

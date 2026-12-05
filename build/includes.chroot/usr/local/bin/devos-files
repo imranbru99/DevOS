@@ -78,6 +78,7 @@ try:
         QComboBox,
         QDialog,
         QFileDialog,
+        QFormLayout,
         QFrame,
         QGridLayout,
         QGroupBox,
@@ -111,6 +112,7 @@ try:
         QTabWidget,
         QTextEdit,
         QToolButton,
+        QWidgetAction,
         QTreeWidget,
         QTreeWidgetItem,
         QVBoxLayout,
@@ -824,53 +826,107 @@ def get_win_icon(name, size=32):
     return icon
 
 
-EXPLORER_MENU_STYLE = """
-QMenu {
-    background: #1e222a;
-    color: #f8fafc;
-    border: 1px solid #334155;
-    border-radius: 10px;
-    padding: 6px;
-}
-QMenu::item {
-    background: transparent;
-    color: #f8fafc;
-    padding: 8px 32px 8px 12px;
-    margin: 2px 4px;
-    border-radius: 6px;
-    font-size: 13px;
-}
-QMenu::item:selected {
-    background: #1d4ed8;
-    color: #ffffff;
-}
-QMenu::item:disabled {
-    color: #64748b;
-}
-QMenu::separator {
-    height: 1px;
-    background: #475569;
-    margin: 5px 10px;
-}
-"""
-
-
 def make_menu(parent=None):
-    """Right-click and toolbar menus. Own sheet so the popup is not the same color as the folder."""
-    menu = QMenu(parent)
-    return polish_menu(menu)
+    return polish_menu(QMenu(parent))
 
 
 def polish_menu(menu):
-    """Style a menu that already exists. Toolbar buttons pass their menu here."""
-    if menu is None:
-        return menu
-    menu.setObjectName("explorerMenu")
-    menu.setAttribute(Qt.WA_StyledBackground, True)
-    if menu.minimumWidth() < 180:
-        menu.setMinimumWidth(220)
-    menu.setStyleSheet(EXPLORER_MENU_STYLE)
+    menu.setMinimumWidth(max(212, menu.minimumWidth()))
     return menu
+
+
+class ExplorerQuickActions(QWidget):
+    """A row of file commands inside a native keyboard-navigable QMenu."""
+
+    def __init__(self, menu, cut, copy, rename, delete):
+        super().__init__(menu)
+        self.setObjectName("explorerQuickActions")
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.menu = menu
+        self.buttons = []
+        self.shortcuts = (
+            (QKeySequence.Cut, cut),
+            (QKeySequence.Copy, copy),
+        )
+        self.rename = rename
+        self.delete = delete
+        row = QHBoxLayout(self)
+        row.setContentsMargins(4, 3, 4, 3)
+        row.setSpacing(2)
+        for name, label, shortcut, command in (
+            ("cut", "Cut", "Ctrl+X", cut),
+            ("copy", "Copy", "Ctrl+C", copy),
+            ("rename", "Rename", "F2", rename),
+            ("delete", "Delete", "Delete", delete),
+        ):
+            button = QToolButton(self)
+            button.setProperty("explorerQuickAction", True)
+            button.setProperty("devosDestructive", name == "delete")
+            button.setText(label)
+            button.setToolTip(f"{label} ({shortcut})" if shortcut != label else label)
+            button.setAccessibleName(label)
+            button.setIcon(get_win_icon(name, 20))
+            button.setIconSize(QSize(20, 20))
+            button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            button.setFocusPolicy(Qt.StrongFocus)
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.installEventFilter(self)
+            button.clicked.connect(lambda checked=False, run=command: self.run_command(run))
+            self.buttons.append(button)
+            row.addWidget(button, 1)
+
+        self.action = QWidgetAction(menu)
+        self.action.setDefaultWidget(self)
+        menu.addAction(self.action)
+        menu.installEventFilter(self)
+
+    def run_command(self, command):
+        self.menu.close()
+        command()
+
+    def eventFilter(self, widget, event):
+        if event.type() != QEvent.KeyPress:
+            return False
+        key = event.key()
+        for shortcut, command in self.shortcuts:
+            if event.matches(shortcut):
+                self.run_command(command)
+                return True
+        if event.modifiers() == Qt.NoModifier and key in (Qt.Key_F2, Qt.Key_Delete):
+            self.run_command(self.rename if key == Qt.Key_F2 else self.delete)
+            return True
+        if widget is self.menu:
+            if key not in (Qt.Key_Tab, Qt.Key_Backtab):
+                return False
+            self.menu.setActiveAction(self.action)
+            self.buttons[-1 if key == Qt.Key_Backtab else 0].setFocus(Qt.TabFocusReason)
+            return True
+
+        index = self.buttons.index(widget)
+        if key in (Qt.Key_Left, Qt.Key_Right):
+            direction = -1 if key == Qt.Key_Left else 1
+            self.buttons[(index + direction) % len(self.buttons)].setFocus(Qt.TabFocusReason)
+        elif key in (Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Down, Qt.Key_Up):
+            direction = -1 if key in (Qt.Key_Backtab, Qt.Key_Up) else 1
+            next_index = index + direction
+            if key in (Qt.Key_Tab, Qt.Key_Backtab) and 0 <= next_index < len(self.buttons):
+                self.buttons[next_index].setFocus(Qt.TabFocusReason)
+            else:
+                self.menu.setFocus(Qt.TabFocusReason)
+                actions = self.menu.actions()
+                if direction < 0:
+                    actions.reverse()
+                self.menu.setActiveAction(next(
+                    action for action in actions
+                    if action is not self.action and not action.isSeparator() and action.isEnabled()
+                ))
+        elif key in (Qt.Key_Return, Qt.Key_Enter):
+            widget.click()
+        elif key == Qt.Key_Escape:
+            self.menu.close()
+        else:
+            return False
+        return True
 
 
 def format_bytes(num):
@@ -1468,69 +1524,7 @@ def prompt_name_dialog(parent, title: str, label: str, initial: str,
     dlg.setAttribute(Qt.WA_StyledBackground, True)
     icon_name = "folder" if "folder" in (title or "").lower() else "file-doc"
     dlg.setWindowIcon(get_win_icon(icon_name, 32))
-    # Dark source. DevOS light mode rewrites these colors when the window opens.
-    dlg.setStyleSheet("""
-        QDialog#namePrompt {
-            background: #0c131f;
-            color: #f1f5f9;
-            font-family: 'Segoe UI', 'Inter', sans-serif;
-        }
-        QLabel#nameHeading {
-            color: #f8fafc;
-            font-size: 16px;
-            font-weight: 600;
-            background: transparent;
-        }
-        QLabel#nameLabel {
-            color: #94a3b8;
-            font-size: 12px;
-            background: transparent;
-        }
-        QLineEdit#nameField {
-            background: #0f1525;
-            color: #f8fafc;
-            border: 1px solid #334155;
-            border-radius: 8px;
-            padding: 8px 12px;
-            min-height: 22px;
-            font-size: 14px;
-        }
-        QLineEdit#nameField:focus {
-            border: 2px solid #38bdf8;
-            padding: 7px 11px;
-        }
-        QPushButton#nameCancel {
-            background: #172135;
-            color: #f1f5f9;
-            border: 1px solid #334155;
-            border-radius: 8px;
-            min-height: 36px;
-            min-width: 104px;
-            padding: 0 16px;
-            font-size: 13px;
-            font-weight: 600;
-        }
-        QPushButton#nameCancel:hover { background: #1e293b; }
-        QPushButton#nameCancel:pressed { background: #0f172a; }
-        QPushButton#nameOk {
-            background: #1d4ed8;
-            color: #ffffff;
-            border: 1px solid #1e40af;
-            border-radius: 8px;
-            min-height: 36px;
-            min-width: 104px;
-            padding: 0 16px;
-            font-size: 13px;
-            font-weight: 600;
-        }
-        QPushButton#nameOk:hover { background: #1e40af; }
-        QPushButton#nameOk:pressed { background: #1e3a8a; }
-        QPushButton#nameOk:disabled {
-            background: #1e293b;
-            color: #64748b;
-            border-color: #334155;
-        }
-    """)
+    dlg.setProperty("devosCompactDialog", True)
     layout = QVBoxLayout(dlg)
     layout.setContentsMargins(22, 18, 22, 18)
     layout.setSpacing(14)
@@ -1544,9 +1538,9 @@ def prompt_name_dialog(parent, title: str, label: str, initial: str,
     titles = QVBoxLayout()
     titles.setSpacing(2)
     heading = QLabel(title)
-    heading.setObjectName("nameHeading")
+    heading.setObjectName("compactHeading")
     hint = QLabel(label)
-    hint.setObjectName("nameLabel")
+    hint.setObjectName("compactHint")
     titles.addWidget(heading)
     titles.addWidget(hint)
     header.addLayout(titles, 1)
@@ -1554,6 +1548,7 @@ def prompt_name_dialog(parent, title: str, label: str, initial: str,
 
     edit = QLineEdit(initial)
     edit.setObjectName("nameField")
+    hint.setBuddy(edit)
     edit.setClearButtonEnabled(True)
     edit.setContextMenuPolicy(Qt.CustomContextMenu)
     layout.addWidget(edit)
@@ -1796,7 +1791,7 @@ def compress_paths(paths: list, archive_type: str = "zip", destination_path: str
 
 
 class ExtractDialog(QDialog):
-    """Windows 11-style 'Extract Compressed (Zipped) Folders' dialog."""
+    """Choose where to extract an archive."""
     def __init__(self, archive_path, parent=None):
         super().__init__(parent)
         self.archive_path = archive_path
@@ -1804,71 +1799,23 @@ class ExtractDialog(QDialog):
         parent_dir = os.path.dirname(archive_path)
         default_dest = os.path.join(parent_dir, stem)
 
-        self.setWindowTitle("Extract Compressed (Zipped) Folders")
+        self.setWindowTitle("Extract archive")
         self.setWindowIcon(get_win_icon("file-archive", 32))
         self.resize(520, 220)
-        self.setStyleSheet("""
-            QDialog {
-                background: #0c131f;
-                color: #ffffff;
-                font-family: 'Segoe UI', 'Noto Sans', sans-serif;
-            }
-            QLabel {
-                color: #ffffff;
-            }
-            QLineEdit {
-                background: #2d2d2d;
-                color: #ffffff;
-                border: 1px solid #454545;
-                border-radius: 4px;
-                padding: 6px 10px;
-                font-size: 13px;
-            }
-            QLineEdit:focus {
-                border: 1px solid #0078d4;
-            }
-            QPushButton {
-                background: #2d2d2d;
-                color: #ffffff;
-                border: 1px solid #454545;
-                border-radius: 4px;
-                padding: 6px 16px;
-                font-size: 13px;
-            }
-            QPushButton:hover {
-                background: #383838;
-                border-color: #555555;
-            }
-            QPushButton#primary {
-                background: #0078d4;
-                border: 1px solid #0078d4;
-                color: #ffffff;
-                font-weight: 600;
-            }
-            QPushButton#primary:hover {
-                background: #106ebe;
-            }
-            QCheckBox {
-                color: #cccccc;
-                spacing: 8px;
-            }
-        """)
+        self.setProperty("devosCompactDialog", True)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(14)
 
-        header = QLabel("Select a Destination and Extract Files")
-        header.setStyleSheet("font-size: 15px; font-weight: 600; color: #ffffff;")
+        header = QLabel("Extract to a folder")
+        header.setObjectName("compactHeading")
         layout.addWidget(header)
-
-        sub = QLabel("Files will be extracted to this folder:")
-        sub.setStyleSheet("color: #9e9e9e; font-size: 12.5px;")
-        layout.addWidget(sub)
 
         path_box = QHBoxLayout()
         path_box.setSpacing(8)
         self.dest_edit = QLineEdit(default_dest)
+        self.dest_edit.setAccessibleName("Destination folder")
         path_box.addWidget(self.dest_edit, 1)
 
         browse_btn = QPushButton("Browse…")
@@ -1887,13 +1834,14 @@ class ExtractDialog(QDialog):
         btn_row.setSpacing(10)
 
         self.extract_btn = QPushButton("Extract")
-        self.extract_btn.setObjectName("primary")
+        self.extract_btn.setDefault(True)
         self.extract_btn.clicked.connect(self.accept)
-        btn_row.addWidget(self.extract_btn)
 
         cancel_btn = QPushButton("Cancel")
+        cancel_btn.setAutoDefault(False)
         cancel_btn.clicked.connect(self.reject)
         btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(self.extract_btn)
 
         layout.addLayout(btn_row)
 
@@ -1911,7 +1859,7 @@ class ExtractDialog(QDialog):
 
 
 class CompressDialog(QDialog):
-    """Windows 11 / 7-Zip style 'Add to Archive' dialog."""
+    """Choose the name and format for a compressed archive."""
     def __init__(self, target_paths: list, parent=None):
         super().__init__(parent)
         self.target_paths = target_paths
@@ -1922,73 +1870,49 @@ class CompressDialog(QDialog):
             base = base + "_files"
         self.default_name = base
 
-        self.setWindowTitle("Add to Archive")
+        self.setWindowTitle("Create archive")
         self.setWindowIcon(get_win_icon("file-archive", 32))
         self.resize(480, 230)
-        self.setStyleSheet("""
-            QDialog {
-                background: #0c131f;
-                color: #ffffff;
-                font-family: 'Segoe UI', 'Noto Sans', sans-serif;
-            }
-            QLabel { color: #ffffff; }
-            QLineEdit, QComboBox {
-                background: #2d2d2d;
-                border: 1px solid #404040;
-                border-radius: 4px;
-                padding: 6px 10px;
-                color: #ffffff;
-            }
-            QPushButton {
-                background: #333333;
-                border: 1px solid #404040;
-                border-radius: 4px;
-                padding: 6px 16px;
-                color: #ffffff;
-            }
-            QPushButton:hover { background: #404040; }
-            QPushButton#primaryBtn {
-                background: #0078d4;
-                border-color: #0078d4;
-            }
-            QPushButton#primaryBtn:hover { background: #106ebe; }
-        """)
+        self.setProperty("devosCompactDialog", True)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(14)
 
-        lbl = QLabel("Create a compressed archive from selected item(s):")
+        lbl = QLabel("Archive name and format")
+        lbl.setObjectName("compactHeading")
         layout.addWidget(lbl)
 
-        # Name row
-        name_layout = QHBoxLayout()
-        name_layout.addWidget(QLabel("Archive name:"))
+        fields = QFormLayout()
+        fields.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        fields.setHorizontalSpacing(14)
+        fields.setVerticalSpacing(9)
+        name_label = QLabel("&Name")
         self.name_edit = QLineEdit(f"{self.default_name}.zip")
-        name_layout.addWidget(self.name_edit)
-        layout.addLayout(name_layout)
+        name_label.setBuddy(self.name_edit)
+        fields.addRow(name_label, self.name_edit)
 
-        # Format row
-        fmt_layout = QHBoxLayout()
-        fmt_layout.addWidget(QLabel("Archive format:"))
+        format_label = QLabel("&Format")
         self.fmt_combo = QComboBox()
+        format_label.setBuddy(self.fmt_combo)
         self.fmt_combo.addItems(["ZIP (.zip)", "7-Zip (.7z)"])
         self.fmt_combo.currentIndexChanged.connect(self._on_format_changed)
-        fmt_layout.addWidget(self.fmt_combo)
-        layout.addLayout(fmt_layout)
+        fields.addRow(format_label, self.fmt_combo)
+        layout.addLayout(fields)
 
         layout.addStretch()
 
         # Buttons
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
-        self.ok_btn = QPushButton("OK")
-        self.ok_btn.setObjectName("primaryBtn")
+        self.ok_btn = QPushButton("Create")
+        self.ok_btn.setDefault(True)
         self.ok_btn.clicked.connect(self.accept)
         cancel_btn = QPushButton("Cancel")
+        cancel_btn.setAutoDefault(False)
         cancel_btn.clicked.connect(self.reject)
-        btn_layout.addWidget(self.ok_btn)
         btn_layout.addWidget(cancel_btn)
+        btn_layout.addWidget(self.ok_btn)
         layout.addLayout(btn_layout)
 
     def _on_format_changed(self, idx):
@@ -3475,18 +3399,18 @@ class DrivePieWidget(QWidget):
 
 PROPERTIES_STYLE = """
 QDialog#propDialog {
-    background: #0c131f;
+    background: #141e30;
     color: #f1f5f9;
-    font-family: 'Segoe UI', 'Inter', sans-serif;
+    font-family: 'Inter', 'Noto Sans', sans-serif;
 }
 QTabWidget::pane {
-    border: 1px solid #334155;
-    border-radius: 10px;
-    background: #111827;
+    border: 1px solid #3b4d68;
+    border-radius: 12px;
+    background: #182236;
     top: -1px;
 }
 QTabBar::tab {
-    background: #172135;
+    background: #202e46;
     color: #94a3b8;
     border: 1px solid #334155;
     border-bottom: none;
@@ -3497,7 +3421,7 @@ QTabBar::tab {
     font-size: 13px;
 }
 QTabBar::tab:selected {
-    background: #111827;
+    background: #2b4264;
     color: #f8fafc;
     font-weight: 600;
     border-top: 2px solid #38bdf8;
@@ -3561,21 +3485,21 @@ def polish_properties_dialog(dialog):
 # drew OK, Cancel, and Apply as plain text.
 _PROP_BTN_SECONDARY = """
 QPushButton {
-    background: #ffffff;
-    color: #0f172a;
-    border: 1px solid #94a3b8;
+    background: #202e46;
+    color: #f1f6ff;
+    border: 1px solid #3b4d68;
     border-radius: 8px;
     min-height: 36px;
     padding: 0 16px;
     font-size: 13px;
     font-weight: 600;
 }
-QPushButton:hover { background: #f1f5f9; border-color: #64748b; }
-QPushButton:disabled { background: #f8fafc; color: #94a3b8; border-color: #e2e8f0; }
+QPushButton:hover, QPushButton:focus { background: #2b4264; border-color: #87baff; }
+QPushButton:disabled { background: #182236; color: #a9b9d0; border-color: #3b4d68; }
 """
 _PROP_BTN_PRIMARY = """
 QPushButton {
-    background: #1d4ed8;
+    background: #245dcc;
     color: #ffffff;
     border: none;
     border-radius: 8px;
@@ -3584,8 +3508,9 @@ QPushButton {
     font-size: 13px;
     font-weight: 600;
 }
-QPushButton:hover { background: #1e40af; }
-QPushButton:pressed { background: #1e3a8a; }
+QPushButton:hover { background: #194eaf; }
+QPushButton:focus { border: 1px solid #87baff; }
+QPushButton:pressed { background: #133f8f; }
 """
 
 
@@ -5967,33 +5892,6 @@ class WindowsFileExplorer(QMainWindow):
                 font-size: 12px;
                 padding: 2px 10px;
             }
-            QMenu {
-                background: #1e222a;
-                color: #f8fafc;
-                border: 1px solid #334155;
-                border-radius: 10px;
-                padding: 6px;
-            }
-            QMenu::item {
-                background: transparent;
-                padding: 8px 32px 8px 12px;
-                border-radius: 6px;
-                color: #f8fafc;
-                font-size: 13px;
-                margin: 2px 4px;
-            }
-            QMenu::item:selected {
-                background: #1d4ed8;
-                color: #ffffff;
-            }
-            QMenu::item:disabled {
-                color: #64748b;
-            }
-            QMenu::separator {
-                height: 1px;
-                background: #475569;
-                margin: 5px 10px;
-            }
             QTabWidget#propTabs::pane {
                 border: 1px solid #2d3340;
                 border-radius: 6px;
@@ -7252,25 +7150,12 @@ class WindowsFileExplorer(QMainWindow):
     def _on_table_item_double_clicked(self, item):
         row = item.row()
         name_item = self.table_view.item(row, 0)
-        target = name_item.data(Qt.UserRole)
-        is_dir = name_item.data(Qt.UserRole + 1)
-        if self.is_in_recycle_bin():
-            self._prompt_trash_item_action(target)
-            return
-        if is_dir:
-            if self._settings.get("new_window", False) and not self._picker_mode:
-                open_in_new_window(target)
-            else:
-                self.navigate_to(target)
-        else:
-            if self._picker_mode:
-                self._on_picker_accept_paths([target])
-            else:
-                open_file_with_default(target)
+        self._open_item(name_item.data(Qt.UserRole), name_item.data(Qt.UserRole + 1))
 
     def _on_list_item_double_clicked(self, item):
-        target = item.data(Qt.UserRole)
-        is_dir = item.data(Qt.UserRole + 1)
+        self._open_item(item.data(Qt.UserRole), item.data(Qt.UserRole + 1))
+
+    def _open_item(self, target, is_dir):
         if self.is_in_recycle_bin():
             self._prompt_trash_item_action(target)
             return
@@ -8231,6 +8116,14 @@ class WindowsFileExplorer(QMainWindow):
     def _show_folder_context_menu(self, path, global_pos, is_pinned=False):
         """Generic Windows folder context menu."""
         menu = make_menu(self)
+        ExplorerQuickActions(
+            menu,
+            lambda: self._set_clipboard("cut", [path]),
+            lambda: self._set_clipboard("copy", [path]),
+            lambda: self.action_rename_path(path),
+            lambda: self._delete_paths([path]),
+        )
+        menu.addSeparator()
         act_open = menu.addAction(get_win_icon("folder", 18), "Open")
         act_open.triggered.connect(lambda: self.navigate_to(path))
         act_new_win = menu.addAction("Open in new window")
@@ -8243,22 +8136,12 @@ class WindowsFileExplorer(QMainWindow):
             act_pin = menu.addAction("Pin to Quick access")
             act_pin.triggered.connect(lambda: self.pin_to_quick_access(path))
 
-        act_term = menu.addAction("Open in Terminal")
+        act_term = menu.addAction(get_win_icon("terminal", 16), "Open in Terminal")
         act_term.triggered.connect(lambda: open_in_terminal(path))
         menu.addSeparator()
-        act_cut = menu.addAction("Cut")
-        act_cut.triggered.connect(lambda: self._set_clipboard("cut", [path]))
-        act_copy = menu.addAction("Copy")
-        act_copy.triggered.connect(lambda: self._set_clipboard("copy", [path]))
         act_copy_path = menu.addAction(get_win_icon("copy-path", 16), "Copy as path")
         act_copy_path.triggered.connect(lambda: self.action_copy_path(path))
-        menu.addSeparator()
-        act_del = menu.addAction("Delete")
-        act_del.triggered.connect(lambda: self._delete_paths([path]))
-        act_rename = menu.addAction("Rename")
-        act_rename.triggered.connect(lambda: self.action_rename_path(path))
-        menu.addSeparator()
-        act_props = menu.addAction("Properties")
+        act_props = menu.addAction(get_win_icon("properties", 16), "Properties")
         act_props.triggered.connect(lambda: self.show_properties(path))
         polish_menu(menu).exec_(global_pos)
 
@@ -8430,11 +8313,15 @@ class WindowsFileExplorer(QMainWindow):
             target = paths[0]
             is_dir = os.path.isdir(target)
 
-            act_open = menu.addAction("Open")
-            act_open.triggered.connect(lambda: self._on_table_item_double_clicked(self.table_view.selectedItems()[0]))
+            ExplorerQuickActions(menu, self.action_cut, self.action_copy, self.action_rename, self.action_delete)
+            menu.addSeparator()
+            act_open = menu.addAction(get_icon_for_file(target, is_dir, 16), "Open")
+            act_open.triggered.connect(lambda: self._open_item(target, is_dir))
+            act_new_win = menu.addAction("Open in new window")
+            act_new_win.triggered.connect(lambda: open_in_new_window(target))
+            menu.addSeparator()
 
             if is_archive_file(target):
-                menu.addSeparator()
                 stem = get_archive_stem(target)
                 act_ext_all = menu.addAction(get_win_icon("file-archive", 16), "Extract All…")
                 act_ext_all.triggered.connect(lambda _, t=target: self.action_extract_dialog(t))
@@ -8444,14 +8331,7 @@ class WindowsFileExplorer(QMainWindow):
 
                 act_ext_folder = menu.addAction(f"Extract to {stem}/")
                 act_ext_folder.triggered.connect(lambda _, t=target: self.action_extract_to_subfolder(t))
-                menu.addSeparator()
-
-            act_new_win = menu.addAction("Open in new window")
-            act_new_win.triggered.connect(lambda: open_in_new_window(target))
-
-            menu.addSeparator()
-
-            # Windows 11 & 7-Zip Style Compression Menu
+            # Archive actions share one section.
             act_comp_zip = menu.addAction(get_win_icon("file-archive", 16), "Compress to ZIP file")
             act_comp_zip.triggered.connect(lambda _, p=paths: self.action_compress_zip(p))
 
@@ -8488,22 +8368,12 @@ class WindowsFileExplorer(QMainWindow):
                     act_pin = menu.addAction("Pin to Quick access")
                     act_pin.triggered.connect(lambda: self.pin_to_quick_access(target))
 
-            act_term = menu.addAction("Open in Terminal")
+            act_term = menu.addAction(get_win_icon("terminal", 16), "Open in Terminal")
             act_term.triggered.connect(lambda: open_in_terminal(target))
             menu.addSeparator()
-            act_cut = menu.addAction("Cut")
-            act_cut.triggered.connect(self.action_cut)
-            act_copy = menu.addAction("Copy")
-            act_copy.triggered.connect(self.action_copy)
             act_copy_path = menu.addAction(get_win_icon("copy-path", 16), "Copy as path\tCtrl+Shift+C")
             act_copy_path.triggered.connect(self.action_copy_path)
-            menu.addSeparator()
-            act_rename = menu.addAction("Rename")
-            act_rename.triggered.connect(self.action_rename)
-            act_del = menu.addAction("Delete")
-            act_del.triggered.connect(self.action_delete)
-            menu.addSeparator()
-            act_props = menu.addAction("Properties")
+            act_props = menu.addAction(get_win_icon("properties", 16), "Properties")
             act_props.triggered.connect(lambda: self.show_properties(target))
         else:
             view_menu = menu.addMenu(get_win_icon("view", 16), "View")
