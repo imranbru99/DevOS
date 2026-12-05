@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Compile against the installed Qt6 ABI; leave the upstream Okular binary intact.
+set -euo pipefail
+source_dir="${1:-/usr/local/share/devos/pdf}"
+destination="${2:-/usr/local/lib/devos/pdf-plugins/generic}"
+work="$(mktemp -d /tmp/devos-pdf-build.XXXXXXXX)"
+trap 'rm -rf -- "$work"' EXIT
+cp "$source_dir/pdf-ui.cpp" "$source_dir/pdf-ui.json" "$work/"
+moc=/usr/lib/qt6/libexec/moc
+[ -x "$moc" ] || { echo 'Install qt6-base-dev and qt6-base-dev-tools first.' >&2; exit 1; }
+"$moc" "$work/pdf-ui.cpp" -o "$work/pdf-ui.moc"
+c++ -std=c++17 -shared -fPIC "$work/pdf-ui.cpp" -o "$work/libdevospdf.so" $(pkg-config --cflags --libs Qt6Widgets)
+install -d "$destination"
+install -m 0644 "$work/libdevospdf.so" "$destination/libdevospdf.so"
