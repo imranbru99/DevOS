@@ -7353,8 +7353,7 @@ class WindowsFileExplorer(QMainWindow):
                 self.preview_text.setPlainText(data[:32768].decode("utf-8", errors="replace") + ("\n[Preview limited to 32 KiB]" if len(data) > 32768 else ""))
                 self.preview_text.show()
             else:
-                icon_type = get_icon_name_for_file(str(path))
-                self.preview_image.setPixmap(get_win_icon(icon_type, 64).pixmap(64, 64))
+                self.preview_image.setPixmap(get_icon_for_file(str(path), size=64).pixmap(64, 64))
                 self.preview_image.show()
 
         except OSError:

@@ -92,6 +92,18 @@ class ExplorerStateTests(unittest.TestCase):
         self.windows.append(w)
         return w
 
+    def test_nontext_preview_uses_existing_file_icon_resolver(self):
+        w = self.window(self.temp.name)
+        for suffix in ('.zip', '.pdf', '.docx', '.bin', '.png'):
+            with self.subTest(suffix=suffix):
+                file = Path(self.temp.name) / ('preview' + suffix)
+                file.write_bytes(b'not an image; test the fallback icon')
+                w._render_preview([str(file)])
+                pixmap = w.preview_image.pixmap()
+                self.assertIsNotNone(pixmap)
+                self.assertFalse(pixmap.isNull())
+                self.assertEqual(w.preview_name.text(), file.name)
+
     def test_drive_properties_distinguish_reserved_space_from_usage(self):
         drive = dict(title="Data (D:)", letter="D", label="Data", path="/dev/sdb1",
                      mount=self.temp.name, fstype="ext4", total=916 * 2**30,
