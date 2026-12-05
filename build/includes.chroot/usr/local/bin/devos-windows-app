@@ -20,4 +20,24 @@ if [ "${1:-}" = "--install-client" ] || [ "${1:-}" = "--native-client" ]; then
         exec -a "$(basename "$0")" /usr/bin/python3 "$client" "$@"
     fi
 fi
+
+# A user can select the Chrome PWA registration that works for their account.
+# Keep the exact PWA launch arguments and let Chrome own the app windows.
+if [ "$#" -eq 0 ]; then
+    pin="${XDG_CONFIG_HOME:-$HOME/.config}/devos/windows-app-pwa"
+    if [ -f "$pin" ]; then
+        {
+            IFS= read -r app_id
+            IFS= read -r profile
+        } < "$pin"
+        if [[ "$app_id" =~ ^[a-p]{32}$ && "$profile" =~ ^(Default|Profile\ [0-9]+)$ ]]; then
+            chrome=$(command -v google-chrome-stable)
+            if [ -n "$chrome" ]; then
+                exec "$chrome" --profile-directory="$profile" \
+                    --enable-features=PwaNavigationCapturing:aux_context_keep_same_container/true \
+                    --app-id="$app_id"
+            fi
+        fi
+    fi
+fi
 exec -a "$(basename "$0")" /usr/bin/python3 "$(dirname "$component")/browser_launch.py" "$@"
