@@ -455,16 +455,22 @@ def open_isolated():
 
     # Installed Windows App PWA → its own app window, the way it ran before.
     # A normal Chrome window (--new-window) puts Cloud PC in a browser tab.
-    # An existing Chrome instance can acknowledge the IPC launch before KWin
-    # maps a window. On a successful handoff, let that instance open the PWA.
+    # An existing Chrome process can acknowledge a launch for a stale app ID.
+    # Give KDE time to map a PWA before falling back to the portal window.
     if app_id and not force_isolated:
         proc = _spawn(launch_via_default_pwa(app_id))
         try:
             status = proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
             return proc
-        if status == 0 or focus_existing_window():
-            return proc
+        deadline = time.monotonic() + (2 if status == 0 else 0)
+        while True:
+            if focus_existing_window():
+                return proc
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not os.environ.get("DISPLAY") or not shutil.which("wmctrl"):
+                break
+            time.sleep(min(remaining, 0.2))
         return _spawn(_portal_command())
 
     # No id yet. Still an app window (--app=), never a browser tab.
