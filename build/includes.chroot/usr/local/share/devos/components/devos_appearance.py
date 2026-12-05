@@ -18,6 +18,19 @@ import re
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
+
+def _dialog_feature():
+    """Experimental only: a visual add-on must never be a startup dependency."""
+    if os.environ.get("DEVOS_EXPERIMENTAL_DIALOG_UI") != "1":
+        return None
+    try:
+        import dialog_surface
+        return dialog_surface
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Optional dialog UI could not load; using standard dialogs")
+        return None
+
 # Prefer 8-digit hex before 6-digit so #RRGGBBAA is not truncated to #RRGGBB.
 COLOR = re.compile(
     r"#[0-9a-fA-F]{8}\b|#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|\b(?:white|black)\b|"
@@ -491,6 +504,10 @@ class Appearance(QtCore.QObject):
         result = adapt_stylesheet(source, self.mode) if source else source
         if source and "{" in source and widget.isWindow():
             result += control_affordances(self.mode)
+        if isinstance(widget, QtWidgets.QDialog):
+            feature = _dialog_feature()
+            if feature is not None:
+                result = (result or "") + feature.dialog_controls(self.mode)
         widget.setProperty("_devosSourceStyle", source)
         widget.setProperty("_devosRenderedStyle", result)
         if current != result:
@@ -523,6 +540,8 @@ class Appearance(QtCore.QObject):
             self.sync_app()
             for widget in self.app.allWidgets():
                 self.style(widget)
+                if isinstance(widget, QtWidgets.QDialog) and widget.isVisible():
+                    self.decorate_dialog(widget, mode)
         finally:
             self.busy = False
 
@@ -544,9 +563,24 @@ class Appearance(QtCore.QObject):
                     apply_palette(self.app, mode)
                 self.sync_app()
                 self.style(widget)
+                if isinstance(widget, QtWidgets.QDialog):
+                    self.decorate_dialog(widget, self.mode, opening=et == QtCore.QEvent.Show)
             finally:
                 self.busy = False
         return False
+
+    def decorate_dialog(self, widget, mode, opening=False):
+        feature = _dialog_feature()
+        if feature is None or widget.property("_devosDialogFailed"):
+            return
+        try:
+            feature.decorate(widget, mode, opening=opening)
+        except Exception:
+            # PyQt virtual-method exceptions can abort the whole process.
+            # Keep visual failures out of the application's event dispatch.
+            widget.setProperty("_devosDialogFailed", True)
+            import logging
+            logging.getLogger(__name__).exception("Optional dialog decoration failed; using standard dialog")
 
 
 def install(app: QtWidgets.QApplication) -> Appearance:
