@@ -2750,6 +2750,16 @@ class ExplorerTableWidget(QTableWidget):
         super().dropEvent(event)
 
 
+def folder_caption(path):
+    if not path:
+        return 'This PC'
+    if os.path.normpath(path) == os.path.sep:
+        return 'DevOS (C:)'
+    if is_recycle_bin_path(path):
+        return 'Recycle Bin'
+    return os.path.basename(os.path.normpath(path)) or path
+
+
 def icon_label_lines(text, metrics, width, max_lines=3):
     """Wrap filenames before eliding, so meaningful words survive icon view."""
     remaining = " ".join(str(text).split())
@@ -3698,7 +3708,7 @@ QWidget#tabContainer { background: #111827; border: none; }
 QTabBar#windowTabs::tab {
     background: transparent; color: #94a3b8; border: none;
     border-top-left-radius: 7px; border-top-right-radius: 7px;
-    min-width: 132px; max-width: 210px; padding: 9px 14px; margin: 0 4px 0 0;
+    min-width: 132px; max-width: 210px; padding: 7px 14px; margin: 0 4px 0 0;
     font-size: 12px; font-weight: 400;
 }
 QTabBar#windowTabs::tab:selected { background: #090e17; color: #f1f5f9; border: none; font-weight: 500; }
@@ -3719,13 +3729,24 @@ QPushButton#crumbBtn:hover { background: #243247; }
 QLineEdit#searchBox { background: #090e17; color: #f1f5f9; border: none; border-radius: 6px; padding: 0 12px; font-size: 12px; }
 QLineEdit#searchBox:focus { border-bottom: 2px solid #0078d4; }
 QWidget#sidebar { background: #111827; border: none; }
-QPushButton#sideBtn { border: none; padding: 8px 10px; border-radius: 5px; font-size: 12px; font-weight: 400; }
+QPushButton#sideBtn { border: none; padding: 6px 10px; border-radius: 5px; font-size: 12px; font-weight: 400; }
 QPushButton#sideBtn:hover { background: #243247; border: none; }
-QPushButton#sideBtnSelected { background: #243247; color: #f1f5f9; border: none; border-left: 3px solid #0078d4; border-radius: 5px; padding: 8px 10px; font-size: 12px; font-weight: 500; }
+QPushButton#sideBtnSelected { background: #243247; color: #f1f5f9; border: none; border-left: 3px solid #0078d4; border-radius: 5px; padding: 6px 10px; font-size: 12px; font-weight: 500; }
 QLabel#sideSection { color: #94a3b8; font-size: 10px; font-weight: 500; padding: 14px 10px 6px; }
 QSplitter#mainSplitter::handle { background: transparent; width: 1px; }
 QWidget#previewPane { background: #111827; border: none; }
 QStatusBar#statusBar { background: #111827; color: #94a3b8; border: none; padding: 4px 14px; font-size: 11px; }
+QStatusBar#statusBar QLabel { color: #94a3b8; background: transparent; font-size: 11px; padding: 0; }
+QHeaderView#explorerHeader::section { background: #090e17; color: #94a3b8; border: none; border-bottom: 1px solid rgba(128, 144, 164, 0.16); padding: 7px 12px; font-weight: 400; font-size: 12px; }
+QHeaderView#explorerHeader::section:hover { background: #182234; color: #f1f5f9; }
+QTableWidget#fileTable { font-size: 12px; }
+QTableWidget#fileTable::item { padding: 5px 8px; border: none; }
+QTableWidget#fileTable::item:hover { background: #182234; }
+QTableWidget#fileTable::item:selected { background: #1e3a5f; color: #f1f5f9; border: none; }
+QFrame#sideDivider { background: rgba(128, 144, 164, 0.16); border: none; min-height: 1px; max-height: 1px; margin: 7px 6px; }
+QLabel#previewHeading { color: #f1f5f9; font-size: 14px; font-weight: 600; background: transparent; }
+QToolButton#previewClose { border: none; background: transparent; border-radius: 5px; padding: 4px; }
+QToolButton#previewClose:hover { background: #243247; }
 QScrollBar:vertical { width: 6px; border: none; background: transparent; }
 QScrollBar::handle:vertical { background: #475569; border-radius: 3px; min-height: 32px; }
 """
@@ -3848,7 +3869,7 @@ def get_command_icon(name, size=18):
 
 def polish_command_bar(bar):
     bar.setObjectName("commandBar")
-    bar.setFixedHeight(48)
+    bar.setFixedHeight(44)
     bar.setStyleSheet(_CMD_BAR_STYLE)
     for button in bar.findChildren(QPushButton):
         button.setCursor(Qt.PointingHandCursor)
@@ -5143,7 +5164,7 @@ class WindowsFileExplorer(QMainWindow):
             self.tab_container = QWidget()
             self.tab_container.setObjectName("tabContainer")
             tab_row = QHBoxLayout(self.tab_container)
-            tab_row.setContentsMargins(12, 6, 12, 0)
+            tab_row.setContentsMargins(12, 2, 12, 0)
             tab_row.setSpacing(6)
 
             self.folder_tabs = QTabBar()
@@ -5171,7 +5192,7 @@ class WindowsFileExplorer(QMainWindow):
         # 1. Top Navigation & Address Toolbar
         nav_toolbar = QWidget()
         nav_toolbar.setObjectName("navToolbar")
-        nav_toolbar.setFixedHeight(56)
+        nav_toolbar.setFixedHeight(48)
         nav_layout = QHBoxLayout(nav_toolbar)
         nav_layout.setContentsMargins(12, 0, 12, 0)
         nav_layout.setSpacing(6)
@@ -5480,6 +5501,11 @@ class WindowsFileExplorer(QMainWindow):
         sidebar_layout = QVBoxLayout(self.sidebar)
         sidebar_layout.setContentsMargins(10, 12, 10, 12)
         sidebar_layout.setSpacing(2)
+        def add_sidebar_divider():
+            divider = QFrame(self.sidebar)
+            divider.setObjectName('sideDivider')
+            divider.setFixedHeight(15)
+            sidebar_layout.addWidget(divider)
 
         # Top Navigation Shortcuts: Home, Gallery
         self.home_btn = QPushButton("Home")
@@ -5499,7 +5525,7 @@ class WindowsFileExplorer(QMainWindow):
         sidebar_layout.addWidget(self.gallery_btn)
         self._side_btns[pics_dir] = self.gallery_btn
 
-        sidebar_layout.addSpacing(6)
+        add_sidebar_divider()
 
         # Quick Access Section
         qa_label = QLabel("Quick access")
@@ -5511,7 +5537,7 @@ class WindowsFileExplorer(QMainWindow):
         self.qa_sidebar_layout.setSpacing(2)
         sidebar_layout.addLayout(self.qa_sidebar_layout)
 
-        sidebar_layout.addSpacing(12)
+        add_sidebar_divider()
 
         # This PC Section
         self.this_pc_btn = QPushButton("This PC")
@@ -5531,7 +5557,7 @@ class WindowsFileExplorer(QMainWindow):
         self.this_pc_items_layout.setSpacing(2)
         sidebar_layout.addLayout(self.this_pc_items_layout)
 
-        sidebar_layout.addSpacing(12)
+        add_sidebar_divider()
 
         # Network, Recycle Bin, PC Properties
         self.net_btn = QPushButton("Network")
@@ -5636,6 +5662,9 @@ class WindowsFileExplorer(QMainWindow):
         self.table_view.setHorizontalHeaderLabels(["Name", "Date modified", "Type", "Size"])
         self.table_view.horizontalHeader().setStretchLastSection(False)
         header = self.table_view.horizontalHeader()
+        header.setObjectName('explorerHeader')
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        header.setFixedHeight(34)
         header.setSectionResizeMode(QHeaderView.Interactive)
         header.setMinimumSectionSize(64)
         header.setToolTip("Drag column edges to resize. Right-click to choose columns.")
@@ -5698,6 +5727,19 @@ class WindowsFileExplorer(QMainWindow):
         preview_layout = QVBoxLayout(self.preview)
         preview_layout.setContentsMargins(16, 20, 16, 16)
         preview_layout.setSpacing(12)
+        preview_header = QHBoxLayout()
+        preview_heading = QLabel('Preview')
+        preview_heading.setObjectName('previewHeading')
+        preview_header.addWidget(preview_heading)
+        preview_header.addStretch()
+        self.preview_close_button = QToolButton()
+        self.preview_close_button.setObjectName('previewClose')
+        self.preview_close_button.setIcon(get_command_icon('close', 16))
+        self.preview_close_button.setToolTip('Close preview pane (Alt+P)')
+        self.preview_close_button.setAccessibleName('Close preview pane')
+        self.preview_close_button.clicked.connect(self.toggle_preview)
+        preview_header.addWidget(self.preview_close_button)
+        preview_layout.addLayout(preview_header)
 
         # Empty state container (matching screenshot 5)
         self.preview_empty = QWidget()
@@ -5706,13 +5748,18 @@ class WindowsFileExplorer(QMainWindow):
         empty_l.setContentsMargins(0, 80, 0, 0)
         empty_l.setSpacing(14)
         empty_icon = QLabel()
-        empty_icon.setPixmap(get_win_icon("preview", 56).pixmap(56, 56))
+        empty_icon.setPixmap(get_command_icon("preview", 44).pixmap(44, 44))
         empty_icon.setAlignment(Qt.AlignCenter)
         empty_l.addWidget(empty_icon)
-        empty_text = QLabel("Select a file to preview.")
+        empty_text = QLabel("Select a file")
         empty_text.setAlignment(Qt.AlignCenter)
-        empty_text.setStyleSheet("font-size: 13.5px; color: #8e9faa; background: transparent; font-weight: 500;")
+        empty_text.setStyleSheet("font-size: 13px; color: #8e9faa; background: transparent; font-weight: 500;")
         empty_l.addWidget(empty_text)
+        empty_hint = QLabel('A quick look at your documents, images and file details.')
+        empty_hint.setWordWrap(True)
+        empty_hint.setAlignment(Qt.AlignCenter)
+        empty_hint.setStyleSheet('font-size: 12px; color: #94a3b8; background: transparent;')
+        empty_l.addWidget(empty_hint)
         empty_l.addStretch()
         preview_layout.addWidget(self.preview_empty)
 
@@ -5737,7 +5784,7 @@ class WindowsFileExplorer(QMainWindow):
         self.preview_image.setAlignment(Qt.AlignCenter)
         self.preview_image.setWordWrap(True)
         self.preview_image.setTextFormat(Qt.PlainText)
-        self.preview_image.setStyleSheet("background: #111a28; border: 1px solid #1e2c40; border-radius: 8px; padding: 6px;")
+        self.preview_image.setStyleSheet("background: #111a28; border: none; border-radius: 8px; padding: 10px;")
         content_l.addWidget(self.preview_image)
 
         self.preview_text = QPlainTextEdit()
@@ -5750,7 +5797,7 @@ class WindowsFileExplorer(QMainWindow):
         self.preview_metadata = QLabel()
         self.preview_metadata.setTextFormat(Qt.PlainText)
         self.preview_metadata.setWordWrap(True)
-        self.preview_metadata.setStyleSheet("color: #94a3b8; background: #131f30; border: 1px solid #1f3048; border-radius: 8px; padding: 10px; font-size: 11.5px; line-height: 1.4;")
+        self.preview_metadata.setStyleSheet("color: #94a3b8; background: #131f30; border: none; border-radius: 8px; padding: 12px; font-size: 12px;")
         content_l.addWidget(self.preview_metadata)
         content_l.addStretch()
 
@@ -6287,7 +6334,7 @@ class WindowsFileExplorer(QMainWindow):
                     mgr.style(self)
                 except Exception:
                     pass
-            self.table_view.verticalHeader().setDefaultSectionSize(28 if self._settings.get("compact", False) else 40)
+            self.table_view.verticalHeader().setDefaultSectionSize(28 if self._settings.get("compact", False) else 36)
             self.status.setVisible(self._settings.get("status_bar", True))
             self._sync_icon_name_colors()
             return
@@ -6559,7 +6606,7 @@ class WindowsFileExplorer(QMainWindow):
                 mgr.style(self)
             except Exception:
                 pass
-        self.table_view.verticalHeader().setDefaultSectionSize(28 if self._settings.get("compact", False) else 40)
+        self.table_view.verticalHeader().setDefaultSectionSize(28 if self._settings.get("compact", False) else 36)
         self.status.setVisible(self._settings.get("status_bar", True))
 
         self._sync_icon_name_colors()
@@ -7076,7 +7123,7 @@ class WindowsFileExplorer(QMainWindow):
 
         self._current_path = path
         if hasattr(self, "folder_tabs"):
-            tab_name = os.path.basename(path) or "This PC"
+            tab_name = folder_caption(path)
             in_trash_preview = is_recycle_bin_path(path)
             tab_icon = get_win_icon("this-pc" if not path else ("recycle-bin" if in_trash_preview else "folder"), 16)
             self.folder_tabs.setTabText(self.folder_tabs.currentIndex(), tab_name)
@@ -7115,7 +7162,7 @@ class WindowsFileExplorer(QMainWindow):
             self.btn_up.setEnabled(True)
             self._load_folder_contents(path)
         else:
-            folder_name = os.path.basename(path) or path
+            folder_name = folder_caption(path)
             self.setWindowTitle(f"{folder_name} - File Explorer")
             self.setWindowIcon(get_win_icon("folder", 32))
             self.search_box.setPlaceholderText(f"Search {folder_name}")
@@ -7494,7 +7541,7 @@ class WindowsFileExplorer(QMainWindow):
     def _new_tab(self, path=""):
         self._save_tab()
         self.folder_tabs.blockSignals(True)
-        tab_name = os.path.basename(path) or "This PC"
+        tab_name = folder_caption(path)
         tab_icon = get_win_icon("this-pc" if not path else "folder", 16)
         index = self.folder_tabs.addTab(tab_icon, tab_name)
         self._install_tab_close_button(index)
