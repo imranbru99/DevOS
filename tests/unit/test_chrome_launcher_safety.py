@@ -52,6 +52,11 @@ class ChromeLauncherSafetyTests(unittest.TestCase):
         self.assertEqual(args[args.index('--') + 1:], ['--ozone-platform=wayland', 'https://example.com/'])
         self.assertEqual(args.count('--disable-dev-shm-usage'), 1)
 
+    def test_windows_app_navigation_feature_is_passed_once(self):
+        args = self.launcher_args(500000, '--enable-features=PwaNavigationCapturing:aux_context_keep_same_container/true,KeyboardLock')
+        self.assertIn('--enable-features=PwaNavigationCapturing:aux_context_keep_same_container/true,KeyboardLock', args)
+        self.assertEqual(sum(arg.count('PwaNavigationCapturing') for arg in args), 1)
+
     def test_existing_locks_are_owned_by_chrome(self):
         source = (ROOT/'build/includes.chroot/usr/local/bin/devos-browser').read_text()
         prelude = source.split('# Isolate Chromium', 1)[0]
