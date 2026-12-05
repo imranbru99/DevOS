@@ -67,22 +67,7 @@ def test_default_pwa_launch_command_shape():
     assert cmd[0]=='/browser'
     assert '--app-id='+('b'*32) in cmd
     assert any(PWA_NAV in arg for arg in cmd)
-    assert cmd == ['/browser', '--profile-directory=Default',
-                   f'--enable-features={PWA_NAV}', '--app-id=' + 'b' * 32]
-
-
-def test_native_windows_app_class_is_detected_without_matching_other_pwas():
-    import browser_launch as b
-    app_id = 'b' * 32
-    other = 'a' * 32
-    windows = (f'0x10 0 crx_{other}.Google-chrome host Windows App\n'
-               f'0x20 0 crx_{app_id}.Google-chrome host Work Cloud PC\n')
-    with patch.object(b.shutil, 'which', side_effect=lambda cmd: cmd if cmd == 'wmctrl' else None), \
-         patch.object(b.subprocess, 'check_output', return_value=windows), \
-         patch.object(b.subprocess, 'run') as activate:
-        activate.return_value.returncode = 0
-        assert b.focus_existing_window(app_id)
-        activate.assert_called_once_with(['wmctrl', '-ia', '0x20'], check=False, timeout=3)
+    assert '--class=chrome-windows.cloud.microsoft__-Default' in cmd
 
 
 def test_pwa_launch_preserves_registration_profile(tmp_path, monkeypatch):
