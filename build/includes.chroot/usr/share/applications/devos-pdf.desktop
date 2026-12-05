@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=PDF Viewer
-GenericName=Document Viewer
-Comment=Open PDF and documents
-Exec=okular %U
+Name=DevOS PDF Reader
+GenericName=PDF Reader
+Comment=Read, search, print and annotate PDF documents
+Exec=/usr/local/bin/devos-pdf %U
 Icon=devos-pdf
 Terminal=false
 Categories=Qt;Office;Viewer;
