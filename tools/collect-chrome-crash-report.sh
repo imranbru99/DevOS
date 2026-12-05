@@ -8,7 +8,7 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 since="${1:-2 hours ago}"
 until="${2:-now}"
-report="$HOME/devos-chrome-crash-$(date +%Y%m%d-%H%M%S).txt"
+report=$(mktemp "$HOME/devos-chrome-crash-$(date +%Y%m%d-%H%M%S)-XXXXXXXX.txt") || exit 1
 priv=()
 if command -v sudo >/dev/null && sudo -v; then priv=(sudo -n); fi
 capture() {
@@ -29,19 +29,34 @@ capture() {
     capture 'Graphics drivers' lspci -nnk
     capture 'Memory and swap now (not historical)' sh -c 'free -h; swapon --show; cat /proc/pressure/memory'
     capture 'Shared memory and disk space' df -h /dev/shm /tmp "$HOME"
-    capture 'Kernel crash, GPU and OOM evidence' "${priv[@]}" journalctl -k --since "$since" --until "$until" -n 1200 --no-pager -o short-iso
+    capture 'Kernel crash, GPU and OOM evidence' "${priv[@]}" journalctl _TRANSPORT=kernel --since "$since" --until "$until" --case-sensitive=no --grep='chrome|chromium|segfault|gpu|oom|out of memory|drm.*(reset|hang|fault)' -n 600 --no-pager -o short-iso
     capture 'OOM service evidence' "${priv[@]}" journalctl -u systemd-oomd -u earlyoom --since "$since" --until "$until" -n 200 --no-pager -o short-iso
     capture 'Crash metadata' "${priv[@]}" coredumpctl list --since "$since" --until "$until" --no-pager
     capture 'Coredump journal' "${priv[@]}" journalctl -t systemd-coredump --since "$since" --until "$until" -n 100 --no-pager -o short-iso
     capture 'Browser watcher errors' journalctl --user -u devos-browser-profiles.service --since "$since" --until "$until" -p warning -n 100 --no-pager
     capture 'Chrome processes (no page URLs)' ps -C chrome -o pid,ppid,stat,rss,comm,cgroup
     capture 'App memory limits' systemctl --user show app.slice background.slice -p MemoryHigh -p MemoryMax -p MemoryPeak -p ManagedOOMMemoryPressure
-    capture 'Launcher fingerprint' sha256sum /usr/local/bin/devos-browser
+    capture 'Launcher fingerprints' sha256sum /usr/local/bin/devos-browser /opt/google/chrome/google-chrome
     capture 'Chrome crash file metadata and relevant policies' python3 - <<'PY'
 import json
 import os
 from pathlib import Path
 from datetime import datetime
+import re
+safe_flags = {b'--process-per-site', b'--disable-dev-shm-usage', b'--disable-gpu', b'--disable-extensions'}
+print('Allowlisted launch switches on running Chrome browser processes:')
+for path in Path('/proc').glob('[0-9]*/cmdline'):
+    try:
+        if path.stat().st_uid != os.getuid() or (path.parent / 'comm').read_text().strip() != 'chrome':
+            continue
+        args = path.read_bytes().split(b'\0')
+    except OSError:
+        continue
+    if any(arg.startswith(b'--type=') for arg in args):
+        continue
+    selected = [arg.decode('ascii') for arg in args if arg in safe_flags or re.fullmatch(
+        rb'--(?:renderer-process-limit=[0-9]{1,5}|ozone-platform(?:-hint)?=(?:x11|wayland|auto|headless))', arg)]
+    print(path.parent.name, ' '.join(selected) or '(no matching overrides)')
 root = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home()/'.config')))/'google-chrome'
 crashes = root/'Crash Reports'
 print('Crash directory exists:', crashes.is_dir())

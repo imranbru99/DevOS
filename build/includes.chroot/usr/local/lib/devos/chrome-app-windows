@@ -3,7 +3,6 @@
 # Connecting a Cloud PC is window.open() inside Windows App. Chrome opens that
 # as a browser tab unless this is on in the Chrome process that is already
 # running, so every launch of Chrome comes through here.
-# Also injects Windows-like memory flags when callers bypass devos-browser.
 set -u
 
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -14,36 +13,45 @@ if [ ! -x "$real" ]; then
 fi
 
 feature="PwaNavigationCapturing:aux_context_keep_same_container/true"
-args=(--ozone-platform=x11 --process-per-site)
+args=()
 # Explicit caller overrides win. This opt-in compatibility changes UA only;
 # it is not an OS/fingerprint concealment mode or a Client Hints override.
 has_ua=0
-for arg in "$@"; do case "$arg" in --user-agent|--user-agent=*) has_ua=1 ;; esac; done
+has_ozone=0
+has_shm=0
+for arg in "$@"; do
+    case "$arg" in
+        --) break ;;
+        --user-agent|--user-agent=*) has_ua=1 ;;
+        --ozone-platform|--ozone-platform=*|--ozone-platform-hint|--ozone-platform-hint=*) has_ozone=1 ;;
+        --disable-dev-shm-usage|--disable-dev-shm-usage=*) has_shm=1 ;;
+    esac
+done
+if [ "$has_ozone" -eq 0 ]; then
+    args+=(--ozone-platform=x11)
+fi
 identity=/usr/local/share/devos/components/browser/identity.py
 if [ "$has_ua" -eq 0 ] && [ -f "$identity" ]; then
     mapfile -t identity_args < <(/usr/bin/python3 "$identity" --chrome-flags 2>/dev/null)
     args+=("${identity_args[@]}")
 fi
-ram_gb=$(awk '/^MemTotal:/ {printf "%d", $2/1048576}' /proc/meminfo 2>/dev/null || echo 8)
-renderer_limit=8
-if [ "$ram_gb" -ge 24 ]; then
-    renderer_limit=14
-elif [ "$ram_gb" -ge 12 ]; then
-    renderer_limit=10
-elif [ "$ram_gb" -le 6 ]; then
-    renderer_limit=4
-fi
-args+=("--renderer-process-limit=${renderer_limit}")
-
 # Prefer /dev/shm when there is room; only fall back to /tmp when shm is tiny.
-shm_free_kb=$(df -k /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')
-if [ -n "${shm_free_kb:-}" ] && [ "$shm_free_kb" -lt 262144 ]; then
-    args+=(--disable-dev-shm-usage)
+if [ "$has_shm" -eq 0 ]; then
+    shm_free_kb=$(df -k /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')
+    if [[ "$shm_free_kb" =~ ^[0-9]+$ ]] && [ "$shm_free_kb" -lt 262144 ]; then
+        args+=(--disable-dev-shm-usage)
+    fi
 fi
 
 extra=""
-for a in "$@"; do
+while [ "$#" -gt 0 ]; do
+    a="$1"
+    shift
     case "$a" in
+        --)
+            args+=(-- "$@")
+            break
+            ;;
         --enable-features=*)
             piece="${a#--enable-features=}"
             if [ -n "$extra" ]; then
@@ -51,9 +59,6 @@ for a in "$@"; do
             else
                 extra="$piece"
             fi
-            ;;
-        --process-per-site|--renderer-process-limit=*|--disable-dev-shm-usage|--ozone-platform=*)
-            # Already set above / ignore duplicates from wrappers.
             ;;
         *)
             args+=("$a")
@@ -67,7 +72,4 @@ fi
 # Keep argv0 as "google-chrome" so WM_CLASS stays google-chrome (not
 # google-chrome.devos-real). That lets the taskbar match profile launchers
 # and show per-profile avatar icons like Windows.
-if [ "${#args[@]}" -eq 0 ]; then
-    exec -a google-chrome "$real" "--enable-features=$feature"
-fi
-exec -a google-chrome "$real" "${args[@]}" "--enable-features=$feature"
+exec -a google-chrome "$real" "--enable-features=$feature" "${args[@]}"

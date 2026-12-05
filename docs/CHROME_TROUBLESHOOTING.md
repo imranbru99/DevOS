@@ -4,6 +4,18 @@ If Chrome exits with code 139, record whether it happens immediately, after
 opening New Tab or Settings, or after a long session. Code 139 commonly means
 SIGSEGV; a launcher notification alone does not identify the faulty component.
 
+If only a tab shows error code 11 while browser windows are still open, examine
+the tab crash separately. Chromium's Linux process status uses signal 11 for
+SIGSEGV. Capture the kernel journal and Crashpad metadata around the time shown
+before changing any profile or graphics settings.
+
+Recent DevOS launchers leave renderer placement and process limits to Chrome.
+Earlier installations could reapply these options through the diverted Chrome
+launcher even if `devos-browser` was already updated. After fully exiting and
+reopening Chrome, open `chrome://version` and check **Command Line** for
+`--process-per-site` and `--renderer-process-limit`. The incident report records
+those switches locally without including open page URLs from process arguments.
+
 ## Update the installed browser first
 
 Save your work and close Chrome and Windows App normally. Both can use Chrome
