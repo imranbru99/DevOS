@@ -1,0 +1,15 @@
+[Unit]
+Description=Verify the DevOS desktop Qt runtime
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/devos-desktop-health
+TimeoutStartSec=3min
+Nice=10
+IOSchedulingClass=idle
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes

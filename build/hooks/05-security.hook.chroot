@@ -14,6 +14,7 @@ want devos-security-firstboot.service /etc/systemd/system/multi-user.target.want
 want devos-security-quarantine.path /etc/systemd/system/multi-user.target.wants
 want devos-reboot-notify.path /etc/systemd/system/multi-user.target.wants
 want devos-no-auto-power.service /etc/systemd/system/sysinit.target.wants
+want devos-desktop-health.timer /etc/systemd/system/timers.target.wants
 
 # Per-user units for every account (inotify in the user's own systemd).
 mkdir -p /etc/systemd/user/default.target.wants

@@ -53,6 +53,7 @@ if ! {
     capture "Installed Qt package versions and APT sources (current state)" apt-cache policy libqt6gui6 libqt6core6t64 konsole kwin-wayland
     capture "Qt library package checksum verification (current state)" dpkg --verify libqt6gui6 libqt6core6t64
     capture "Recent dpkg transactions" "${PRIV[@]}" tail -n 300 /var/log/dpkg.log
+    capture "Scheduled desktop runtime checks" "${PRIV[@]}" journalctl -u devos-desktop-health.service --since "$SINCE" --until "$UNTIL" -n 100 --no-pager -o short-iso
     capture "Previous boot final warnings" "${PRIV[@]}" journalctl -b -1 -p warning -n 300 --no-pager -o short-iso
     capture "System failed services" systemctl --failed --no-pager
     capture "User failed services" systemctl --user --failed --no-pager

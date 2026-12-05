@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Check the native Qt runtime from a desktop session or TTY."""
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+
+QT_PACKAGES = ('libqt6core6t64', 'libqt6gui6')
+
+
+def run(*argv, timeout=45, env=None, check=True):
+    return subprocess.run(argv, check=check, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, timeout=timeout, env=env)
+
+
+def verify_qt():
+    arch = run('/usr/bin/dpkg', '--print-architecture').stdout.strip()
+    damaged = {}
+    for package in QT_PACKAGES:
+        name = f'{package}:{arch}'
+        info = run('/usr/bin/dpkg-query', '-W', '-f=${Status}\t${Version}\n', name)
+        status, version = info.stdout.strip().split('\t', 1)
+        if status != 'install ok installed':
+            raise ValueError(f'{name} is not fully installed ({status}).')
+        verification = run('/usr/bin/dpkg', '--verify', name, check=False)
+        report = verification.stdout.strip()
+        if verification.returncode not in (0, 1) or (verification.returncode == 1 and not report):
+            verification.check_returncode()
+        if report:
+            print(f'{name} verification failed:\n{report}', flush=True)
+            damaged[name] = version
+    return arch, damaged
+
+
+def verify_loader():
+    with tempfile.TemporaryDirectory(prefix='devos-qt-health-') as temporary:
+        env = {'PATH': '/usr/bin:/bin', 'LC_ALL': 'C.UTF-8', 'HOME': temporary,
+               'XDG_RUNTIME_DIR': temporary, 'QT_QPA_PLATFORM': 'offscreen', 'LD_BIND_NOW': '1'}
+        output = run('/usr/bin/konsole', '--version', timeout=25, env=env).stdout
+        return next((line for line in output.splitlines() if line.startswith('konsole ')), output.strip())
+
+
+def repair_qt(arch, damaged):
+    if os.geteuid() != 0:
+        raise ValueError('Run sudo devos-desktop-health --repair from a TTY.')
+    pending = run('/usr/bin/dpkg', '--audit').stdout.strip()
+    if pending:
+        raise ValueError(f'APT repair stopped because dpkg reports an incomplete transaction:\n{pending}')
+    apt = ('/usr/bin/apt-get', 'install', '--reinstall', '--only-upgrade', '--no-remove')
+    targets = tuple(f'{name}={version}' for name, version in damaged.items())
+    env = {**os.environ, 'LC_ALL': 'C'}
+    plan = run(*apt, '--simulate', *targets, env=env).stdout
+    installs = set()
+    for action, package in re.findall(r'^(Inst|Conf|Remv|Purg) (\S+)', plan, re.M):
+        qualified = package if ':' in package else f'{package}:{arch}'
+        if action in ('Remv', 'Purg') or qualified not in damaged:
+            raise ValueError(f'APT proposed an unrelated operation ({action} {package}); repair stopped.')
+        if action == 'Inst':
+            installs.add(qualified)
+    if installs != set(damaged):
+        raise ValueError('APT could not plan a reinstall of every affected installed version.')
+    print('APT will reinstall these exact versions:', ', '.join(targets), flush=True)
+    try:
+        confirmed = input('Proceed with the Qt repair [y/N]? ').strip().lower() == 'y'
+    except EOFError:
+        confirmed = False
+    if not confirmed:
+        raise ValueError('Qt repair canceled.')
+    subprocess.run((*apt, *targets), check=True, env=env)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--repair', action='store_true', help='reinstall only Qt packages that fail verification')
+    args = parser.parse_args()
+    try:
+        arch, damaged = verify_qt()
+        if damaged and args.repair:
+            repair_qt(arch, damaged)
+            _, damaged = verify_qt()
+        if damaged:
+            print('Run sudo devos-desktop-health --repair from a TTY to review a Qt package repair.', file=sys.stderr)
+            return 1
+        print(f'DevOS desktop runtime passed: {verify_loader()}')
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f'DevOS desktop runtime check failed: {error}', file=sys.stderr)
+        if isinstance(error, subprocess.CalledProcessError) and error.stdout:
+            print(error.stdout.strip(), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,2 @@
+// Allow the package transaction and other post-invoke hooks to finish first.
+DPkg::Post-Invoke { "/usr/bin/systemctl --no-block try-restart devos-desktop-health.timer >/dev/null 2>&1 || true"; };
