@@ -185,7 +185,7 @@ CATALOG += [
            why="The DevOS version of IntelliJ IDEA."),
     _store(r"\bpycharm\b", "PyCharm Community", flatpak="com.jetbrains.PyCharm-Community",
            why="The DevOS version of PyCharm."),
-    _store(r"acrobat|adobe reader|pdf reader", "Okular", builtin="okular",
+    _store(r"acrobat|adobe reader|pdf reader", "DevOS PDF Reader", builtin="okular",
            why="Okular comes with DevOS and opens, fills and signs PDF files."),
     _store(r"snipping tool|snip (?:and|&) sketch|\blightshot\b|\bgreenshot\b|\bsharex\b", "Spectacle",
            builtin="spectacle", why="Spectacle comes with DevOS: press Print Screen to take a screenshot."),
