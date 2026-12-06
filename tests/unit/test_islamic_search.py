@@ -39,6 +39,14 @@ class LibraryBudgetTests(unittest.TestCase):
         self.assertEqual(content._edition_file("ben-ibnmajah.json"), "ben-ibnmajah.json")
         self.assertEqual(content._edition_file("ara-bukhari"), "ara-bukhari.min.json")
 
+    def test_bangla_surah_names_cover_every_surah(self):
+        self.assertEqual(len(content.BANGLA_SURAH_NAMES), 114)
+        self.assertEqual(content.bangla_surah_name(1), "আল ফাতিহা")
+        self.assertEqual(content.bangla_surah_name(38), "ছোয়াদ")
+        self.assertEqual(content.bangla_surah_name(114), "আন-নাস")
+        self.assertEqual(content.bangla_surah_name(0), "")
+        self.assertEqual(content.bangla_surah_name("nope"), "")
+
     def test_daily_card_stays_on_the_two_sahih_books(self):
         self.assertEqual(content.DAILY_HADITH_COLLECTIONS, ("bukhari", "muslim"))
 
