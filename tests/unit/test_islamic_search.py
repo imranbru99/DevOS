@@ -27,6 +27,7 @@ def _hadith(number, text, book=1):
 class LibraryBudgetTests(unittest.TestCase):
     def test_pinned_files_stay_under_100_mib(self):
         self.assertLess(content.planned_download_bytes(), 100 * 1024 * 1024)
+        self.assertEqual(content.download_step_count(), 1 + 3 + 14)
 
     def test_hadith_is_arabic_and_bangla_only(self):
         self.assertNotIn("malik", content.HADITH_COLLECTIONS)
@@ -171,6 +172,36 @@ class SearchTests(unittest.TestCase):
         page = content.read_section("bukhari", 1, self.folder)
         self.assertEqual(page[0]["bn"], "কর্ম নিয়তের উপর নির্ভরশীল")
         self.assertEqual(page[0]["en"], "")
+
+    def test_data_dir_prefers_the_folder_with_more_books(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            system = os.path.join(tmp, "system")
+            home = os.path.join(tmp, "home")
+            os.makedirs(system)
+            os.makedirs(home)
+            for folder, names in (
+                (system, ("manifest.json", "quran.json", "bukhari.json")),
+                (home, ("manifest.json", "quran.json", "bukhari.json", "muslim.json", "abudawud.json")),
+            ):
+                for name in names:
+                    open(os.path.join(folder, name), "w").close()
+            old_system = content.SYSTEM_DIR
+            old_user = content.user_dir
+            old_env = os.environ.pop("DEVOS_ISLAMIC_DATA", None)
+            content.SYSTEM_DIR = system
+            content.user_dir = lambda: home
+            try:
+                self.assertEqual(content.data_dir(), home)
+                for name in ("muslim.json", "abudawud.json"):
+                    open(os.path.join(system, name), "w").close()
+                self.assertEqual(content.data_dir(), system)
+            finally:
+                content.SYSTEM_DIR = old_system
+                content.user_dir = old_user
+                if old_env is not None:
+                    os.environ["DEVOS_ISLAMIC_DATA"] = old_env
 
     def test_missing_books_lists_only_what_is_not_saved(self):
         missing = content.missing_books(self.folder)
