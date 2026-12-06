@@ -83,6 +83,10 @@ def arabic_digits(number):
     return str(number).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩"))
 
 
+def bangla_digits(number):
+    return str(number).translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
+
+
 def format_countdown(seconds):
     seconds = max(0, int(seconds))
     h, rest = divmod(seconds, 3600)
@@ -658,6 +662,8 @@ def run_gui(screenshot=None):
             self._page_offset = 0
             self._search_token = 0
             self._search_worker = None
+            self._read_scale = 1
+            self._read_show_en = False
             self.stack = QtWidgets.QStackedWidget()
             self.stack.addWidget(self.build_today())
             self.stack.addWidget(self.build_read())
@@ -779,12 +785,39 @@ def run_gui(screenshot=None):
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(10)
 
+            tools = QtWidgets.QHBoxLayout()
+            tools.setSpacing(8)
             self.read_search = QtWidgets.QLineEdit()
             self.read_search.setObjectName("readSearch")
-            self.read_search.setPlaceholderText("Search a word — আল্লাহ, নামাজ, رحمة")
+            self.read_search.setPlaceholderText("খুঁজুন — আল্লাহ, নামাজ, رحمة")
             self.read_search.setClearButtonEnabled(True)
             self.read_search.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
-            layout.addWidget(self.read_search)
+            tools.addWidget(self.read_search, 1)
+            bn_font = "font-family: '%s';" % self.fonts["bn"]
+            self.read_smaller = QtWidgets.QPushButton("ছোট")
+            self.read_larger = QtWidgets.QPushButton("বড়")
+            self.read_english = QtWidgets.QPushButton("ইংরেজি")
+            self.read_english.setCheckable(True)
+            self.read_english.setObjectName("chip")
+            self.read_toc_btn = QtWidgets.QPushButton("তালিকা")
+            self.read_toc_btn.setCheckable(True)
+            self.read_toc_btn.setChecked(True)
+            self.read_toc_btn.setObjectName("chip")
+            self.read_full = QtWidgets.QPushButton("পূর্ণ উইন্ডো")
+            self.read_full.setObjectName("primary")
+            for button in (self.read_smaller, self.read_larger, self.read_english,
+                           self.read_toc_btn, self.read_full):
+                button.setStyleSheet(bn_font)
+                button.setCursor(QtCore.Qt.PointingHandCursor)
+            self.read_smaller.clicked.connect(lambda: self.change_read_scale(-1))
+            self.read_larger.clicked.connect(lambda: self.change_read_scale(1))
+            self.read_english.clicked.connect(self.toggle_read_english)
+            self.read_toc_btn.clicked.connect(self.toggle_read_list)
+            self.read_full.clicked.connect(self.toggle_full_window)
+            for button in (self.read_smaller, self.read_larger, self.read_english,
+                           self.read_toc_btn, self.read_full):
+                tools.addWidget(button)
+            layout.addLayout(tools)
 
             self.read_scope = QtWidgets.QButtonGroup(self)
             self.read_scope.setExclusive(True)
@@ -815,9 +848,11 @@ def run_gui(screenshot=None):
                 row.addStretch(1)
                 layout.addLayout(row)
 
-            credit = QtWidgets.QLabel(content.LIBRARY_NOTE)
+            credit = QtWidgets.QLabel(
+                "আরবি মূল পাঠ। কুরআনের বাংলা মুহিউদ্দীন খান। হাদিসের বাংলা অনুবাদকের নাম ডাটাসেটে নেই। এআই আয়াত লেখে না।")
             credit.setObjectName("small")
             credit.setWordWrap(True)
+            credit.setToolTip(content.LIBRARY_NOTE)
             layout.addWidget(credit)
             self.read_missing = QtWidgets.QLabel("")
             self.read_missing.setObjectName("muted")
@@ -852,20 +887,26 @@ def run_gui(screenshot=None):
             split = QtWidgets.QHBoxLayout(browser)
             split.setContentsMargins(0, 0, 0, 0)
             split.setSpacing(12)
-            left = QtWidgets.QVBoxLayout()
-            self.read_heading = QtWidgets.QLabel("Surahs")
+            self.read_list_wrap = QtWidgets.QWidget()
+            left = QtWidgets.QVBoxLayout(self.read_list_wrap)
+            left.setContentsMargins(0, 0, 0, 0)
+            self.read_heading = QtWidgets.QLabel("সূরাসমূহ")
             self.read_heading.setObjectName("section")
+            self.read_heading.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
             self.read_list = QtWidgets.QListWidget()
-            self.read_list.setSpacing(4)
+            self.read_list.setSpacing(2)
             self.read_list.currentRowChanged.connect(self.read_open_current)
             left.addWidget(self.read_heading)
             left.addWidget(self.read_list, 1)
-            split.addLayout(left, 2)
+            split.addWidget(self.read_list_wrap, 2)
 
             right = QtWidgets.QVBoxLayout()
-            self.read_title = QtWidgets.QLabel("Choose a surah to read")
-            self.read_title.setObjectName("hijri")
+            self.read_title = QtWidgets.QLabel("একটি সূরা বেছে নিন")
             self.read_title.setWordWrap(True)
+            self.read_title.setStyleSheet("font-family: '%s'; font-size: 28px; font-weight: 700;" % self.fonts["bn"])
+            self.read_subtitle = QtWidgets.QLabel("")
+            self.read_subtitle.setObjectName("muted")
+            self.read_subtitle.setWordWrap(True)
             self.read_scroll = QtWidgets.QScrollArea()
             self.read_scroll.setWidgetResizable(True)
             self.read_body = QtWidgets.QWidget()
@@ -875,8 +916,10 @@ def run_gui(screenshot=None):
             self.read_passages.setSpacing(10)
             self.read_scroll.setWidget(self.read_body)
             pager = QtWidgets.QHBoxLayout()
-            self.read_prev = QtWidgets.QPushButton("Previous")
-            self.read_next = QtWidgets.QPushButton("Next")
+            self.read_prev = QtWidgets.QPushButton("আগের")
+            self.read_next = QtWidgets.QPushButton("পরের")
+            self.read_prev.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
+            self.read_next.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
             self.read_prev.clicked.connect(lambda: self.read_turn(-1))
             self.read_next.clicked.connect(lambda: self.read_turn(1))
             self.read_page_label = QtWidgets.QLabel("")
@@ -886,6 +929,7 @@ def run_gui(screenshot=None):
             pager.addWidget(self.read_page_label)
             pager.addStretch(1)
             right.addWidget(self.read_title)
+            right.addWidget(self.read_subtitle)
             right.addWidget(self.read_scroll, 1)
             right.addLayout(pager)
             split.addLayout(right, 3)
@@ -952,7 +996,8 @@ def run_gui(screenshot=None):
             self._fill_rows([])
             self.read_heading.setText("%d result%s" % (len(hits), "" if len(hits) == 1 else "s"))
             if not hits:
-                self.read_title.setText("No match in the downloaded text")
+                self.read_title.setText("এই শব্দটি সেভ করা লেখায় নেই")
+                self.read_subtitle.setText("")
                 self._page_rows = []
                 self._page_offset = 0
                 self._show_passages()
@@ -962,7 +1007,7 @@ def run_gui(screenshot=None):
             rows = []
             for index, hit in enumerate(hits):
                 font = self.fonts["ar"] if hit.get("match_lang") == "ar" else self.fonts["bn"]
-                rows.append((hit["reference"], hit.get("snippet") or "", font, {"type": "hit", "index": index}))
+                rows.append((self._reader_label(hit), hit.get("snippet") or "", font, {"type": "hit", "index": index}))
             self._fill_rows(rows)
             self.read_list.setCurrentRow(0)
 
@@ -970,18 +1015,21 @@ def run_gui(screenshot=None):
             scope = self._read_scope()
             self._hit_items = []
             if scope == "quran":
-                self.read_heading.setText("Surahs")
-                self.read_title.setText("Choose a surah to read")
+                self.read_heading.setText("সূরাসমূহ")
+                self.read_title.setText("একটি সূরা বেছে নিন")
+                self.read_subtitle.setText("")
                 rows = []
                 for surah in content.surahs():
-                    title = "%d  ·  %s" % (surah["number"], surah["english"])
-                    rows.append((title, surah.get("arabic") or surah.get("name") or "", self.fonts["ar"],
+                    name = content.bangla_surah_name(surah["number"]) or surah.get("english") or ""
+                    title = "%s   %s" % (bangla_digits(surah["number"]), name)
+                    rows.append((title, surah.get("arabic") or "", self.fonts["ar"],
                                  {"type": "surah", "number": surah["number"]}))
                 self._fill_rows(rows)
             elif scope in content.HADITH_COLLECTIONS:
                 spec = content.HADITH_COLLECTIONS[scope]
                 self.read_heading.setText(spec["name"])
-                self.read_title.setText("Choose a section to read")
+                self.read_title.setText("একটি অধ্যায় বেছে নিন")
+                self.read_subtitle.setText("")
                 rows = [(section["name"], "", self.fonts["bn"],
                          {"type": "section", "book": section["book"], "collection": scope,
                           "name": section["name"]})
@@ -989,7 +1037,8 @@ def run_gui(screenshot=None):
                 self._fill_rows(rows)
             else:
                 self.read_heading.setText("All books")
-                self.read_title.setText("Type a Bangla or Arabic word to search the Quran and every hadith book")
+                self.read_title.setText("কুরআন ও সব হাদিস বইয়ে খুঁজতে একটি বাংলা বা আরবি শব্দ লিখুন")
+                self.read_subtitle.setText("")
                 self._page_rows = []
                 self._page_offset = 0
                 self._show_passages()
@@ -1017,11 +1066,15 @@ def run_gui(screenshot=None):
                 heading = QtWidgets.QLabel(title)
                 heading.setObjectName("reference")
                 heading.setWordWrap(True)
+                if any("\u0980" <= ch <= "\u09ff" for ch in title):
+                    heading.setStyleSheet("font-family: '%s'; font-size: 15px; background: transparent;"
+                                          % self.fonts["bn"])
                 column.addWidget(heading)
                 if detail:
                     line = QtWidgets.QLabel(detail)
+                    line.setObjectName("muted")
                     line.setWordWrap(True)
-                    line.setStyleSheet("font-family: '%s'; color: #e2e8f0; font-size: 13px; background: transparent;" % font)
+                    line.setStyleSheet("font-family: '%s'; font-size: 13px; background: transparent;" % font)
                     column.addWidget(line)
                 self.read_list.setItemWidget(item, wrap)
             self.read_list.blockSignals(False)
@@ -1034,14 +1087,19 @@ def run_gui(screenshot=None):
             if kind == "surah":
                 ayahs = content.read_surah(payload["number"])
                 surah = next((item for item in content.surahs() if item["number"] == payload["number"]), None)
-                title = "Surah %s" % (surah["english"] if surah else payload["number"])
+                name = content.bangla_surah_name(payload["number"]) or (surah or {}).get("english") or str(payload["number"])
+                self.read_title.setText("সূরা %s" % name)
+                bits = []
                 if surah and surah.get("arabic"):
-                    title = "%s    %s" % (surah["arabic"], title)
-                self.read_title.setText(title)
+                    bits.append(surah["arabic"])
+                if surah and surah.get("english"):
+                    bits.append(surah["english"])
+                self.read_subtitle.setText("    ".join(bits))
                 self._page_rows = ayahs
                 self._page_offset = 0
                 self._show_passages()
             elif kind == "section":
+                self.read_subtitle.setText("")
                 self.read_title.setText("%s · %s" % (
                     content.HADITH_COLLECTIONS[payload["collection"]]["name"], payload.get("name") or ""))
                 self._page_rows = content.read_section(payload["collection"], payload["book"])
@@ -1049,7 +1107,8 @@ def run_gui(screenshot=None):
                 self._show_passages()
             elif kind == "hit":
                 hit = self._hit_items[payload["index"]]
-                self.read_title.setText(hit["reference"])
+                self.read_title.setText(self._reader_label(hit))
+                self.read_subtitle.setText(hit.get("reference") or "")
                 self._page_rows = [hit]
                 self._page_offset = 0
                 self._show_passages()
@@ -1061,7 +1120,45 @@ def run_gui(screenshot=None):
             self._page_offset = nxt
             self._show_passages()
 
-        def _show_passages(self):
+        def _reader_label(self, item):
+            if item.get("kind") == "ayah" and item.get("surah"):
+                name = content.bangla_surah_name(item["surah"])
+                if name:
+                    return "%s %s:%s" % (name, bangla_digits(item["surah"]), bangla_digits(item["ayah"]))
+            return item.get("reference") or ""
+
+        def change_read_scale(self, step):
+            self._read_scale = max(0, min(3, self._read_scale + step))
+            self._show_passages(keep_scroll=True)
+
+        def toggle_read_english(self):
+            self._read_show_en = self.read_english.isChecked()
+            self._show_passages(keep_scroll=True)
+
+        def toggle_read_list(self):
+            self.read_list_wrap.setVisible(self.read_toc_btn.isChecked())
+
+        def toggle_full_window(self):
+            if self.isMaximized():
+                self.showNormal()
+            else:
+                self.showMaximized()
+            self._sync_full_window_button()
+
+        def _sync_full_window_button(self):
+            full = bool(self.windowState() & QtCore.Qt.WindowMaximized)
+            self.read_full.setText("আগের আকার" if full else "পূর্ণ উইন্ডো")
+
+        def changeEvent(self, event):
+            if event.type() == QtCore.QEvent.WindowStateChange and getattr(self, "read_full", None) is not None:
+                self._sync_full_window_button()
+            super().changeEvent(event)
+
+        def _read_sizes(self):
+            step = max(0, min(3, self._read_scale))
+            return 26 + step * 6, 17 + step * 3
+
+        def _show_passages(self, keep_scroll=False):
             while self.read_passages.count():
                 child = self.read_passages.takeAt(0)
                 widget = child.widget()
@@ -1073,52 +1170,57 @@ def run_gui(screenshot=None):
             offset = self._page_offset
             chunk = rows[offset:offset + 24]
             if not chunk:
-                note = QtWidgets.QLabel("Nothing to show yet.")
+                note = QtWidgets.QLabel("এখনো কিছু খোলা হয়নি।")
                 note.setObjectName("muted")
+                note.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
                 self.read_passages.addWidget(note)
             for item in chunk:
                 self.read_passages.addWidget(self._passage(item))
             self.read_passages.addStretch(1)
             if rows:
                 last = min(len(rows), offset + 24)
-                self.read_page_label.setText("%d–%d of %d" % (offset + 1, last, len(rows)))
+                self.read_page_label.setText("%s–%s / %s" % (
+                    bangla_digits(offset + 1), bangla_digits(last), bangla_digits(len(rows))))
             else:
                 self.read_page_label.setText("")
             self.read_prev.setEnabled(offset > 0)
             self.read_next.setEnabled(offset + 24 < len(rows))
-            self.read_scroll.verticalScrollBar().setValue(0)
+            bar = self.read_scroll.verticalScrollBar()
+            bar.setValue(bar.value() if keep_scroll else 0)
 
         def _passage(self, item):
+            arabic_px, bangla_px = self._read_sizes()
             frame = QtWidgets.QFrame()
             frame.setObjectName("passage")
             column = QtWidgets.QVBoxLayout(frame)
-            column.setContentsMargins(16, 14, 16, 14)
+            column.setContentsMargins(18, 12, 18, 14)
             column.setSpacing(8)
-            ref = QtWidgets.QLabel(item["reference"])
+            ref = QtWidgets.QLabel(self._reader_label(item))
             ref.setObjectName("reference")
             ref.setWordWrap(True)
             ref.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+            ref.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
             arabic = QtWidgets.QLabel(item["ar"])
             arabic.setWordWrap(True)
             arabic.setLayoutDirection(QtCore.Qt.RightToLeft)
             arabic.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignAbsolute | QtCore.Qt.AlignTop)
             arabic.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-            arabic.setStyleSheet("color: #f8fafc; font-family: '%s'; font-size: 26px; background: transparent;"
-                                 % self.fonts["ar"])
+            arabic.setStyleSheet("color: #f8fafc; font-family: '%s'; font-size: %dpx; background: transparent;"
+                                 % (self.fonts["ar"], arabic_px))
             bangla = QtWidgets.QLabel(item["bn"])
             bangla.setWordWrap(True)
             bangla.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-            bangla.setStyleSheet("font-family: '%s'; font-size: 16px; color: #e2e8f0; background: transparent;"
-                                 % self.fonts["bn"])
+            bangla.setStyleSheet("font-family: '%s'; font-size: %dpx; color: #e2e8f0; background: transparent;"
+                                 % (self.fonts["bn"], bangla_px))
             column.addWidget(ref)
             column.addWidget(arabic)
             column.addWidget(bangla)
             english = (item.get("en") or "").strip()
-            if english:
+            if english and self._read_show_en:
                 line = QtWidgets.QLabel(english)
                 line.setWordWrap(True)
                 line.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-                line.setStyleSheet("font-size: 14px; color: #94a3b8; background: transparent;")
+                line.setStyleSheet("font-size: 15px; color: #94a3b8; background: transparent;")
                 column.addWidget(line)
             return frame
 
