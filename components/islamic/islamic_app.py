@@ -116,6 +116,27 @@ def local_timezone_name():
     return ""
 
 
+def app_icon_paths():
+    """The copy beside this file, then the installed theme icons."""
+    paths = [os.path.join(HERE, "devos-islamic.png"), os.path.join(HERE, "devos-islamic.svg")]
+    for size in ("512x512", "256x256", "128x128", "64x64", "48x48", "32x32", "24x24", "22x22", "16x16"):
+        paths.append("/usr/share/icons/hicolor/%s/apps/devos-islamic.png" % size)
+    paths.append("/usr/share/icons/hicolor/scalable/apps/devos-islamic.svg")
+    paths.append("/usr/share/pixmaps/devos-islamic.png")
+    return [path for path in paths if os.path.isfile(path)]
+
+
+def load_app_icon():
+    """The crescent mark for the title bar, taskbar and the window header."""
+    from PyQt5.QtGui import QIcon
+    icon = QIcon()
+    for path in app_icon_paths():
+        icon.addFile(path)
+    if icon.isNull():
+        icon = QIcon.fromTheme("devos-islamic")
+    return icon
+
+
 def format_countdown(seconds):
     seconds = max(0, int(seconds))
     h, rest = divmod(seconds, 3600)
@@ -653,6 +674,9 @@ def run_gui(screenshot=None):
         def __init__(self):
             super().__init__()
             self.setWindowTitle(APP_NAME)
+            self._icon = load_app_icon()
+            if not self._icon.isNull():
+                self.setWindowIcon(self._icon)
             self.resize(1180, 820)
             self.setStyleSheet(STYLE)
             self.settings = notifier.load_settings()
@@ -674,6 +698,12 @@ def run_gui(screenshot=None):
             self.header_box = QtWidgets.QWidget()
             header = QtWidgets.QHBoxLayout(self.header_box)
             header.setContentsMargins(0, 0, 0, 0)
+            if not self._icon.isNull():
+                mark = QtWidgets.QLabel()
+                mark.setPixmap(self._icon.pixmap(40, 40))
+                mark.setFixedSize(40, 40)
+                header.addWidget(mark)
+                header.addSpacing(10)
             titles = QtWidgets.QVBoxLayout()
             titles.setSpacing(2)
             title = QtWidgets.QLabel("DevOS Islamic")
@@ -1978,6 +2008,9 @@ def run_gui(screenshot=None):
     app.setDesktopFileName("devos-islamic")
     from app_identity import apply as apply_identity, show_window
     apply_identity(app, "devos-islamic")
+    icon = load_app_icon()
+    if not icon.isNull():
+        app.setWindowIcon(icon)
     window = IslamicWindow()
     show_window(window, "devos-islamic")
     if screenshot:
