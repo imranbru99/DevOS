@@ -861,6 +861,12 @@ class TestDevOSIdentity(unittest.TestCase):
         self.assertIn("GRUB_TIMEOUT_STYLE=hidden", installed)
         self.assertIn("GRUB_RECORDFAIL_TIMEOUT=0", installed)
         self.assertNotIn("GRUB_TIMEOUT_STYLE=menu", installed)
+        self.assertIn("systemd.show_status=auto", installed)
+        self.assertIn("loglevel=3", installed)
+        self.assertIn("ShowStatus=auto", read(
+            "build/includes.chroot/etc/systemd/system.conf.d/devos-quiet.conf"))
+        self.assertTrue(os.path.islink(os.path.join(
+            ROOT, "build/includes.chroot/etc/systemd/system/poweroff.target.wants/plymouth-poweroff.service")))
         self.assertIn('OS="${GRUB_DISTRIBUTOR}"', read("build/hooks/04-branding.hook.chroot"))
 
     def test_assistant_is_devos_ai(self):
