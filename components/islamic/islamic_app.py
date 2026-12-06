@@ -233,8 +233,8 @@ QFrame#passage { background: #0c1222; border: 1px solid #1e3a5f; border-radius: 
 QWidget#readRow { background: transparent; }
 QListWidget { background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; }
 QListWidget::item { padding: 7px 12px; margin: 2px 4px; border-radius: 6px; }
-QListWidget::item:hover { background: #1e293b; }
-QListWidget::item:selected { background: #0c4a6e; color: #f8fafc; }
+QListWidget::item:hover { background: #e0f2fe; }
+QListWidget::item:selected { background: #dbeafe; color: #0f172a; }
 QCheckBox { spacing: 10px; padding: 5px 0; }
 QCheckBox::indicator { width: 20px; height: 20px; border: 1px solid #64748b; border-radius: 5px; background: #0f172a; }
 QCheckBox::indicator:checked { background: #0284c7; border: 3px solid #7dd3fc; }
@@ -632,7 +632,9 @@ def run_gui(screenshot=None):
             root.setSpacing(14)
 
             # --- header
-            header = QtWidgets.QHBoxLayout()
+            self.header_box = QtWidgets.QWidget()
+            header = QtWidgets.QHBoxLayout(self.header_box)
+            header.setContentsMargins(0, 0, 0, 0)
             titles = QtWidgets.QVBoxLayout()
             titles.setSpacing(2)
             title = QtWidgets.QLabel("DevOS Islamic")
@@ -653,7 +655,7 @@ def run_gui(screenshot=None):
                 self.nav.addButton(b, i)
                 header.addWidget(b)
             self.nav.buttonClicked[int].connect(lambda i: self.stack.setCurrentIndex(i))
-            root.addLayout(header)
+            root.addWidget(self.header_box)
 
             self._read_ready = False
             self._rows = []
@@ -664,6 +666,8 @@ def run_gui(screenshot=None):
             self._search_worker = None
             self._read_scale = 1
             self._read_show_en = False
+            self._reading_focus = False
+            self._focus_saved_scale = 1
             self.stack = QtWidgets.QStackedWidget()
             self.stack.addWidget(self.build_today())
             self.stack.addWidget(self.build_read())
@@ -785,7 +789,9 @@ def run_gui(screenshot=None):
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(10)
 
-            tools = QtWidgets.QHBoxLayout()
+            self.read_tools_host = QtWidgets.QWidget()
+            tools = QtWidgets.QHBoxLayout(self.read_tools_host)
+            tools.setContentsMargins(0, 0, 0, 0)
             tools.setSpacing(8)
             self.read_search = QtWidgets.QLineEdit()
             self.read_search.setObjectName("readSearch")
@@ -805,8 +811,10 @@ def run_gui(screenshot=None):
             self.read_toc_btn.setObjectName("chip")
             self.read_full = QtWidgets.QPushButton("পূর্ণ উইন্ডো")
             self.read_full.setObjectName("primary")
+            self.read_focus = QtWidgets.QPushButton("পূর্ণ পড়া")
+            self.read_focus.setObjectName("primary")
             for button in (self.read_smaller, self.read_larger, self.read_english,
-                           self.read_toc_btn, self.read_full):
+                           self.read_toc_btn, self.read_full, self.read_focus):
                 button.setStyleSheet(bn_font)
                 button.setCursor(QtCore.Qt.PointingHandCursor)
             self.read_smaller.clicked.connect(lambda: self.change_read_scale(-1))
@@ -814,10 +822,11 @@ def run_gui(screenshot=None):
             self.read_english.clicked.connect(self.toggle_read_english)
             self.read_toc_btn.clicked.connect(self.toggle_read_list)
             self.read_full.clicked.connect(self.toggle_full_window)
+            self.read_focus.clicked.connect(self.toggle_reading_focus)
             for button in (self.read_smaller, self.read_larger, self.read_english,
-                           self.read_toc_btn, self.read_full):
+                           self.read_toc_btn, self.read_full, self.read_focus):
                 tools.addWidget(button)
-            layout.addLayout(tools)
+            layout.addWidget(self.read_tools_host)
 
             self.read_scope = QtWidgets.QButtonGroup(self)
             self.read_scope.setExclusive(True)
@@ -833,6 +842,10 @@ def run_gui(screenshot=None):
                 ("nawawi", "Nawawi"),
                 ("all", "All"),
             ]
+            self.read_chips_host = QtWidgets.QWidget()
+            chips_col = QtWidgets.QVBoxLayout(self.read_chips_host)
+            chips_col.setContentsMargins(0, 0, 0, 0)
+            chips_col.setSpacing(6)
             chip_rows = [QtWidgets.QHBoxLayout(), QtWidgets.QHBoxLayout()]
             for index, (key, label) in enumerate(scopes):
                 button = QtWidgets.QPushButton(label)
@@ -846,13 +859,15 @@ def run_gui(screenshot=None):
             for row in chip_rows:
                 row.setSpacing(6)
                 row.addStretch(1)
-                layout.addLayout(row)
+                chips_col.addLayout(row)
+            layout.addWidget(self.read_chips_host)
 
             credit = QtWidgets.QLabel(
                 "আরবি মূল পাঠ। কুরআনের বাংলা মুহিউদ্দীন খান। হাদিসের বাংলা অনুবাদকের নাম ডাটাসেটে নেই। এআই আয়াত লেখে না।")
             credit.setObjectName("small")
             credit.setWordWrap(True)
             credit.setToolTip(content.LIBRARY_NOTE)
+            self.read_credit = credit
             layout.addWidget(credit)
             self.read_missing = QtWidgets.QLabel("")
             self.read_missing.setObjectName("muted")
@@ -901,6 +916,17 @@ def run_gui(screenshot=None):
             split.addWidget(self.read_list_wrap, 2)
 
             right = QtWidgets.QVBoxLayout()
+            self.read_focus_bar = QtWidgets.QWidget()
+            focus_row = QtWidgets.QHBoxLayout(self.read_focus_bar)
+            focus_row.setContentsMargins(0, 0, 0, 0)
+            self.read_exit_focus = QtWidgets.QPushButton("ফিরে যান")
+            self.read_exit_focus.setObjectName("primary")
+            self.read_exit_focus.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
+            self.read_exit_focus.clicked.connect(self.toggle_reading_focus)
+            focus_row.addWidget(self.read_exit_focus)
+            focus_row.addStretch(1)
+            self.read_focus_bar.hide()
+            right.addWidget(self.read_focus_bar)
             self.read_title = QtWidgets.QLabel("একটি সূরা বেছে নিন")
             self.read_title.setWordWrap(True)
             self.read_title.setStyleSheet("font-family: '%s'; font-size: 28px; font-weight: 700;" % self.fonts["bn"])
@@ -1067,8 +1093,10 @@ def run_gui(screenshot=None):
                 heading.setObjectName("reference")
                 heading.setWordWrap(True)
                 if any("\u0980" <= ch <= "\u09ff" for ch in title):
-                    heading.setStyleSheet("font-family: '%s'; font-size: 15px; background: transparent;"
-                                          % self.fonts["bn"])
+                    heading.setObjectName("")
+                    heading.setStyleSheet(
+                        "font-family: '%s'; font-size: 15px; font-weight: 600; color: #0f172a; background: transparent;"
+                        % self.fonts["bn"])
                 column.addWidget(heading)
                 if detail:
                     line = QtWidgets.QLabel(detail)
@@ -1144,6 +1172,43 @@ def run_gui(screenshot=None):
             else:
                 self.showMaximized()
             self._sync_full_window_button()
+
+        def toggle_reading_focus(self):
+            """Hide everything except the surah title and the ayahs."""
+            self._reading_focus = not self._reading_focus
+            on = self._reading_focus
+            self.header_box.setVisible(not on)
+            self.read_tools_host.setVisible(not on)
+            self.read_chips_host.setVisible(not on)
+            self.read_credit.setVisible(not on)
+            if on:
+                self._missing_was_visible = self.read_missing.isVisible()
+                self.read_missing.hide()
+                self.read_list_wrap.hide()
+                self.read_focus_bar.show()
+                self._focus_saved_scale = self._read_scale
+                if self._read_scale < 2:
+                    self._read_scale = 2
+                    self._show_passages(keep_scroll=True)
+                self._was_maximized = self.isMaximized()
+                self.layout().setContentsMargins(40, 20, 40, 20)
+                self.showMaximized()
+            else:
+                self.read_focus_bar.hide()
+                if getattr(self, "_missing_was_visible", False):
+                    self.read_missing.show()
+                self.read_list_wrap.setVisible(self.read_toc_btn.isChecked())
+                self._read_scale = self._focus_saved_scale
+                self._show_passages(keep_scroll=True)
+                self.layout().setContentsMargins(24, 18, 24, 18)
+                if not getattr(self, "_was_maximized", False):
+                    self.showNormal()
+
+        def keyPressEvent(self, event):
+            if event.key() == QtCore.Qt.Key_Escape and self._reading_focus:
+                self.toggle_reading_focus()
+                return
+            super().keyPressEvent(event)
 
         def _sync_full_window_button(self):
             full = bool(self.windowState() & QtCore.Qt.WindowMaximized)
@@ -1802,6 +1867,10 @@ def run_gui(screenshot=None):
                     if window.read_heading.text() != "Searching…":
                         break
                     QtCore.QThread.msleep(50)
+                app.processEvents()
+            if os.environ.get("DEVOS_ISLAMIC_SHOT_FOCUS"):
+                if not window._reading_focus:
+                    window.toggle_reading_focus()
                 app.processEvents()
             window.grab().save(root + "-read" + ext)
             window.stack.setCurrentIndex(2)
