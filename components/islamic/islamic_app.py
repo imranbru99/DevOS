@@ -43,7 +43,7 @@ import prayer_times as pt  # noqa: E402
 APP_NAME = "DevOS Islamic"
 SERVICE = "devos-islamic.service"
 LAUNCHER = "/usr/local/bin/devos-islamic"
-TEXT_SIZE_NOTE = "about 55 MB, downloaded once"
+TEXT_SIZE_NOTE = "about 97 MB, downloaded once"
 
 
 # ---------------------------------------------------------------------------
@@ -81,6 +81,60 @@ def today_info(settings, now=None):
 
 def arabic_digits(number):
     return str(number).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩"))
+
+
+def bangla_digits(number):
+    return str(number).translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
+
+
+def lookup_public_place(timeout=12):
+    """Ask a public IP-location service where this PC is. Raises on failure."""
+    import urllib.request
+    errors = []
+    for url in ("https://ipwho.is/", "https://ipapi.co/json/"):
+        try:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "DevOS-Islamic/1", "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return pt.parse_public_place(data)
+        except Exception as exc:
+            errors.append(str(exc))
+    raise OSError(errors[-1] if errors else "Could not detect this PC's location.")
+
+
+def local_timezone_name():
+    """The PC's configured time zone, when the system will say."""
+    try:
+        out = subprocess.run(["timedatectl", "show", "-p", "Timezone", "--value"],
+                             capture_output=True, text=True, timeout=3)
+        name = (out.stdout or "").strip()
+        if name and name != "n/a":
+            return name
+    except Exception:
+        pass
+    return ""
+
+
+def app_icon_paths():
+    """The copy beside this file, then the installed theme icons."""
+    paths = [os.path.join(HERE, "devos-islamic.png"), os.path.join(HERE, "devos-islamic.svg")]
+    for size in ("512x512", "256x256", "128x128", "64x64", "48x48", "32x32", "24x24", "22x22", "16x16"):
+        paths.append("/usr/share/icons/hicolor/%s/apps/devos-islamic.png" % size)
+    paths.append("/usr/share/icons/hicolor/scalable/apps/devos-islamic.svg")
+    paths.append("/usr/share/pixmaps/devos-islamic.png")
+    return [path for path in paths if os.path.isfile(path)]
+
+
+def load_app_icon():
+    """The crescent mark for the title bar, taskbar and the window header."""
+    from PyQt5.QtGui import QIcon
+    icon = QIcon()
+    for path in app_icon_paths():
+        icon.addFile(path)
+    if icon.isNull():
+        icon = QIcon.fromTheme("devos-islamic")
+    return icon
 
 
 def format_countdown(seconds):
@@ -218,10 +272,19 @@ QPushButton#speak:checked { background: #0c4a6e; border-color: #38bdf8; color: #
 QPushButton:disabled { color: #64748b; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTimeEdit {
   background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 6px; }
+QLineEdit#readSearch { background: #0f172a; border: 1px solid #334155; border-radius: 14px;
+  padding: 12px 16px; font-size: 16px; color: #f8fafc; }
+QLineEdit#readSearch:focus { border-color: #38bdf8; }
+QPushButton#chip { background: #0b1220; border: 1px solid #1e293b; border-radius: 14px;
+  padding: 6px 12px; color: #94a3b8; font-weight: 600; }
+QPushButton#chip:hover { border-color: #38bdf8; color: #e2e8f0; }
+QPushButton#chip:checked { background: #0c4a6e; border-color: #38bdf8; color: #f8fafc; }
+QFrame#passage { background: #0c1222; border: 1px solid #1e3a5f; border-radius: 14px; }
+QWidget#readRow { background: transparent; }
 QListWidget { background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; }
 QListWidget::item { padding: 7px 12px; margin: 2px 4px; border-radius: 6px; }
-QListWidget::item:hover { background: #1e293b; }
-QListWidget::item:selected { background: #0c4a6e; color: #f8fafc; }
+QListWidget::item:hover { background: #e0f2fe; }
+QListWidget::item:selected { background: #dbeafe; color: #0f172a; }
 QCheckBox { spacing: 10px; padding: 5px 0; }
 QCheckBox::indicator { width: 20px; height: 20px; border: 1px solid #64748b; border-radius: 5px; background: #0f172a; }
 QCheckBox::indicator:checked { background: #0284c7; border: 3px solid #7dd3fc; }
@@ -271,6 +334,31 @@ def run_gui(screenshot=None):
                 notifier.speak_text(self.text, self.lang, full=True)
             finally:
                 self.finished.emit()
+
+    class PlaceWorker(QtCore.QThread):
+        """Find this PC's city from its internet address. Does not save settings."""
+        found = QtCore.pyqtSignal(object)
+
+        def run(self):
+            try:
+                self.found.emit(lookup_public_place())
+            except Exception as exc:
+                self.found.emit({"error": str(exc)})
+
+    class SearchWorker(QtCore.QThread):
+        """Word search over the stored texts. The model is not asked."""
+        done = QtCore.pyqtSignal(int, object)
+
+        def __init__(self, token, query, scope, parent=None):
+            super().__init__(parent)
+            self.token, self.query, self.scope = token, query, scope
+
+        def run(self):
+            try:
+                hits = content.search_library(self.query, self.scope)
+            except Exception:
+                hits = []
+            self.done.emit(self.token, hits)
 
     class DhikrSpeakWorker(QtCore.QObject):
         """Daemon worker lets the preview close during slow voice setup."""
@@ -494,7 +582,7 @@ def run_gui(screenshot=None):
             parts = ["Arabic: %s" % tr.get("ar", "")]
             if self.lang in ("bn", "both"):
                 parts.append("Bangla: %s" % tr.get("bn", ""))
-            if self.lang in ("en", "both"):
+            if self.lang in ("en", "both") and (self.item.get("en") or "").strip():
                 parts.append("English: %s" % tr.get("en", ""))
             self.translator.setText("  ·  ".join(parts))
 
@@ -510,12 +598,19 @@ def run_gui(screenshot=None):
                 self.en.setText(missing_text)
                 self.en.show()
                 self.translator.setText("")
+                for button in self.seg.buttons():
+                    button.setVisible(button.property("lang") == "bn")
                 return
+            has_en = bool((item.get("en") or "").strip())
+            for button in self.seg.buttons():
+                button.setVisible(has_en or button.property("lang") == "bn")
+            if not has_en and self.lang != "bn":
+                self.lang = "bn"
             self.ref.setText(item["reference"])
             self.arabic.show()
             self.arabic.setText(item["ar"])
             self.bn.setText(item["bn"])
-            self.en.setText(item["en"])
+            self.en.setText(item.get("en") or "")
             self.set_lang(self.lang)
 
         def speak_text_for_card(self):
@@ -523,7 +618,7 @@ def run_gui(screenshot=None):
             if not self.item:
                 return "", "bn"
             lang = "bn" if self.lang == "bn" else "en"
-            body = " ".join((self.item.get(lang) or self.item.get("en") or "").split())
+            body = " ".join((self.item.get(lang) or self.item.get("bn") or "").split())
             if self.title.lower().startswith("ayah"):
                 intro = "আজকের আয়াত। " if lang == "bn" else "Ayah of the day. "
             else:
@@ -579,6 +674,9 @@ def run_gui(screenshot=None):
         def __init__(self):
             super().__init__()
             self.setWindowTitle(APP_NAME)
+            self._icon = load_app_icon()
+            if not self._icon.isNull():
+                self.setWindowIcon(self._icon)
             self.resize(1180, 820)
             self.setStyleSheet(STYLE)
             self.settings = notifier.load_settings()
@@ -597,19 +695,28 @@ def run_gui(screenshot=None):
             root.setSpacing(14)
 
             # --- header
-            header = QtWidgets.QHBoxLayout()
+            self.header_box = QtWidgets.QWidget()
+            header = QtWidgets.QHBoxLayout(self.header_box)
+            header.setContentsMargins(0, 0, 0, 0)
+            if not self._icon.isNull():
+                mark = QtWidgets.QLabel()
+                mark.setPixmap(self._icon.pixmap(40, 40))
+                mark.setFixedSize(40, 40)
+                header.addWidget(mark)
+                header.addSpacing(10)
             titles = QtWidgets.QVBoxLayout()
             titles.setSpacing(2)
             title = QtWidgets.QLabel("DevOS Islamic")
             title.setObjectName("title")
             self.subtitle = QtWidgets.QLabel("")
             self.subtitle.setObjectName("muted")
+            self.subtitle.setWordWrap(True)
             titles.addWidget(title)
             titles.addWidget(self.subtitle)
             header.addLayout(titles)
             header.addStretch(1)
             self.nav = QtWidgets.QButtonGroup(self)
-            for i, text in enumerate(("Today", "Settings")):
+            for i, text in enumerate(("Today", "Read", "Settings")):
                 b = QtWidgets.QPushButton(text)
                 b.setObjectName("nav")
                 b.setCheckable(True)
@@ -617,10 +724,22 @@ def run_gui(screenshot=None):
                 self.nav.addButton(b, i)
                 header.addWidget(b)
             self.nav.buttonClicked[int].connect(lambda i: self.stack.setCurrentIndex(i))
-            root.addLayout(header)
+            root.addWidget(self.header_box)
 
+            self._read_ready = False
+            self._rows = []
+            self._hit_items = []
+            self._page_rows = []
+            self._page_offset = 0
+            self._search_token = 0
+            self._search_worker = None
+            self._read_scale = 1
+            self._read_show_en = False
+            self._reading_focus = False
+            self._focus_saved_scale = 1
             self.stack = QtWidgets.QStackedWidget()
             self.stack.addWidget(self.build_today())
+            self.stack.addWidget(self.build_read())
             self.stack.addWidget(self.build_settings())
             root.addWidget(self.stack, 1)
 
@@ -732,6 +851,513 @@ def run_gui(screenshot=None):
             grid.setRowStretch(2, 1)
             return page
 
+        # ----- Read page: search and browse the downloaded texts
+        def build_read(self):
+            page = QtWidgets.QWidget()
+            layout = QtWidgets.QVBoxLayout(page)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(10)
+
+            self.read_tools_host = QtWidgets.QWidget()
+            tools = QtWidgets.QHBoxLayout(self.read_tools_host)
+            tools.setContentsMargins(0, 0, 0, 0)
+            tools.setSpacing(8)
+            self.read_search = QtWidgets.QLineEdit()
+            self.read_search.setObjectName("readSearch")
+            self.read_search.setPlaceholderText("খুঁজুন — আল্লাহ, নামাজ, رحمة")
+            self.read_search.setClearButtonEnabled(True)
+            self.read_search.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
+            tools.addWidget(self.read_search, 1)
+            bn_font = "font-family: '%s';" % self.fonts["bn"]
+            self.read_smaller = QtWidgets.QPushButton("ছোট")
+            self.read_larger = QtWidgets.QPushButton("বড়")
+            self.read_english = QtWidgets.QPushButton("ইংরেজি")
+            self.read_english.setCheckable(True)
+            self.read_english.setObjectName("chip")
+            self.read_toc_btn = QtWidgets.QPushButton("তালিকা")
+            self.read_toc_btn.setCheckable(True)
+            self.read_toc_btn.setChecked(True)
+            self.read_toc_btn.setObjectName("chip")
+            self.read_full = QtWidgets.QPushButton("পূর্ণ উইন্ডো")
+            self.read_full.setObjectName("primary")
+            self.read_focus = QtWidgets.QPushButton("পূর্ণ পড়া")
+            self.read_focus.setObjectName("primary")
+            for button in (self.read_smaller, self.read_larger, self.read_english,
+                           self.read_toc_btn, self.read_full, self.read_focus):
+                button.setStyleSheet(bn_font)
+                button.setCursor(QtCore.Qt.PointingHandCursor)
+            self.read_smaller.clicked.connect(lambda: self.change_read_scale(-1))
+            self.read_larger.clicked.connect(lambda: self.change_read_scale(1))
+            self.read_english.clicked.connect(self.toggle_read_english)
+            self.read_toc_btn.clicked.connect(self.toggle_read_list)
+            self.read_full.clicked.connect(self.toggle_full_window)
+            self.read_focus.clicked.connect(self.toggle_reading_focus)
+            for button in (self.read_smaller, self.read_larger, self.read_english,
+                           self.read_toc_btn, self.read_full, self.read_focus):
+                tools.addWidget(button)
+            layout.addWidget(self.read_tools_host)
+
+            self.read_scope = QtWidgets.QButtonGroup(self)
+            self.read_scope.setExclusive(True)
+            # Two rows so the book names stay whole on a laptop, not squeezed into one line.
+            scopes = [
+                ("quran", "Quran"),
+                ("bukhari", "Bukhari"),
+                ("muslim", "Muslim"),
+                ("abudawud", "Abu Dawud"),
+                ("tirmidhi", "Tirmidhi"),
+                ("nasai", "Nasa'i"),
+                ("ibnmajah", "Ibn Majah"),
+                ("nawawi", "Nawawi"),
+                ("all", "All"),
+            ]
+            self.read_chips_host = QtWidgets.QWidget()
+            chips_col = QtWidgets.QVBoxLayout(self.read_chips_host)
+            chips_col.setContentsMargins(0, 0, 0, 0)
+            chips_col.setSpacing(6)
+            chip_rows = [QtWidgets.QHBoxLayout(), QtWidgets.QHBoxLayout()]
+            for index, (key, label) in enumerate(scopes):
+                button = QtWidgets.QPushButton(label)
+                button.setObjectName("chip")
+                button.setCheckable(True)
+                button.setProperty("scope", key)
+                button.setChecked(key == "quran")
+                button.setSizePolicy(QtWidgets.QSizePolicy.Minimum, QtWidgets.QSizePolicy.Fixed)
+                self.read_scope.addButton(button)
+                chip_rows[0 if index < 5 else 1].addWidget(button)
+            for row in chip_rows:
+                row.setSpacing(6)
+                row.addStretch(1)
+                chips_col.addLayout(row)
+            layout.addWidget(self.read_chips_host)
+
+            credit = QtWidgets.QLabel(
+                "আরবি মূল পাঠ। কুরআনের বাংলা মুহিউদ্দীন খান। হাদিসের বাংলা অনুবাদকের নাম ডাটাসেটে নেই। এআই আয়াত লেখে না।")
+            credit.setObjectName("small")
+            credit.setWordWrap(True)
+            credit.setToolTip(content.LIBRARY_NOTE)
+            self.read_credit = credit
+            layout.addWidget(credit)
+            self.read_missing = QtWidgets.QLabel("")
+            self.read_missing.setObjectName("muted")
+            self.read_missing.setWordWrap(True)
+            self.read_missing.hide()
+            layout.addWidget(self.read_missing)
+
+            self.read_stack = QtWidgets.QStackedWidget()
+            empty = QtWidgets.QFrame()
+            empty.setObjectName("card")
+            empty_layout = QtWidgets.QVBoxLayout(empty)
+            empty_layout.setContentsMargins(28, 28, 28, 28)
+            empty_layout.setSpacing(12)
+            empty_title = QtWidgets.QLabel("Quran and Hadith are not on this PC yet")
+            empty_title.setObjectName("section")
+            empty_body = QtWidgets.QLabel(
+                "Download the verified texts once (%s). Then search a Bangla or Arabic word, "
+                "or open a surah and read. The words on screen are those texts. "
+                "DevOS AI does not write them." % TEXT_SIZE_NOTE)
+            empty_body.setObjectName("muted")
+            empty_body.setWordWrap(True)
+            open_download = QtWidgets.QPushButton("Open download in Settings")
+            open_download.setObjectName("primary")
+            open_download.clicked.connect(self.open_settings)
+            empty_layout.addWidget(empty_title)
+            empty_layout.addWidget(empty_body)
+            empty_layout.addWidget(open_download, 0, QtCore.Qt.AlignLeft)
+            empty_layout.addStretch(1)
+            self.read_stack.addWidget(empty)
+
+            browser = QtWidgets.QWidget()
+            split = QtWidgets.QHBoxLayout(browser)
+            split.setContentsMargins(0, 0, 0, 0)
+            split.setSpacing(12)
+            self.read_list_wrap = QtWidgets.QWidget()
+            left = QtWidgets.QVBoxLayout(self.read_list_wrap)
+            left.setContentsMargins(0, 0, 0, 0)
+            self.read_heading = QtWidgets.QLabel("সূরাসমূহ")
+            self.read_heading.setObjectName("section")
+            self.read_heading.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
+            self.read_list = QtWidgets.QListWidget()
+            self.read_list.setSpacing(2)
+            self.read_list.currentRowChanged.connect(self.read_open_current)
+            left.addWidget(self.read_heading)
+            left.addWidget(self.read_list, 1)
+            split.addWidget(self.read_list_wrap, 2)
+
+            right = QtWidgets.QVBoxLayout()
+            self.read_focus_bar = QtWidgets.QWidget()
+            focus_row = QtWidgets.QHBoxLayout(self.read_focus_bar)
+            focus_row.setContentsMargins(0, 0, 0, 0)
+            self.read_exit_focus = QtWidgets.QPushButton("ফিরে যান")
+            self.read_exit_focus.setObjectName("primary")
+            self.read_exit_focus.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
+            self.read_exit_focus.clicked.connect(self.toggle_reading_focus)
+            focus_row.addWidget(self.read_exit_focus)
+            focus_row.addStretch(1)
+            self.read_focus_bar.hide()
+            right.addWidget(self.read_focus_bar)
+            self.read_title = QtWidgets.QLabel("একটি সূরা বেছে নিন")
+            self.read_title.setWordWrap(True)
+            self.read_title.setStyleSheet("font-family: '%s'; font-size: 28px; font-weight: 700;" % self.fonts["bn"])
+            self.read_subtitle = QtWidgets.QLabel("")
+            self.read_subtitle.setObjectName("muted")
+            self.read_subtitle.setWordWrap(True)
+            self.read_scroll = QtWidgets.QScrollArea()
+            self.read_scroll.setWidgetResizable(True)
+            self.read_body = QtWidgets.QWidget()
+            self.read_body.setObjectName("cardbody")
+            self.read_passages = QtWidgets.QVBoxLayout(self.read_body)
+            self.read_passages.setContentsMargins(0, 0, 8, 0)
+            self.read_passages.setSpacing(10)
+            self.read_scroll.setWidget(self.read_body)
+            pager = QtWidgets.QHBoxLayout()
+            self.read_prev = QtWidgets.QPushButton("আগের")
+            self.read_next = QtWidgets.QPushButton("পরের")
+            self.read_prev.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
+            self.read_next.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
+            self.read_prev.clicked.connect(lambda: self.read_turn(-1))
+            self.read_next.clicked.connect(lambda: self.read_turn(1))
+            self.read_page_label = QtWidgets.QLabel("")
+            self.read_page_label.setObjectName("small")
+            pager.addWidget(self.read_prev)
+            pager.addWidget(self.read_next)
+            pager.addWidget(self.read_page_label)
+            pager.addStretch(1)
+            right.addWidget(self.read_title)
+            right.addWidget(self.read_subtitle)
+            right.addWidget(self.read_scroll, 1)
+            right.addLayout(pager)
+            split.addLayout(right, 3)
+            self.read_stack.addWidget(browser)
+            layout.addWidget(self.read_stack, 1)
+
+            self._search_timer = QtCore.QTimer(self)
+            self._search_timer.setSingleShot(True)
+            self._search_timer.setInterval(280)
+            self._search_timer.timeout.connect(self.read_search_now)
+            self.read_search.textChanged.connect(lambda _text: self._search_timer.start())
+            self.read_scope.buttonClicked.connect(lambda _button: self.read_scope_changed())
+            return page
+
+        def open_settings(self):
+            self.nav.button(2).setChecked(True)
+            self.stack.setCurrentIndex(2)
+
+        def _read_scope(self):
+            button = self.read_scope.checkedButton()
+            return button.property("scope") if button else "quran"
+
+        def read_reload(self):
+            ready = content.have_content()
+            self.read_stack.setCurrentIndex(1 if ready else 0)
+            missing = content.missing_books() if ready else []
+            if missing:
+                names = ", ".join(content.HADITH_COLLECTIONS[key]["name"] for key in missing)
+                self.read_missing.setText(
+                    "Not on this PC yet: %s. Download the texts again in Settings (%s) to add them."
+                    % (names, TEXT_SIZE_NOTE))
+                self.read_missing.show()
+            else:
+                self.read_missing.hide()
+            if ready and not self._read_ready:
+                self._read_ready = True
+                self.read_show_toc()
+            if not ready:
+                self._read_ready = False
+
+        def read_scope_changed(self):
+            if len(content.fold_text(self.read_search.text())) >= 2:
+                self.read_search_now()
+            else:
+                self.read_show_toc()
+
+        def read_search_now(self):
+            query = self.read_search.text()
+            if len(content.fold_text(query)) < 2:
+                self.read_show_toc()
+                return
+            self._search_token += 1
+            token = self._search_token
+            self.read_heading.setText("Searching…")
+            worker = SearchWorker(token, query, self._read_scope(), self)
+            worker.done.connect(self.read_search_done)
+            self._search_worker = worker
+            worker.start()
+
+        def read_search_done(self, token, hits):
+            if token != self._search_token:
+                return
+            self._hit_items = list(hits)
+            self._fill_rows([])
+            self.read_heading.setText("%d result%s" % (len(hits), "" if len(hits) == 1 else "s"))
+            if not hits:
+                self.read_title.setText("এই শব্দটি সেভ করা লেখায় নেই")
+                self.read_subtitle.setText("")
+                self._page_rows = []
+                self._page_offset = 0
+                self._show_passages()
+                self._fill_rows([("No match", "Try another Bangla or Arabic word.", self.fonts["bn"],
+                                  {"type": "info"})])
+                return
+            rows = []
+            for index, hit in enumerate(hits):
+                font = self.fonts["ar"] if hit.get("match_lang") == "ar" else self.fonts["bn"]
+                rows.append((self._reader_label(hit), hit.get("snippet") or "", font, {"type": "hit", "index": index}))
+            self._fill_rows(rows)
+            self.read_list.setCurrentRow(0)
+
+        def read_show_toc(self):
+            scope = self._read_scope()
+            self._hit_items = []
+            if scope == "quran":
+                self.read_heading.setText("সূরাসমূহ")
+                self.read_title.setText("একটি সূরা বেছে নিন")
+                self.read_subtitle.setText("")
+                rows = []
+                for surah in content.surahs():
+                    name = content.bangla_surah_name(surah["number"]) or surah.get("english") or ""
+                    title = "%s   %s" % (bangla_digits(surah["number"]), name)
+                    rows.append((title, surah.get("arabic") or "", self.fonts["ar"],
+                                 {"type": "surah", "number": surah["number"]}))
+                self._fill_rows(rows)
+            elif scope in content.HADITH_COLLECTIONS:
+                spec = content.HADITH_COLLECTIONS[scope]
+                self.read_heading.setText(spec["name"])
+                self.read_title.setText("একটি অধ্যায় বেছে নিন")
+                self.read_subtitle.setText("")
+                rows = [(section["name"], "", self.fonts["bn"],
+                         {"type": "section", "book": section["book"], "collection": scope,
+                          "name": section["name"]})
+                        for section in content.sections(scope)]
+                self._fill_rows(rows)
+            else:
+                self.read_heading.setText("All books")
+                self.read_title.setText("কুরআন ও সব হাদিস বইয়ে খুঁজতে একটি বাংলা বা আরবি শব্দ লিখুন")
+                self.read_subtitle.setText("")
+                self._page_rows = []
+                self._page_offset = 0
+                self._show_passages()
+                self._fill_rows([("Search", "Matches come from the downloaded text only.", self.fonts["bn"],
+                                  {"type": "info"})])
+                return
+            if self.read_list.count():
+                self.read_list.setCurrentRow(0)
+
+        def _fill_rows(self, rows):
+            self.read_list.blockSignals(True)
+            self.read_list.clear()
+            self._rows = []
+            for title, detail, font, payload in rows:
+                item = QtWidgets.QListWidgetItem()
+                item.setSizeHint(QtCore.QSize(0, 72 if detail else 42))
+                self.read_list.addItem(item)
+                self._rows.append(payload)
+                wrap = QtWidgets.QWidget()
+                wrap.setObjectName("readRow")
+                wrap.setStyleSheet("background: transparent;")
+                column = QtWidgets.QVBoxLayout(wrap)
+                column.setContentsMargins(8, 4, 8, 4)
+                column.setSpacing(2)
+                heading = QtWidgets.QLabel(title)
+                heading.setObjectName("reference")
+                heading.setWordWrap(True)
+                if any("\u0980" <= ch <= "\u09ff" for ch in title):
+                    heading.setObjectName("")
+                    heading.setStyleSheet(
+                        "font-family: '%s'; font-size: 15px; font-weight: 600; color: #0f172a; background: transparent;"
+                        % self.fonts["bn"])
+                column.addWidget(heading)
+                if detail:
+                    line = QtWidgets.QLabel(detail)
+                    line.setObjectName("muted")
+                    line.setWordWrap(True)
+                    line.setStyleSheet("font-family: '%s'; font-size: 13px; background: transparent;" % font)
+                    column.addWidget(line)
+                self.read_list.setItemWidget(item, wrap)
+            self.read_list.blockSignals(False)
+
+        def read_open_current(self, row):
+            if row < 0 or row >= len(self._rows):
+                return
+            payload = self._rows[row]
+            kind = payload.get("type")
+            if kind == "surah":
+                ayahs = content.read_surah(payload["number"])
+                surah = next((item for item in content.surahs() if item["number"] == payload["number"]), None)
+                name = content.bangla_surah_name(payload["number"]) or (surah or {}).get("english") or str(payload["number"])
+                self.read_title.setText("সূরা %s" % name)
+                bits = []
+                if surah and surah.get("arabic"):
+                    bits.append(surah["arabic"])
+                if surah and surah.get("english"):
+                    bits.append(surah["english"])
+                self.read_subtitle.setText("    ".join(bits))
+                self._page_rows = ayahs
+                self._page_offset = 0
+                self._show_passages()
+            elif kind == "section":
+                self.read_subtitle.setText("")
+                self.read_title.setText("%s · %s" % (
+                    content.HADITH_COLLECTIONS[payload["collection"]]["name"], payload.get("name") or ""))
+                self._page_rows = content.read_section(payload["collection"], payload["book"])
+                self._page_offset = 0
+                self._show_passages()
+            elif kind == "hit":
+                hit = self._hit_items[payload["index"]]
+                self.read_title.setText(self._reader_label(hit))
+                self.read_subtitle.setText(hit.get("reference") or "")
+                self._page_rows = [hit]
+                self._page_offset = 0
+                self._show_passages()
+
+        def read_turn(self, direction):
+            nxt = self._page_offset + direction * 24
+            if nxt < 0 or nxt >= len(self._page_rows):
+                return
+            self._page_offset = nxt
+            self._show_passages()
+
+        def _reader_label(self, item):
+            if item.get("kind") == "ayah" and item.get("surah"):
+                name = content.bangla_surah_name(item["surah"])
+                if name:
+                    return "%s %s:%s" % (name, bangla_digits(item["surah"]), bangla_digits(item["ayah"]))
+            return item.get("reference") or ""
+
+        def change_read_scale(self, step):
+            self._read_scale = max(0, min(3, self._read_scale + step))
+            self._show_passages(keep_scroll=True)
+
+        def toggle_read_english(self):
+            self._read_show_en = self.read_english.isChecked()
+            self._show_passages(keep_scroll=True)
+
+        def toggle_read_list(self):
+            self.read_list_wrap.setVisible(self.read_toc_btn.isChecked())
+
+        def toggle_full_window(self):
+            if self.isMaximized():
+                self.showNormal()
+            else:
+                self.showMaximized()
+            self._sync_full_window_button()
+
+        def toggle_reading_focus(self):
+            """Hide everything except the surah title and the ayahs."""
+            self._reading_focus = not self._reading_focus
+            on = self._reading_focus
+            self.header_box.setVisible(not on)
+            self.read_tools_host.setVisible(not on)
+            self.read_chips_host.setVisible(not on)
+            self.read_credit.setVisible(not on)
+            if on:
+                self._missing_was_visible = self.read_missing.isVisible()
+                self.read_missing.hide()
+                self.read_list_wrap.hide()
+                self.read_focus_bar.show()
+                self._focus_saved_scale = self._read_scale
+                if self._read_scale < 2:
+                    self._read_scale = 2
+                    self._show_passages(keep_scroll=True)
+                self._was_maximized = self.isMaximized()
+                self.layout().setContentsMargins(40, 20, 40, 20)
+                self.showMaximized()
+            else:
+                self.read_focus_bar.hide()
+                if getattr(self, "_missing_was_visible", False):
+                    self.read_missing.show()
+                self.read_list_wrap.setVisible(self.read_toc_btn.isChecked())
+                self._read_scale = self._focus_saved_scale
+                self._show_passages(keep_scroll=True)
+                self.layout().setContentsMargins(24, 18, 24, 18)
+                if not getattr(self, "_was_maximized", False):
+                    self.showNormal()
+
+        def keyPressEvent(self, event):
+            if event.key() == QtCore.Qt.Key_Escape and self._reading_focus:
+                self.toggle_reading_focus()
+                return
+            super().keyPressEvent(event)
+
+        def _sync_full_window_button(self):
+            full = bool(self.windowState() & QtCore.Qt.WindowMaximized)
+            self.read_full.setText("আগের আকার" if full else "পূর্ণ উইন্ডো")
+
+        def changeEvent(self, event):
+            if event.type() == QtCore.QEvent.WindowStateChange and getattr(self, "read_full", None) is not None:
+                self._sync_full_window_button()
+            super().changeEvent(event)
+
+        def _read_sizes(self):
+            step = max(0, min(3, self._read_scale))
+            return 26 + step * 6, 17 + step * 3
+
+        def _show_passages(self, keep_scroll=False):
+            while self.read_passages.count():
+                child = self.read_passages.takeAt(0)
+                widget = child.widget()
+                if widget is not None:
+                    widget.deleteLater()
+            rows = self._page_rows
+            if self._page_offset >= len(rows):
+                self._page_offset = max(0, ((len(rows) - 1) // 24) * 24) if rows else 0
+            offset = self._page_offset
+            chunk = rows[offset:offset + 24]
+            if not chunk:
+                note = QtWidgets.QLabel("এখনো কিছু খোলা হয়নি।")
+                note.setObjectName("muted")
+                note.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
+                self.read_passages.addWidget(note)
+            for item in chunk:
+                self.read_passages.addWidget(self._passage(item))
+            self.read_passages.addStretch(1)
+            if rows:
+                last = min(len(rows), offset + 24)
+                self.read_page_label.setText("%s–%s / %s" % (
+                    bangla_digits(offset + 1), bangla_digits(last), bangla_digits(len(rows))))
+            else:
+                self.read_page_label.setText("")
+            self.read_prev.setEnabled(offset > 0)
+            self.read_next.setEnabled(offset + 24 < len(rows))
+            bar = self.read_scroll.verticalScrollBar()
+            bar.setValue(bar.value() if keep_scroll else 0)
+
+        def _passage(self, item):
+            arabic_px, bangla_px = self._read_sizes()
+            frame = QtWidgets.QFrame()
+            frame.setObjectName("passage")
+            column = QtWidgets.QVBoxLayout(frame)
+            column.setContentsMargins(18, 12, 18, 14)
+            column.setSpacing(8)
+            ref = QtWidgets.QLabel(self._reader_label(item))
+            ref.setObjectName("reference")
+            ref.setWordWrap(True)
+            ref.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+            ref.setStyleSheet("font-family: '%s';" % self.fonts["bn"])
+            arabic = QtWidgets.QLabel(item["ar"])
+            arabic.setWordWrap(True)
+            arabic.setLayoutDirection(QtCore.Qt.RightToLeft)
+            arabic.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignAbsolute | QtCore.Qt.AlignTop)
+            arabic.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+            arabic.setStyleSheet("color: #f8fafc; font-family: '%s'; font-size: %dpx; background: transparent;"
+                                 % (self.fonts["ar"], arabic_px))
+            bangla = QtWidgets.QLabel(item["bn"])
+            bangla.setWordWrap(True)
+            bangla.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+            bangla.setStyleSheet("font-family: '%s'; font-size: %dpx; color: #e2e8f0; background: transparent;"
+                                 % (self.fonts["bn"], bangla_px))
+            column.addWidget(ref)
+            column.addWidget(arabic)
+            column.addWidget(bangla)
+            english = (item.get("en") or "").strip()
+            if english and self._read_show_en:
+                line = QtWidgets.QLabel(english)
+                line.setWordWrap(True)
+                line.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+                line.setStyleSheet("font-size: 15px; color: #94a3b8; background: transparent;")
+                column.addWidget(line)
+            return frame
+
         # ----- Settings page
         def build_settings(self):
             page = QtWidgets.QWidget()
@@ -757,6 +1383,16 @@ def run_gui(screenshot=None):
             t = QtWidgets.QLabel("Location")
             t.setObjectName("section")
             l.addWidget(t)
+            detect_row = QtWidgets.QHBoxLayout()
+            self.detect_btn = QtWidgets.QPushButton("Detect my location")
+            self.detect_btn.setObjectName("primary")
+            self.detect_btn.clicked.connect(self.detect_location)
+            self.detect_status = QtWidgets.QLabel("Uses this PC's internet address to pick the city. Press Save after.")
+            self.detect_status.setObjectName("muted")
+            self.detect_status.setWordWrap(True)
+            detect_row.addWidget(self.detect_btn)
+            detect_row.addWidget(self.detect_status, 1)
+            l.addLayout(detect_row)
             self.city_search = QtWidgets.QLineEdit()
             self.city_search.setPlaceholderText("Search a city — e.g. Dhaka, Sylhet, London, Makkah")
             self.city_search.textChanged.connect(self.fill_cities)
@@ -912,10 +1548,6 @@ def run_gui(screenshot=None):
             c.addWidget(QtWidgets.QLabel("Optional adhan / reminder audio file"))
             c.addLayout(snd)
             c.addStretch(1)
-            self.fetch_status = QtWidgets.QLabel("")
-            self.fetch_status.setObjectName("muted")
-            self.fetch_status.setWordWrap(True)
-            c.addWidget(self.fetch_status)
             buttons = QtWidgets.QHBoxLayout()
             self.fetch_btn = QtWidgets.QPushButton("Download Quran && Hadith texts")
             self.fetch_btn.clicked.connect(self.fetch_texts)
@@ -926,6 +1558,15 @@ def run_gui(screenshot=None):
             buttons.addStretch(1)
             buttons.addWidget(save)
             cols.addLayout(buttons)
+            self.fetch_status = QtWidgets.QLabel("")
+            self.fetch_status.setObjectName("muted")
+            self.fetch_status.setWordWrap(True)
+            self.fetch_bar = QtWidgets.QProgressBar()
+            self.fetch_bar.setFixedHeight(18)
+            self.fetch_bar.setTextVisible(True)
+            self.fetch_bar.hide()
+            cols.addWidget(self.fetch_status)
+            cols.addWidget(self.fetch_bar)
             add_tab(notifications, "Notifications")
             # Put general notifications before the dedicated dhikr page.
             tabs.tabBar().moveTab(3, 2)
@@ -1139,41 +1780,128 @@ def run_gui(screenshot=None):
             self.nav.button(0).setChecked(True)
             self.stack.setCurrentIndex(0)
 
+        def detect_location(self):
+            if getattr(self, "_place_worker", None) and self._place_worker.isRunning():
+                return
+            self.detect_btn.setEnabled(False)
+            self.detect_status.setText("Finding this PC's location…")
+            self._place_worker = PlaceWorker(self)
+            self._place_worker.found.connect(self._place_found)
+            self._place_worker.start()
+
+        def _place_found(self, place):
+            self.detect_btn.setEnabled(True)
+            if not isinstance(place, dict) or place.get("error"):
+                self.detect_status.setText(
+                    "Could not detect the location. Check the internet, or pick a city from the list.")
+                return
+            if not place.get("tz"):
+                place = dict(place)
+                place["tz"] = local_timezone_name()
+            self.apply_detected_place(place)
+
+        def apply_detected_place(self, place):
+            choice = pt.choose_detected_place(
+                place["lat"], place["lon"], place.get("city") or "", place.get("tz") or "")
+            if choice["kind"] == "city":
+                self.manual.setChecked(False)
+                self.city_search.setText("")
+                self.fill_cities("")
+                items = self.city_list.findItems(choice["name"], QtCore.Qt.MatchExactly)
+                if items:
+                    self.city_list.setCurrentItem(items[0])
+                    self.city_list.scrollToItem(items[0])
+                km = choice.get("km")
+                where = choice["name"] if km is None else "%s (about %d km)" % (choice["name"], round(km))
+                self.detect_status.setText("This PC looks like %s. Press Save." % where)
+                return
+            self.manual.setChecked(True)
+            self.lat.setValue(float(choice["lat"]))
+            self.lon.setValue(float(choice["lon"]))
+            self.tzname.setText(choice.get("tz") or local_timezone_name() or "Asia/Dhaka")
+            near = choice.get("near") or "the nearest listed city"
+            self.detect_status.setText(
+                "No listed city is close. Using %.4f, %.4f near %s. Press Save."
+                % (choice["lat"], choice["lon"], near))
+
+        def _show_fetch(self, message):
+            self.fetch_btn.setEnabled(False)
+            self.fetch_btn.setText("Downloading…")
+            self.fetch_status.setText(message)
+            self.fetch_bar.setRange(0, 0)
+            self.fetch_bar.setFormat("Starting…")
+            self.fetch_bar.show()
+            self._fetch_seen = 0
+
         def fetch_texts(self):
             if self.proc:
                 return
-            self.fetch_btn.setEnabled(False)
-            self.fetch_status.setText("Downloading the verified texts (%s)…" % TEXT_SIZE_NOTE)
+            steps = content.download_step_count()
+            self._fetch_total = steps
+            self._show_fetch(
+                "Downloading the Quran and Hadith (%s, %d files). A password window opens so every account on this PC can read them. If you cancel that window, they are saved only for you."
+                % (TEXT_SIZE_NOTE, steps))
+            self._start_fetch(["pkexec"] + _self_command() + ["fetch-content", "--system"], system=True)
+
+        def _start_fetch(self, argv, system):
+            self._fetch_system = system
             self.proc = QtCore.QProcess(self)
             self.proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
             self.proc.readyReadStandardOutput.connect(self.fetch_progress)
             self.proc.finished.connect(self.fetch_done)
-            cmd = _self_command() + ["fetch-content", "--system"]
-            self.proc.start("pkexec", cmd)
+            self.proc.start(argv[0], argv[1:])
 
         def fetch_progress(self):
-            text = bytes(self.proc.readAllStandardOutput()).decode(errors="replace").strip()
-            if text:
-                self.fetch_status.setText(text.splitlines()[-1])
+            if not self.proc:
+                return
+            chunk = bytes(self.proc.readAllStandardOutput()).decode(errors="replace")
+            for line in chunk.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                if line.lower().startswith("downloading "):
+                    self._fetch_seen = getattr(self, "_fetch_seen", 0) + 1
+                    total = getattr(self, "_fetch_total", content.download_step_count())
+                    self.fetch_bar.setRange(0, total)
+                    self.fetch_bar.setValue(min(self._fetch_seen, total))
+                    self.fetch_bar.setFormat("%d / %d" % (min(self._fetch_seen, total), total))
+                    name = line.split(" ", 1)[-1]
+                    self.fetch_status.setText("Downloading %s (%d of %d)" % (name, self._fetch_seen, total))
+                else:
+                    self.fetch_status.setText(line)
 
         def fetch_done(self, code, _status):
+            proc = self.proc
+            failed_start = proc is not None and proc.error() == QtCore.QProcess.FailedToStart
             self.proc = None
-            if code in (126, 127):
-                # Approval declined: keep a private copy in the home folder instead.
-                self.fetch_status.setText("Saving the texts in your home folder instead…")
-                self.proc = QtCore.QProcess(self)
-                self.proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
-                self.proc.readyReadStandardOutput.connect(self.fetch_progress)
-                self.proc.finished.connect(lambda c, s: self.fetch_finished(c))
-                self.proc.start(sys.executable, [os.path.abspath(__file__), "fetch-content", "--user"])
+            if getattr(self, "_fetch_system", False) and (failed_start or code in (126, 127)):
+                # Approval declined, or no password window: keep a private copy.
+                why = ("The password window was cancelled." if code in (126, 127)
+                       else "Administrator approval is not available on this PC.")
+                self.fetch_status.setText("%s Saving the texts in your home folder instead…" % why)
+                self.fetch_bar.setRange(0, 0)
+                self._start_fetch(
+                    [sys.executable, os.path.abspath(__file__), "fetch-content", "--user"], system=False)
                 return
             self.fetch_finished(code)
 
         def fetch_finished(self, code):
             self.proc = None
             self.fetch_btn.setEnabled(True)
-            self.fetch_status.setText("Texts downloaded and verified." if code == 0 else
-                                      "The download did not finish. Check the internet connection and try again.")
+            self.fetch_btn.setText("Download Quran && Hadith texts")
+            if code == 0 and not content.missing_books():
+                self.fetch_status.setText("Texts downloaded and verified. Open Read to use them.")
+                total = getattr(self, "_fetch_total", 1) or 1
+                self.fetch_bar.setRange(0, total)
+                self.fetch_bar.setValue(total)
+                self.fetch_bar.setFormat("Done")
+            elif code == 0:
+                missing = ", ".join(content.missing_books())
+                self.fetch_status.setText("Saved, but these books are still missing: %s. Try the download again." % missing)
+            else:
+                self.fetch_status.setText(
+                    "The download did not finish. Check the internet connection and try again.")
+                self.fetch_bar.hide()
             self.loaded_day = None
             self.refresh()
 
@@ -1186,8 +1914,7 @@ def run_gui(screenshot=None):
                     notifier.save_settings(self.settings)
                 subprocess.call(["systemctl", "--user", "enable", "--now", SERVICE])
                 if not content.have_content():
-                    self.nav.button(1).setChecked(True)
-                    self.stack.setCurrentIndex(1)
+                    self.open_settings()
                     self.fetch_texts()
             self.update_service_state()
 
@@ -1208,7 +1935,8 @@ def run_gui(screenshot=None):
             self.greg.setText(info["gregorian"])
             self.place.setText("%s · %.4f, %.4f · %s" % (info["location"]["name"], info["location"]["lat"],
                                                         info["location"]["lon"], info["location"]["tz"]))
-            self.subtitle.setText("Prayer times, Qibla, and a daily Ayah and Hadith from verified sources")
+            self.subtitle.setText("Prayer times, Qibla, and the Quran and Hadith — search a word and read")
+            self.read_reload()
             for name, (frame, _n, t) in self.tiles.items():
                 t.setText(info["times"][name])
             q = info["qibla"]
@@ -1280,13 +2008,47 @@ def run_gui(screenshot=None):
     app.setDesktopFileName("devos-islamic")
     from app_identity import apply as apply_identity, show_window
     apply_identity(app, "devos-islamic")
+    icon = load_app_icon()
+    if not icon.isNull():
+        app.setWindowIcon(icon)
     window = IslamicWindow()
     show_window(window, "devos-islamic")
     if screenshot:
         def grab():
+            if os.environ.get("DEVOS_ISLAMIC_SHOT_QUERY"):
+                window.resize(1240, 820)
+                app.processEvents()
             window.grab().save(screenshot)
             window.stack.setCurrentIndex(1)
             window.nav.button(1).setChecked(True)
+            QtCore.QTimer.singleShot(300, grab_read)
+
+        def grab_read():
+            root, ext = os.path.splitext(screenshot)
+            scope = os.environ.get("DEVOS_ISLAMIC_SHOT_SCOPE", "")
+            if scope:
+                for button in window.read_scope.buttons():
+                    if button.property("scope") == scope:
+                        button.setChecked(True)
+                        break
+                app.processEvents()
+            query = os.environ.get("DEVOS_ISLAMIC_SHOT_QUERY", "")
+            if query and content.have_content():
+                window.read_search.setText(query)
+                window.read_search_now()
+                for _ in range(40):
+                    app.processEvents()
+                    if window.read_heading.text() != "Searching…":
+                        break
+                    QtCore.QThread.msleep(50)
+                app.processEvents()
+            if os.environ.get("DEVOS_ISLAMIC_SHOT_FOCUS"):
+                if not window._reading_focus:
+                    window.toggle_reading_focus()
+                app.processEvents()
+            window.grab().save(root + "-read" + ext)
+            window.stack.setCurrentIndex(2)
+            window.nav.button(2).setChecked(True)
             QtCore.QTimer.singleShot(300, grab_settings)
 
         def grab_settings():

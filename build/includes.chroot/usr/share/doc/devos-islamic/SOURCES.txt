@@ -34,16 +34,22 @@ Hadith - fawazahmed0/hadith-api
   commit df57907be35291c91ad6a6691180e22ca9920784
   served from https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@<commit>/
   Dataset licence: The Unlicense (public domain dedication).
-  Editions used:
-    Sahih al-Bukhari  ara-bukhari (Arabic), ben-bukhari (Bangla, translator
-                      not named by the dataset), eng-bukhari (Muhammad Muhsin
-                      Khan) - 7589 entries
-    Sahih Muslim      ara-muslim (Arabic), ben-muslim (Bangla, translator not
-                      named by the dataset), eng-muslim (Abdul Hamid
-                      Siddiqui) - 7563 entries
-  DevOS shows only hadiths present in all three languages with a whole
-  number (7526 from al-Bukhari, 7324 from Muslim). The translations belong
-  to their translators and publishers; they are shown unchanged and credited.
+  Editions used (Arabic and Bangla). English hadith files and Muwatta Malik
+  are not downloaded, so the pinned Quran and Hadith files stay under 100 MB.
+  The Bangla hadith files do not name a translator. Arabic is the reference.
+  The words are stored and shown unchanged; DevOS AI never writes them.
+    Sahih al-Bukhari          ara-bukhari, ben-bukhari          7589 entries
+    Sahih Muslim              ara-muslim, ben-muslim            7563 entries
+    Sunan Abu Dawud           ara-abudawud, ben-abudawud        5274 entries
+    Jami at-Tirmidhi          ara-tirmidhi, ben-tirmidhi        3998 entries
+    Sunan an-Nasa'i           ara-nasai, ben-nasai              5765 entries
+    Sunan Ibn Majah           ara-ibnmajah, ben-ibnmajah.json   4343 entries
+    Forty Hadith of an-Nawawi ara-nawawi, ben-nawawi            42 entries
+  DevOS shows a hadith when the Arabic and Bangla texts are both present and
+  the reference is a whole number. Sub-numbered variants (such as 402.2) are
+  skipped so the reference stays unambiguous. The daily card uses Bukhari and
+  Muslim. Word search covers every book above. The translations belong to
+  their translators and publishers; they are shown unchanged and credited.
 
 Optional AI reflection
   The "Explain with DevOS AI" button asks the local model (on this PC) for a

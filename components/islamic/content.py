@@ -7,6 +7,12 @@ DevOS Islamic on, the texts are downloaded ONCE from the fawazahmed0 datasets
 on jsDelivr, pinned to an exact git commit and checked against SHA-256 sums
 recorded below, so every DevOS PC shows exactly the same, verified words.
 
+The download is the Arabic and Bangla of Sahih al-Bukhari, Sahih Muslim, the
+four Sunan (Abu Dawud, Tirmidhi, Nasa'i, Ibn Majah) and Nawawi's Forty, plus
+the Quran in Arabic, Bangla and English. English hadith editions and Muwatta
+Malik are left out so the pinned files stay under 100 MB. Word search reads
+those stored files. It never asks the local AI for a verse or a hadith.
+
 Sources (see /usr/share/doc/devos-islamic/SOURCES.txt):
   quran-api   https://github.com/fawazahmed0/quran-api   commit 47ca096b0976443ba2eab2e45cdf0fb4096a2610
   hadith-api  https://github.com/fawazahmed0/hadith-api  commit df57907be35291c91ad6a6691180e22ca9920784
@@ -22,7 +28,8 @@ Where the texts live:
                                   written as root via pkexec on "enable")
   ~/.local/share/DevOS/islamic    per-user fallback when administrator
                                   approval is not available or was declined
-Readers check the system folder first, then the user folder.
+Readers use whichever of those two already holds more of the books, so a
+newer home-folder download is not hidden by an older system copy.
 
 The local DevOS AI may only be used for the optional "Explain" reflection;
 it never produces or "corrects" the ayah/hadith text itself.
@@ -32,7 +39,9 @@ import datetime as _dt
 import hashlib
 import json
 import os
+import re
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 
@@ -45,6 +54,54 @@ HADITH_BASE = "https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@%s" % HADITH_C
 AYAH_COUNT = 6236
 SURAH_COUNT = 114
 
+# Bangla pronunciation of the 114 surah names, in Quran order. These are names,
+# not ayah text. Taken from the "বাংলা উচ্চারণ" column of the Bengali Wikipedia
+# page "কুরআনের সূরার তালিকা".
+BANGLA_SURAH_NAMES = (
+    'আল ফাতিহা', 'আল বাকারা', 'আল-ইমরান', 'আন নিসা',
+    'আল মায়িদাহ', 'আল আনআম', 'আল আরাফ', 'আল আনফাল',
+    'আত-তাওবাহ্\u200c', 'ইউনুস', 'হুদ', 'ইউসুফ',
+    'আর-রাদ', 'ইব্রাহীম', 'আল হিজর', 'আন নাহল',
+    'বনি ইসরাঈল', 'আল কাহফ', 'মারইয়াম', 'ত্বোয়া-হা',
+    'আল আম্বিয়া', 'আল হাজ্জ্ব', "আল মু'মিনূন", 'আন নূর',
+    'আল ফুরকান', 'আশ শুআরা', 'আন নম্\u200cল', 'আল কাসাস',
+    'আল আনকাবুত', 'আর রুম', 'লোকমান', 'আস সিজদাহ',
+    'আল আহ্\u200cযাব', 'সাবা', 'ফাতির', 'ইয়াসীন',
+    'আস সাফ্\u200cফাত', 'ছোয়াদ', 'আয-জুমার', "আল মু'মিন",
+    'হা-মীম সেজদাহ্\u200c', 'আশ্\u200c-শূরা', 'আয্\u200c-যুখরুফ', 'আদ-দোখান',
+    'আল জাসিয়াহ', 'আল আহ্\u200cক্বাফ', 'মুহাম্মদ', 'আল ফাত্\u200cহ',
+    'আল হুজুরাত', 'ক্বাফ', 'আয-যারিয়াত', 'আত্ব তূর',
+    'আন-নাজম', 'আল ক্বামার', 'আর-রাহমান', 'আল-ওয়াকিয়াহ',
+    'আল-হাদীদ', 'আল-মুজাদালাহ', 'আল-হাশর', 'আল-মুমতাহিনাহ',
+    'আস-সাফ', 'আল-জুমুআ', 'আল-মুনাফিকুন', 'আত-তাগাবুন',
+    'আত-তালাক', 'আত-তাহরীম', 'আল-মুলক', 'আল-কলম',
+    'আল-হাক্কাহ', 'আল-মাআরিজ', 'নূহ', 'আল জ্বিন',
+    'আল মুজাম্মিল', 'আল মুদ্দাস্সির', 'আল-ক্বিয়ামাহ', 'আদ-দাহর',
+    'আল-মুরসালাত', 'আন নাবা', 'আন নাযিয়াত', 'আবাসা',
+    'আত-তাকভীর', 'আল-ইনফিতার', 'আত মুত্বাফ্\u200cফিফীন', 'আল ইন\u200cশিকাক',
+    'আল-বুরুজ', 'আত-তারিক্ব', "আল আ'লা", 'আল গাশিয়াহ্\u200c',
+    'আল ফাজ্\u200cর', 'আল বালাদ', 'আশ-শাম্\u200cস', 'আল লাইল',
+    'আদ-দুহা', 'আল ইনশিরাহ', 'ত্বীন', 'আলাক্ব',
+    'ক্বদর', 'বাইয়্যিনাহ', 'যিলযাল', 'আল-আদিয়াত',
+    'ক্বারিয়াহ', 'তাকাসুর', 'আছর', 'হুমাযাহ',
+    'ফীল', 'কুরাইশ', 'মাউন', 'কাওসার',
+    'কাফিরুন', 'নাসর', 'লাহাব', 'আল-ইখলাস',
+    'আল-ফালাক', 'আন-নাস',
+)
+
+
+def bangla_surah_name(number):
+    """The Bangla name of a surah, or an empty string when the number is not 1–114."""
+    try:
+        number = int(number)
+    except (TypeError, ValueError):
+        return ""
+    if 1 <= number <= len(BANGLA_SURAH_NAMES):
+        return BANGLA_SURAH_NAMES[number - 1]
+    return ""
+
+
+
 # edition -> (language, what we show as the translator/source, sha256)
 QURAN_EDITIONS = {
     "ara-quranuthmanihaf": ("ar", "Uthmani script, Hafs - King Fahd Glorious Quran Printing Complex",
@@ -55,34 +112,111 @@ QURAN_EDITIONS = {
                         "2b151ae6829e1edff538189a5ec8b102e00eaae820bbc343df53a605ec5f463f"),
 }
 QURAN_INFO_SHA = "99c654caeea7c63bf9634703167ea0f806d90c55f98d23e2e82d3e3d1b74075c"
+# Exact sizes of the pinned minified edition files (info.json is extra and tiny).
+QURAN_EDITION_BYTES = {
+    "ara-quranuthmanihaf": 1593555,
+    "ben-muhiuddinkhan": 2337171,
+    "eng-ummmuhammad": 1073728,
+}
 
-# collection -> display name, editions (language -> (edition, translator, sha256)), entry count
+AR_HADITH_CREDIT = "Arabic original"
+BN_HADITH_CREDIT = "Bangla translation (translator not named by the dataset)"
+# Shown on the reader. The Bangla hadith dataset leaves the translator blank.
+LIBRARY_NOTE = (
+    "Arabic is the reference text. Bangla hadith wording is the fawazahmed0 dataset, "
+    "which does not name that translator. Quran Bangla is Muhiuddin Khan (Tanzil). "
+    "The Arabic Quran is the King Fahd Uthmani Hafs text. DevOS AI does not write or correct these words."
+)
+# Daily card stays on the two Sahih collections. Search still covers every book below.
+DAILY_HADITH_COLLECTIONS = ("bukhari", "muslim")
+
+# collection -> display name, editions (language -> (edition, translator, sha256)), entry count.
+# Hadith is Arabic + Bangla only. Ibn Majah's Bangla file is published as .json, not .min.json.
 HADITH_COLLECTIONS = {
     "bukhari": {
         "name": "Sahih al-Bukhari",
         "count": 7589,
         "editions": {
-            "ar": ("ara-bukhari", "Arabic original",
+            "ar": ("ara-bukhari", AR_HADITH_CREDIT,
                    "f887d8724f75fb6e1d5d29342a173af5346ad9b933173c85e6e3cb570063ea33"),
-            "bn": ("ben-bukhari", "Bangla translation (translator not named by the dataset)",
+            "bn": ("ben-bukhari", BN_HADITH_CREDIT,
                    "2886f6ec0af0833a7529ff63c608e035e61045b81788c08d2d23755f2df553ef"),
-            "en": ("eng-bukhari", "Muhammad Muhsin Khan",
-                   "60f8dfcf2cb8bcd2c8e281be68d912ee153e0fc4d02ad317d33c532d3814a04f"),
         },
     },
     "muslim": {
         "name": "Sahih Muslim",
         "count": 7563,
         "editions": {
-            "ar": ("ara-muslim", "Arabic original",
+            "ar": ("ara-muslim", AR_HADITH_CREDIT,
                    "2cb296f3455ff8a3da9f6a0ca3de75da675788b2fb446ad316df297838e48217"),
-            "bn": ("ben-muslim", "Bangla translation (translator not named by the dataset)",
+            "bn": ("ben-muslim", BN_HADITH_CREDIT,
                    "f24bf6d942fd96290abe37458214cb30f98b3f5f25109e388d3b04e5028d6ad0"),
-            "en": ("eng-muslim", "Abdul Hamid Siddiqui",
-                   "b5a04a66206b2cfaab18e2439ed2efeb824c6e179627e36a883dc060c03d4960"),
+        },
+    },
+    "abudawud": {
+        "name": "Sunan Abu Dawud",
+        "count": 5274,
+        "editions": {
+            "ar": ("ara-abudawud", AR_HADITH_CREDIT,
+                   "30dd3792ea65abe7fd0be8d568809d4eac04e38cbbd588b9c6055218fe43675f"),
+            "bn": ("ben-abudawud", BN_HADITH_CREDIT,
+                   "4dedfec0135b153cbc2a029b3419ea3f4f52a4c73266e161e660c0fc983ee31d"),
+        },
+    },
+    "tirmidhi": {
+        "name": "Jami at-Tirmidhi",
+        "count": 3998,
+        "editions": {
+            "ar": ("ara-tirmidhi", AR_HADITH_CREDIT,
+                   "22b7ffbbca9beb5d4f108cc0389a3cd16917876b3ceb32993c46e1554afd871b"),
+            "bn": ("ben-tirmidhi", BN_HADITH_CREDIT,
+                   "4a02895ef4db491c6cc27396007f0bb7779198d27895afa0992ba2931e2f0f19"),
+        },
+    },
+    "nasai": {
+        "name": "Sunan an-Nasa'i",
+        "count": 5765,
+        "editions": {
+            "ar": ("ara-nasai", AR_HADITH_CREDIT,
+                   "18294d8da9ec9a735719f26709858ac30657c1122f6a39d179f128bfc59ecb80"),
+            "bn": ("ben-nasai", BN_HADITH_CREDIT,
+                   "97adbefc3f3f9a1286fdc1cb954927da75112858e36bc6b3752a3a39bba222e3"),
+        },
+    },
+    "ibnmajah": {
+        "name": "Sunan Ibn Majah",
+        "count": 4343,
+        "editions": {
+            "ar": ("ara-ibnmajah", AR_HADITH_CREDIT,
+                   "495fcccdea5f2d157794d2b1bd1eaa0e0a5ff5aeb6be2d7817de8f25e3b3349c"),
+            "bn": ("ben-ibnmajah.json", BN_HADITH_CREDIT,
+                   "8263d8d1c65aa5710d0f45198a07e3c62d6e1fe1ca54e4ac54d3685e5b6bc8c9"),
+        },
+    },
+    "nawawi": {
+        "name": "Forty Hadith of an-Nawawi",
+        "count": 42,
+        "editions": {
+            "ar": ("ara-nawawi", AR_HADITH_CREDIT,
+                   "862c35fbc6af4bc8c1e50e776d37b67a7f6720ee540b30d2747987ec22047b6b"),
+            "bn": ("ben-nawawi", BN_HADITH_CREDIT,
+                   "f0b3847f1a29e3c9d11a3f292021963140cf56604357709b3a9cf09e1a914db6"),
         },
     },
 }
+HADITH_EDITION_BYTES = {
+    "ara-bukhari": 9409647, "ben-bukhari": 14712741,
+    "ara-muslim": 8329204, "ben-muslim": 10971438,
+    "ara-abudawud": 6623115, "ben-abudawud": 7633503,
+    "ara-tirmidhi": 6583667, "ben-tirmidhi": 8199627,
+    "ara-nasai": 6447219, "ben-nasai": 7340594,
+    "ara-ibnmajah": 4971752, "ben-ibnmajah.json": 5737950,
+    "ara-nawawi": 47261, "ben-nawawi": 68588,
+}
+# Harakat, small marks and tatweel. Search folds these so a typed word still matches.
+_ARABIC_MARKS = re.compile(r"[\u0610-\u061A\u0640\u064B-\u065F\u0670\u06D6-\u06ED]")
+_ALEF = str.maketrans({"\u0622": "\u0627", "\u0623": "\u0627", "\u0625": "\u0627", "\u0671": "\u0627",
+                       "\u0629": "\u0647", "\u0649": "\u064a"})
 
 AI_URL = "http://127.0.0.1:11434/v1/chat/completions"
 AI_MODEL = "devos-ai"
@@ -122,16 +256,47 @@ def is_root():
     return hasattr(os, "geteuid") and os.geteuid() == 0
 
 
+def library_score(path):
+    """How many of the saved books are in this folder. -1 if it is not a library."""
+    if not path or not os.path.isfile(os.path.join(path, "manifest.json")):
+        return -1
+    score = 1 if os.path.isfile(os.path.join(path, "quran.json")) else 0
+    for key in HADITH_COLLECTIONS:
+        if os.path.isfile(os.path.join(path, "%s.json" % key)):
+            score += 1
+    return score
+
+
 def data_dir():
-    """The folder that already holds verified content, or None."""
-    for path in (os.environ.get("DEVOS_ISLAMIC_DATA"), SYSTEM_DIR, user_dir()):
-        if path and os.path.isfile(os.path.join(path, "manifest.json")):
-            return path
-    return None
+    """The folder that already holds verified content, or None.
+
+    DEVOS_ISLAMIC_DATA wins when it has a manifest. Otherwise the system
+    folder and the home folder are compared, and the one with more books is
+    used. A tie keeps the system folder.
+    """
+    override = os.environ.get("DEVOS_ISLAMIC_DATA")
+    if override and os.path.isfile(os.path.join(override, "manifest.json")):
+        return override
+    best = None
+    best_score = -1
+    for path in (SYSTEM_DIR, user_dir()):
+        score = library_score(path)
+        if score > best_score:
+            best, best_score = path, score
+    return best if best_score >= 0 else None
 
 
 def have_content():
     return data_dir() is not None
+
+
+def missing_books(folder=None):
+    """Hadith books that are not in the saved library yet."""
+    folder = folder or data_dir()
+    if not folder:
+        return list(HADITH_COLLECTIONS)
+    return [key for key in HADITH_COLLECTIONS
+            if not os.path.isfile(os.path.join(folder, "%s.json" % key))]
 
 
 # ---------------------------------------------------------------------------
@@ -195,28 +360,63 @@ def build_quran(info, editions):
     }
 
 
+def _edition_file(edition):
+    """Pinned hadith names are minified, except Ibn Majah Bangla which is .json."""
+    return edition if edition.endswith(".json") else edition + ".min.json"
+
+
+def planned_download_bytes():
+    """Bytes of the pinned Quran and Hadith edition files. Stays under 100 MiB."""
+    total = sum(QURAN_EDITION_BYTES.values())
+    for spec in HADITH_COLLECTIONS.values():
+        for edition, _who, _sha in spec["editions"].values():
+            total += HADITH_EDITION_BYTES[edition]
+    return total
+
+
+def download_step_count():
+    """How many 'Downloading …' lines fetch_content prints (info + every edition)."""
+    steps = 1 + len(QURAN_EDITIONS)
+    for spec in HADITH_COLLECTIONS.values():
+        steps += len(spec["editions"])
+    return steps
+
+
 def build_hadith(key, editions):
-    """Keep hadiths present in all three languages with a whole-number reference."""
+    """Keep whole-number hadiths that have both Arabic and Bangla text."""
     spec = HADITH_COLLECTIONS[key]
+    if "ar" not in editions or "bn" not in editions:
+        raise ContentError("%s needs Arabic and Bangla editions" % spec["name"])
     lists = {}
     for lang, data in editions.items():
         items = data.get("hadiths", [])
         if len(items) != spec["count"]:
             raise ContentError("%s %s has %d entries, expected %d" % (spec["name"], lang, len(items), spec["count"]))
         lists[lang] = items
-    sections = editions["en"].get("metadata", {}).get("sections", {})
+    meta = editions.get("bn") or editions["ar"]
+    sections = (meta.get("metadata") or {}).get("sections") or {}
+    langs = [lang for lang in ("ar", "bn", "en") if lang in lists]
     keep = []
-    for ar, bn, en in zip(lists["ar"], lists["bn"], lists["en"]):
-        num = ar["hadithnumber"]
-        if not (num == bn["hadithnumber"] == en["hadithnumber"]):
+    for group in zip(*(lists[lang] for lang in langs)):
+        by = dict(zip(langs, group))
+        num = by["ar"].get("hadithnumber")
+        if any(by[lang].get("hadithnumber") != num for lang in langs):
             raise ContentError("%s editions are out of step at %s" % (spec["name"], num))
-        if float(num) != int(float(num)):
-            continue  # sub-numbered variants (e.g. 402.2) - skip to keep references unambiguous
-        if not (ar["text"].strip() and bn["text"].strip() and en["text"].strip()):
+        try:
+            as_float = float(num)
+            as_int = int(as_float)
+        except (TypeError, ValueError):
             continue
-        book = (en.get("reference") or {}).get("book")
-        keep.append([int(float(num)), ar["text"].strip(), bn["text"].strip(), en["text"].strip(),
-                     book, sections.get(str(book), "")])
+        if as_float != as_int:
+            continue  # sub-numbered variants (e.g. 402.2) - skip to keep references unambiguous
+        ar = (by["ar"].get("text") or "").strip()
+        bn = (by["bn"].get("text") or "").strip()
+        if not ar or not bn:
+            continue
+        en = (by["en"].get("text") or "").strip() if "en" in by else ""
+        book = (by["ar"].get("reference") or {}).get("book")
+        section = sections.get(str(book), "") if book is not None else ""
+        keep.append([as_int, ar, bn, en, book, section or ""])
     if len(keep) < spec["count"] * 0.9:
         raise ContentError("%s: only %d complete hadiths found" % (spec["name"], len(keep)))
     return {
@@ -248,7 +448,7 @@ def fetch_content(target=None, log=print):
     del info, editions
     hadith = {}
     for key, spec in HADITH_COLLECTIONS.items():
-        eds = {lang: _download("%s/editions/%s.min.json" % (HADITH_BASE, ed), sha, log)
+        eds = {lang: _download("%s/editions/%s" % (HADITH_BASE, _edition_file(ed)), sha, log)
                for lang, (ed, _who, sha) in spec["editions"].items()}
         hadith[key] = build_hadith(key, eds)
     _write_json(os.path.join(target, "quran.json"), quran)
@@ -271,6 +471,7 @@ def fetch_content(target=None, log=print):
 # ---------------------------------------------------------------------------
 
 _cache = {}
+_cache_lock = threading.Lock()
 
 
 def _load(name, folder=None):
@@ -279,13 +480,14 @@ def _load(name, folder=None):
         return None
     path = os.path.join(folder, name)
     key = (path, os.path.getmtime(path) if os.path.exists(path) else 0)
-    if key not in _cache:
-        if not os.path.exists(path):
-            return None
-        with open(path, encoding="utf-8") as fh:
-            _cache.clear()  # keep only one big file in memory at a time
-            _cache[key] = json.load(fh)
-    return _cache[key]
+    with _cache_lock:
+        if key not in _cache:
+            if not os.path.exists(path):
+                return None
+            with open(path, encoding="utf-8") as fh:
+                _cache.clear()  # keep only one big file in memory at a time
+                _cache[key] = json.load(fh)
+        return _cache[key]
 
 
 def day_index(date, salt, n):
@@ -294,35 +496,176 @@ def day_index(date, salt, n):
     return int(digest[:12], 16) % n
 
 
+def _ayah_item(quran, row, snippet="", match_lang=""):
+    surah_no, ayah_no, ar, bn, en = row
+    surah = quran["surahs"][surah_no - 1]
+    return {
+        "kind": "ayah", "surah": surah_no, "ayah": ayah_no,
+        "reference": "Surah %s (%s) %d:%d" % (surah["name"], surah["english"], surah_no, ayah_no),
+        "ar": ar, "bn": bn, "en": en,
+        "translators": quran["translators"],
+        "snippet": snippet, "match_lang": match_lang,
+    }
+
+
+def _hadith_item(data, row, snippet="", match_lang=""):
+    num, ar, bn, en, _book, book_name = row
+    ref = "%s %d" % (data["name"], num)
+    if book_name:
+        ref += " · Book: %s" % str(book_name).strip()
+    return {
+        "kind": "hadith", "collection": data["collection"], "number": num,
+        "reference": ref, "ar": ar, "bn": bn, "en": en,
+        "translators": data["translators"],
+        "snippet": snippet, "match_lang": match_lang,
+    }
+
+
 def ayah_of_the_day(date, folder=None):
     quran = _load("quran.json", folder)
     if not quran:
         return None
-    s, a, ar, bn, en = quran["ayahs"][day_index(date, "ayah", len(quran["ayahs"]))]
-    surah = quran["surahs"][s - 1]
-    return {
-        "kind": "ayah", "surah": s, "ayah": a,
-        "reference": "Surah %s (%s) %d:%d" % (surah["name"], surah["english"], s, a),
-        "ar": ar, "bn": bn, "en": en,
-        "translators": quran["translators"],
-    }
+    return _ayah_item(quran, quran["ayahs"][day_index(date, "ayah", len(quran["ayahs"]))])
 
 
 def hadith_of_the_day(date, folder=None):
-    keys = sorted(HADITH_COLLECTIONS)
+    keys = [key for key in DAILY_HADITH_COLLECTIONS if key in HADITH_COLLECTIONS]
+    if not keys:
+        return None
     key = keys[day_index(date, "collection", len(keys))]
     data = _load("%s.json" % key, folder)
-    if not data:
+    if not data or not data.get("hadiths"):
         return None
-    num, ar, bn, en, book, book_name = data["hadiths"][day_index(date, "hadith", len(data["hadiths"]))]
-    ref = "%s %d" % (data["name"], num)
-    if book_name:
-        ref += " · Book: %s" % book_name.strip()
-    return {
-        "kind": "hadith", "collection": key, "number": num,
-        "reference": ref, "ar": ar, "bn": bn, "en": en,
-        "translators": data["translators"],
-    }
+    return _hadith_item(data, data["hadiths"][day_index(date, "hadith", len(data["hadiths"]))])
+
+
+def surahs(folder=None):
+    quran = _load("quran.json", folder)
+    if not quran:
+        return []
+    return list(quran["surahs"])
+
+
+def read_surah(number, folder=None):
+    quran = _load("quran.json", folder)
+    if not quran:
+        return []
+    try:
+        number = int(number)
+    except (TypeError, ValueError):
+        return []
+    return [_ayah_item(quran, row) for row in quran["ayahs"] if row[0] == number]
+
+
+def sections(collection, folder=None):
+    data = _load("%s.json" % collection, folder)
+    if not data:
+        return []
+    found = []
+    seen = set()
+    for row in data["hadiths"]:
+        book = row[4]
+        if book in seen:
+            continue
+        seen.add(book)
+        name = str(row[5] or "").strip() or "Hadith"
+        found.append({"book": book, "name": name})
+    return found
+
+
+def read_section(collection, book, folder=None):
+    data = _load("%s.json" % collection, folder)
+    if not data:
+        return []
+    return [_hadith_item(data, row) for row in data["hadiths"] if row[4] == book]
+
+
+def fold_text(text):
+    """Compare Arabic with or without vowels, and ignore extra spaces."""
+    folded = _ARABIC_MARKS.sub("", text or "")
+    return " ".join(folded.translate(_ALEF).split()).casefold()
+
+
+def snippet(text, needle, radius=6):
+    """A short window of the original words around the match."""
+    words = (text or "").split()
+    if not words:
+        return ""
+    folded = [fold_text(word) for word in words]
+    joined = " ".join(folded)
+    at = joined.find(needle)
+    if at < 0:
+        piece = " ".join(words[:12])
+    else:
+        index = joined[:at].count(" ")
+        start = max(0, index - radius)
+        end = min(len(words), index + radius + 1)
+        piece = " ".join(words[start:end])
+        if start:
+            piece = "… " + piece
+        if end < len(words):
+            piece += " …"
+    if len(piece) > 180:
+        piece = piece[:180].rsplit(" ", 1)[0] + "…"
+    return piece
+
+
+def _matching_field(item_texts, needle):
+    for lang, text in item_texts:
+        if text and needle in fold_text(text):
+            return lang, text
+    return None
+
+
+def _search_quran(needle, limit, folder):
+    quran = _load("quran.json", folder)
+    if not quran:
+        return []
+    hits = []
+    for row in quran["ayahs"]:
+        matched = _matching_field((("bn", row[3]), ("ar", row[2]), ("en", row[4])), needle)
+        if not matched:
+            continue
+        lang, text = matched
+        hits.append(_ayah_item(quran, row, snippet(text, needle), lang))
+        if len(hits) >= limit:
+            break
+    return hits
+
+
+def _search_hadith(key, needle, limit, folder):
+    data = _load("%s.json" % key, folder)
+    if not data:
+        return []
+    hits = []
+    for row in data["hadiths"]:
+        matched = _matching_field((("bn", row[2]), ("ar", row[1]), ("en", row[3])), needle)
+        if not matched:
+            continue
+        lang, text = matched
+        hits.append(_hadith_item(data, row, snippet(text, needle), lang))
+        if len(hits) >= limit:
+            break
+    return hits
+
+
+def search_library(query, scope="quran", limit=36, folder=None):
+    """Find a word in the stored Quran and Hadith. Empty until two letters are typed."""
+    needle = fold_text(query)
+    if len(needle) < 2:
+        return []
+    limit = max(1, int(limit))
+    if scope == "quran":
+        return _search_quran(needle, limit, folder)
+    if scope in HADITH_COLLECTIONS:
+        return _search_hadith(scope, needle, limit, folder)
+    if scope != "all":
+        return []
+    per = max(3, limit // (1 + len(HADITH_COLLECTIONS)))
+    hits = _search_quran(needle, per, folder)
+    for key in HADITH_COLLECTIONS:
+        hits.extend(_search_hadith(key, needle, per, folder))
+    return hits[:limit]
 
 
 def short_text(item, lang="en", limit=180):
@@ -339,11 +682,13 @@ def short_text(item, lang="en", limit=180):
 
 def ai_messages(item, lang="en"):
     what = "Quran ayah" if item["kind"] == "ayah" else "hadith"
-    text = item.get("en") or ""
-    user = ("Reference: %s (%s).\nEnglish meaning (%s): %s\n\nWrite a short reflection in %s. "
+    if item.get("en"):
+        meaning = "English meaning (%s): %s" % (item["translators"].get("en", ""), item["en"])
+    else:
+        meaning = "Bangla meaning (%s): %s" % (item["translators"].get("bn", ""), item.get("bn") or "")
+    user = ("Reference: %s (%s).\n%s\n\nWrite a short reflection in %s. "
             "Remember: do not quote any text, only reflect." % (
-                item["reference"], what, item["translators"].get("en", ""), text,
-                _LANG_NAMES.get(lang, "English")))
+                item["reference"], what, meaning, _LANG_NAMES.get(lang, "English")))
     return [{"role": "system", "content": AI_SYSTEM_PROMPT}, {"role": "user", "content": user}]
 
 

@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#2563eb"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="17" fill="url(#g)"/><g fill="none" stroke="#f1f7ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M34 14a16 16 0 1 0 0 36 14 14 0 0 1 0-36z"/><path d="M42 18l2 5 5 1-4 3 1 5-4-3-4 3 1-5-4-3 5-1z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#059669"/>
+      <stop offset="1" stop-color="#064e3b"/>
+    </linearGradient>
+    <mask id="moon">
+      <circle cx="25.6" cy="34.6" r="19.2" fill="#fff"/>
+      <circle cx="33.3" cy="29.4" r="15.4" fill="#000"/>
+    </mask>
+  </defs>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="14" fill="url(#bg)"/>
+  <circle cx="25.6" cy="34.6" r="19.2" fill="#f6c445" mask="url(#moon)"/>
+  <path fill="#fff8d6" d="M44.8 12.6l2.1 4.5 4.9.5-3.7 3.2 1.1 4.8-4.4-2.5-4.4 2.5 1.1-4.8-3.7-3.2 4.9-.5z"/>
+</svg>
