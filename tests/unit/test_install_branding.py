@@ -856,6 +856,11 @@ class TestDevOSIdentity(unittest.TestCase):
         grub = read("build/includes.chroot/etc/calamares/modules/grubcfg.conf")
         self.assertIn("GRUB_TIMEOUT: 0", grub)
         self.assertIn("GRUB_RECORDFAIL_TIMEOUT: 0", grub)
+        installed = read("build/includes.chroot/etc/default/grub.d/devos.cfg")
+        self.assertIn("GRUB_TIMEOUT=0", installed)
+        self.assertIn("GRUB_TIMEOUT_STYLE=hidden", installed)
+        self.assertIn("GRUB_RECORDFAIL_TIMEOUT=0", installed)
+        self.assertNotIn("GRUB_TIMEOUT_STYLE=menu", installed)
         self.assertIn('OS="${GRUB_DISTRIBUTOR}"', read("build/hooks/04-branding.hook.chroot"))
 
     def test_assistant_is_devos_ai(self):
