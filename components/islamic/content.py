@@ -28,7 +28,8 @@ Where the texts live:
                                   written as root via pkexec on "enable")
   ~/.local/share/DevOS/islamic    per-user fallback when administrator
                                   approval is not available or was declined
-Readers check the system folder first, then the user folder.
+Readers use whichever of those two already holds more of the books, so a
+newer home-folder download is not hidden by an older system copy.
 
 The local DevOS AI may only be used for the optional "Explain" reflection;
 it never produces or "corrects" the ayah/hadith text itself.
@@ -255,12 +256,34 @@ def is_root():
     return hasattr(os, "geteuid") and os.geteuid() == 0
 
 
+def library_score(path):
+    """How many of the saved books are in this folder. -1 if it is not a library."""
+    if not path or not os.path.isfile(os.path.join(path, "manifest.json")):
+        return -1
+    score = 1 if os.path.isfile(os.path.join(path, "quran.json")) else 0
+    for key in HADITH_COLLECTIONS:
+        if os.path.isfile(os.path.join(path, "%s.json" % key)):
+            score += 1
+    return score
+
+
 def data_dir():
-    """The folder that already holds verified content, or None."""
-    for path in (os.environ.get("DEVOS_ISLAMIC_DATA"), SYSTEM_DIR, user_dir()):
-        if path and os.path.isfile(os.path.join(path, "manifest.json")):
-            return path
-    return None
+    """The folder that already holds verified content, or None.
+
+    DEVOS_ISLAMIC_DATA wins when it has a manifest. Otherwise the system
+    folder and the home folder are compared, and the one with more books is
+    used. A tie keeps the system folder.
+    """
+    override = os.environ.get("DEVOS_ISLAMIC_DATA")
+    if override and os.path.isfile(os.path.join(override, "manifest.json")):
+        return override
+    best = None
+    best_score = -1
+    for path in (SYSTEM_DIR, user_dir()):
+        score = library_score(path)
+        if score > best_score:
+            best, best_score = path, score
+    return best if best_score >= 0 else None
 
 
 def have_content():
@@ -349,6 +372,14 @@ def planned_download_bytes():
         for edition, _who, _sha in spec["editions"].values():
             total += HADITH_EDITION_BYTES[edition]
     return total
+
+
+def download_step_count():
+    """How many 'Downloading …' lines fetch_content prints (info + every edition)."""
+    steps = 1 + len(QURAN_EDITIONS)
+    for spec in HADITH_COLLECTIONS.values():
+        steps += len(spec["editions"])
+    return steps
 
 
 def build_hadith(key, editions):

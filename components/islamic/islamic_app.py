@@ -87,6 +87,35 @@ def bangla_digits(number):
     return str(number).translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
 
 
+def lookup_public_place(timeout=12):
+    """Ask a public IP-location service where this PC is. Raises on failure."""
+    import urllib.request
+    errors = []
+    for url in ("https://ipwho.is/", "https://ipapi.co/json/"):
+        try:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "DevOS-Islamic/1", "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return pt.parse_public_place(data)
+        except Exception as exc:
+            errors.append(str(exc))
+    raise OSError(errors[-1] if errors else "Could not detect this PC's location.")
+
+
+def local_timezone_name():
+    """The PC's configured time zone, when the system will say."""
+    try:
+        out = subprocess.run(["timedatectl", "show", "-p", "Timezone", "--value"],
+                             capture_output=True, text=True, timeout=3)
+        name = (out.stdout or "").strip()
+        if name and name != "n/a":
+            return name
+    except Exception:
+        pass
+    return ""
+
+
 def format_countdown(seconds):
     seconds = max(0, int(seconds))
     h, rest = divmod(seconds, 3600)
@@ -284,6 +313,16 @@ def run_gui(screenshot=None):
                 notifier.speak_text(self.text, self.lang, full=True)
             finally:
                 self.finished.emit()
+
+    class PlaceWorker(QtCore.QThread):
+        """Find this PC's city from its internet address. Does not save settings."""
+        found = QtCore.pyqtSignal(object)
+
+        def run(self):
+            try:
+                self.found.emit(lookup_public_place())
+            except Exception as exc:
+                self.found.emit({"error": str(exc)})
 
     class SearchWorker(QtCore.QThread):
         """Word search over the stored texts. The model is not asked."""
@@ -1314,6 +1353,16 @@ def run_gui(screenshot=None):
             t = QtWidgets.QLabel("Location")
             t.setObjectName("section")
             l.addWidget(t)
+            detect_row = QtWidgets.QHBoxLayout()
+            self.detect_btn = QtWidgets.QPushButton("Detect my location")
+            self.detect_btn.setObjectName("primary")
+            self.detect_btn.clicked.connect(self.detect_location)
+            self.detect_status = QtWidgets.QLabel("Uses this PC's internet address to pick the city. Press Save after.")
+            self.detect_status.setObjectName("muted")
+            self.detect_status.setWordWrap(True)
+            detect_row.addWidget(self.detect_btn)
+            detect_row.addWidget(self.detect_status, 1)
+            l.addLayout(detect_row)
             self.city_search = QtWidgets.QLineEdit()
             self.city_search.setPlaceholderText("Search a city — e.g. Dhaka, Sylhet, London, Makkah")
             self.city_search.textChanged.connect(self.fill_cities)
@@ -1469,10 +1518,6 @@ def run_gui(screenshot=None):
             c.addWidget(QtWidgets.QLabel("Optional adhan / reminder audio file"))
             c.addLayout(snd)
             c.addStretch(1)
-            self.fetch_status = QtWidgets.QLabel("")
-            self.fetch_status.setObjectName("muted")
-            self.fetch_status.setWordWrap(True)
-            c.addWidget(self.fetch_status)
             buttons = QtWidgets.QHBoxLayout()
             self.fetch_btn = QtWidgets.QPushButton("Download Quran && Hadith texts")
             self.fetch_btn.clicked.connect(self.fetch_texts)
@@ -1483,6 +1528,15 @@ def run_gui(screenshot=None):
             buttons.addStretch(1)
             buttons.addWidget(save)
             cols.addLayout(buttons)
+            self.fetch_status = QtWidgets.QLabel("")
+            self.fetch_status.setObjectName("muted")
+            self.fetch_status.setWordWrap(True)
+            self.fetch_bar = QtWidgets.QProgressBar()
+            self.fetch_bar.setFixedHeight(18)
+            self.fetch_bar.setTextVisible(True)
+            self.fetch_bar.hide()
+            cols.addWidget(self.fetch_status)
+            cols.addWidget(self.fetch_bar)
             add_tab(notifications, "Notifications")
             # Put general notifications before the dedicated dhikr page.
             tabs.tabBar().moveTab(3, 2)
@@ -1696,41 +1750,128 @@ def run_gui(screenshot=None):
             self.nav.button(0).setChecked(True)
             self.stack.setCurrentIndex(0)
 
+        def detect_location(self):
+            if getattr(self, "_place_worker", None) and self._place_worker.isRunning():
+                return
+            self.detect_btn.setEnabled(False)
+            self.detect_status.setText("Finding this PC's location…")
+            self._place_worker = PlaceWorker(self)
+            self._place_worker.found.connect(self._place_found)
+            self._place_worker.start()
+
+        def _place_found(self, place):
+            self.detect_btn.setEnabled(True)
+            if not isinstance(place, dict) or place.get("error"):
+                self.detect_status.setText(
+                    "Could not detect the location. Check the internet, or pick a city from the list.")
+                return
+            if not place.get("tz"):
+                place = dict(place)
+                place["tz"] = local_timezone_name()
+            self.apply_detected_place(place)
+
+        def apply_detected_place(self, place):
+            choice = pt.choose_detected_place(
+                place["lat"], place["lon"], place.get("city") or "", place.get("tz") or "")
+            if choice["kind"] == "city":
+                self.manual.setChecked(False)
+                self.city_search.setText("")
+                self.fill_cities("")
+                items = self.city_list.findItems(choice["name"], QtCore.Qt.MatchExactly)
+                if items:
+                    self.city_list.setCurrentItem(items[0])
+                    self.city_list.scrollToItem(items[0])
+                km = choice.get("km")
+                where = choice["name"] if km is None else "%s (about %d km)" % (choice["name"], round(km))
+                self.detect_status.setText("This PC looks like %s. Press Save." % where)
+                return
+            self.manual.setChecked(True)
+            self.lat.setValue(float(choice["lat"]))
+            self.lon.setValue(float(choice["lon"]))
+            self.tzname.setText(choice.get("tz") or local_timezone_name() or "Asia/Dhaka")
+            near = choice.get("near") or "the nearest listed city"
+            self.detect_status.setText(
+                "No listed city is close. Using %.4f, %.4f near %s. Press Save."
+                % (choice["lat"], choice["lon"], near))
+
+        def _show_fetch(self, message):
+            self.fetch_btn.setEnabled(False)
+            self.fetch_btn.setText("Downloading…")
+            self.fetch_status.setText(message)
+            self.fetch_bar.setRange(0, 0)
+            self.fetch_bar.setFormat("Starting…")
+            self.fetch_bar.show()
+            self._fetch_seen = 0
+
         def fetch_texts(self):
             if self.proc:
                 return
-            self.fetch_btn.setEnabled(False)
-            self.fetch_status.setText("Downloading the verified texts (%s)…" % TEXT_SIZE_NOTE)
+            steps = content.download_step_count()
+            self._fetch_total = steps
+            self._show_fetch(
+                "Downloading the Quran and Hadith (%s, %d files). A password window opens so every account on this PC can read them. If you cancel that window, they are saved only for you."
+                % (TEXT_SIZE_NOTE, steps))
+            self._start_fetch(["pkexec"] + _self_command() + ["fetch-content", "--system"], system=True)
+
+        def _start_fetch(self, argv, system):
+            self._fetch_system = system
             self.proc = QtCore.QProcess(self)
             self.proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
             self.proc.readyReadStandardOutput.connect(self.fetch_progress)
             self.proc.finished.connect(self.fetch_done)
-            cmd = _self_command() + ["fetch-content", "--system"]
-            self.proc.start("pkexec", cmd)
+            self.proc.start(argv[0], argv[1:])
 
         def fetch_progress(self):
-            text = bytes(self.proc.readAllStandardOutput()).decode(errors="replace").strip()
-            if text:
-                self.fetch_status.setText(text.splitlines()[-1])
+            if not self.proc:
+                return
+            chunk = bytes(self.proc.readAllStandardOutput()).decode(errors="replace")
+            for line in chunk.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                if line.lower().startswith("downloading "):
+                    self._fetch_seen = getattr(self, "_fetch_seen", 0) + 1
+                    total = getattr(self, "_fetch_total", content.download_step_count())
+                    self.fetch_bar.setRange(0, total)
+                    self.fetch_bar.setValue(min(self._fetch_seen, total))
+                    self.fetch_bar.setFormat("%d / %d" % (min(self._fetch_seen, total), total))
+                    name = line.split(" ", 1)[-1]
+                    self.fetch_status.setText("Downloading %s (%d of %d)" % (name, self._fetch_seen, total))
+                else:
+                    self.fetch_status.setText(line)
 
         def fetch_done(self, code, _status):
+            proc = self.proc
+            failed_start = proc is not None and proc.error() == QtCore.QProcess.FailedToStart
             self.proc = None
-            if code in (126, 127):
-                # Approval declined: keep a private copy in the home folder instead.
-                self.fetch_status.setText("Saving the texts in your home folder instead…")
-                self.proc = QtCore.QProcess(self)
-                self.proc.setProcessChannelMode(QtCore.QProcess.MergedChannels)
-                self.proc.readyReadStandardOutput.connect(self.fetch_progress)
-                self.proc.finished.connect(lambda c, s: self.fetch_finished(c))
-                self.proc.start(sys.executable, [os.path.abspath(__file__), "fetch-content", "--user"])
+            if getattr(self, "_fetch_system", False) and (failed_start or code in (126, 127)):
+                # Approval declined, or no password window: keep a private copy.
+                why = ("The password window was cancelled." if code in (126, 127)
+                       else "Administrator approval is not available on this PC.")
+                self.fetch_status.setText("%s Saving the texts in your home folder instead…" % why)
+                self.fetch_bar.setRange(0, 0)
+                self._start_fetch(
+                    [sys.executable, os.path.abspath(__file__), "fetch-content", "--user"], system=False)
                 return
             self.fetch_finished(code)
 
         def fetch_finished(self, code):
             self.proc = None
             self.fetch_btn.setEnabled(True)
-            self.fetch_status.setText("Texts downloaded and verified." if code == 0 else
-                                      "The download did not finish. Check the internet connection and try again.")
+            self.fetch_btn.setText("Download Quran && Hadith texts")
+            if code == 0 and not content.missing_books():
+                self.fetch_status.setText("Texts downloaded and verified. Open Read to use them.")
+                total = getattr(self, "_fetch_total", 1) or 1
+                self.fetch_bar.setRange(0, total)
+                self.fetch_bar.setValue(total)
+                self.fetch_bar.setFormat("Done")
+            elif code == 0:
+                missing = ", ".join(content.missing_books())
+                self.fetch_status.setText("Saved, but these books are still missing: %s. Try the download again." % missing)
+            else:
+                self.fetch_status.setText(
+                    "The download did not finish. Check the internet connection and try again.")
+                self.fetch_bar.hide()
             self.loaded_day = None
             self.refresh()
 
