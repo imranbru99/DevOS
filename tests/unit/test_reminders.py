@@ -1,7 +1,9 @@
 """Unit tests for DevOS Reminders (store, chime synthesis, voice, daemon, packaging)."""
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,6 +67,62 @@ class ReminderStoreTests(unittest.TestCase):
             store.save_prefs(sound="crystal", speak=False, path=cfg)
             self.assertEqual(store.load_prefs(cfg), {"sound": "crystal", "speak": False})
 
+    def test_monthly_reminder_clamps_short_month_without_drifting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "reminders.json"
+            january = datetime(2028, 1, 31, 9).timestamp()
+            february = datetime(2028, 2, 29, 9).timestamp()
+            march = datetime(2028, 3, 31, 9).timestamp()
+            item = store.add_reminder("Pay rent", due_at=january, monthly=True,
+                                      now=january - 100, path=db, sound="crystal", speak=False)
+            self.assertEqual([r.id for r in store.claim_due_reminders(january, db)], [item.id])
+            self.assertEqual(store.claim_due_reminders(january, db), [])
+            store.snooze_reminder(item.id, 5, now=january, path=db)
+            self.assertEqual([r.id for r in store.claim_due_reminders(january + 300, db)], [item.id])
+            pending = [r for r in store.list_reminders(db) if r.status == "pending"]
+            self.assertEqual([r.due_at for r in pending], [february])
+            store.postpone_reminder(pending[0].id, db)
+            self.assertEqual(store.claim_due_reminders(february, db), [])
+            self.assertEqual(len(store.claim_due_reminders(february + 600, db)), 1)
+            pending = [r for r in store.list_reminders(db) if r.status == "pending"]
+            self.assertEqual([r.due_at for r in pending], [march])
+            self.assertEqual((pending[0].sound, pending[0].speak), ("crystal", False))
+            store.delete_reminder(pending[0].id, db)
+            self.assertEqual(store.claim_due_reminders(march, db), [])
+
+    def test_monthly_reminder_coalesces_missed_occurrences(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "reminders.json"
+            start = datetime(2027, 1, 31, 9).timestamp()
+            later = datetime(2027, 4, 10, 12).timestamp()
+            store.add_reminder("Back up files", due_at=start, monthly=True, now=start - 1, path=db)
+            self.assertEqual(len(store.claim_due_reminders(later, db)), 1)
+            self.assertEqual(store.claim_due_reminders(later, db), [])
+            pending = [r for r in store.list_reminders(db) if r.status == "pending"]
+            self.assertEqual([r.due_at for r in pending], [datetime(2027, 4, 30, 9).timestamp()])
+
+    def test_cli_supports_hours_days_and_exact_dates(self):
+        from reminders import app
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "reminders.json"
+            now = datetime(2026, 12, 10, 12).timestamp()
+            with patch.object(app.time, "time", return_value=now), \
+                 patch.object(app, "_ensure_background_service"), \
+                 patch.object(app.store, "load_prefs", return_value={"sound": "aurora", "speak": True}):
+                for args in (
+                    ["add", "15", "Legacy minutes"],
+                    ["add", "2", "In two hours", "--unit", "hours"],
+                    ["add", "3", "In three days", "--unit", "days"],
+                    ["at", "2027-01-31", "09:30", "Monthly bill", "--monthly"],
+                ):
+                    self.assertEqual(app.main(["--store", str(db), *args]), 0)
+            entries = store.list_reminders(db)
+            self.assertEqual([e.due_at for e in entries], [
+                now + 900, now + 7200, now + 259200, datetime(2027, 1, 31, 9, 30).timestamp(),
+            ])
+            self.assertIsNotNone(entries[-1].monthly_anchor)
+
 
 class ReminderAudioAndVoiceTests(unittest.TestCase):
     def test_synthesizes_valid_stereo_44k_wav_for_every_sound(self):
@@ -93,7 +151,7 @@ class ReminderAudioAndVoiceTests(unittest.TestCase):
              patch.object(audio, "_speak_offline", side_effect=lambda text, lang, g, gen: events.append(("voice", text, lang)) or True), \
              patch.object(audio.time, "sleep"):
             audio.play_alert("Call client", sound="aurora", speak=True)
-        self.assertEqual(events[0], ("chime", "/tmp/aurora.wav"))
+        self.assertEqual(events[0], ("chime", str(Path("/tmp/aurora.wav"))))
         self.assertEqual(events[1], ("voice", "Reminder. Call client.", "en"))
 
 
@@ -152,7 +210,7 @@ class ReminderDaemonAndPackagingTests(unittest.TestCase):
         for rel in ("build/includes.chroot/usr/local/bin/devos-reminders", "tools/install-reminders.sh"):
             raw = (ROOT / rel).read_bytes()
             self.assertNotIn(b"\r\n", raw, f"CRLF found in {rel}")
-            subprocess.run(["bash", "-n", str(ROOT / rel)], check=True)
+            subprocess.run([shutil.which("bash") or "bash", "-n", rel], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":
