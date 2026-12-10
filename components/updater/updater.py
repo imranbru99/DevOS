@@ -35,6 +35,7 @@ DESKTOP_FILES = {
     "overlay/etc/systemd/user/plasma-polkit-agent.service.d/20-devos-style.conf",
     "overlay/usr/local/share/devos/keys/update-pubkey.pub",
     "overlay/usr/share/xdg-desktop-portal/portals/devos.portal",
+    "overlay/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml",
 }
 KIDS_PACKAGES = ("python3-gi", "python3-cairo", "python3-gi-cairo", "gir1.2-gtk-3.0", "gir1.2-gtklayershell-0.1")
 
@@ -220,8 +221,38 @@ def restore(root, backup, record):
             target.unlink()
 
 
+def ensure_desktop_refresh_action(root, files):
+    """Keep Plasma's desktop refresh action without replacing distro QML."""
+    name = "overlay/usr/share/plasma/plasmoids/org.kde.desktopcontainment/contents/ui/FolderViewLayer.qml"
+    if name in files:
+        return
+    try:
+        target = safe_target(root, destination(name))
+    except ValueError:
+        return
+    if not target.is_file():
+        return
+    try:
+        source = target.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return
+    pattern = re.compile(r"(?m)^([ \t]*property[ \t]+var[ \t]+sharedActions[ \t]*:[ \t]*\[)([^\]]*)(\])")
+    match = pattern.search(source)
+    if not match:
+        return
+    actions = re.findall(r"['\"]([^'\"]+)['\"]", match.group(2))
+    if "refresh" in actions:
+        return
+    patched = (source[:match.start()] + match.group(1) + '"refresh", '
+               + match.group(2).lstrip() + match.group(3) + source[match.end():])
+    mode = target.stat().st_mode & 0o111
+    files[name] = (patched.encode("utf-8"), mode)
+
+
 def install(root, manifest, files):
     root = Path(root).resolve()
+    files = dict(files)
+    ensure_desktop_refresh_action(root, files)
     # The chat window and its engine must come from the same release bundle.
     assistant = "components/assistant/assistant.py"
     if assistant in files and "components/assistant/engine.py" not in files:
