@@ -1,9 +1,9 @@
 """Studio harmonic alert chimes and natural DevOS voice synthesis for Reminders.
 
-Generates warm polyphonic stereo WAV chimes in pure Python (no external audio
-assets needed) and speaks the reminder title using DevOS's neural voice
-(edge-tts in ~/.local/share/devos/tts-venv, respecting voice_prefs gender) with
-automatic English/Bangla detection and offline espeak-ng/spd-say fallback.
+Generates lush polyphonic stereo 44.1 kHz WAV chimes with stereo chorus shimmer
+and gentle acoustic reverb purely in Python (no external sound assets needed),
+then speaks the reminder title using DevOS's neural voice (edge-tts respecting
+voice_prefs gender) with automatic English/Bangla detection and offline fallback.
 """
 from __future__ import annotations
 
@@ -33,9 +33,10 @@ _EDGE_VOICES = {
 }
 
 SOUND_LABELS = {
-    "aurora": "Aurora Chime",
-    "crystal": "Crystal Bell",
-    "soft": "Soft Pulse",
+    "aurora": "Celestial Chime",
+    "crystal": "Golden Bell",
+    "soft": "Velvet Marimba",
+    "focus": "Focus Signal",
 }
 
 # Active playback tracking so Dismiss immediately stops both chime and voice.
@@ -79,37 +80,62 @@ def cache_dir() -> Path:
     return folder
 
 
-def _render_notes(notes: list[tuple[float, float, float, float, float]], total_s: float) -> bytes:
-    """Synthesize warm polyphonic harmonic chime notes into 16-bit stereo PCM.
+def _render_notes(
+    notes: list[tuple[float, float, float, float, float]],
+    total_s: float,
+    *,
+    overtones: tuple[tuple[float, float, float], ...] = ((1.0, 0.66, 0.0), (2.0, 0.22, 1.8), (3.0, 0.09, 4.2), (4.0, 0.03, 6.5)),
+    detune_hz: float = 0.9,
+) -> bytes:
+    """Synthesize warm polyphonic stereo chimes with shimmer chorus and reverb tail.
 
     Each note tuple is (start_s, freq_hz, duration_s, gain, pan[-1..1]).
     """
     n_frames = int(SAMPLE_RATE * total_s)
     left = [0.0] * n_frames
     right = [0.0] * n_frames
+    two_pi = 2.0 * math.pi
 
     for start_s, freq, dur_s, gain, pan in notes:
         i0 = max(0, int(start_s * SAMPLE_RATE))
         i1 = min(n_frames, int((start_s + dur_s) * SAMPLE_RATE))
         pan_l = math.cos((pan + 1.0) * math.pi * 0.25)
         pan_r = math.sin((pan + 1.0) * math.pi * 0.25)
-        attack = 0.008
+        attack = 0.009
+        inv_dur = 1.0 / max(0.08, dur_s)
         for i in range(i0, i1):
             t = (i - i0) / SAMPLE_RATE
-            env = (t / attack) if t < attack else math.exp(-3.4 * (t - attack) / max(0.05, dur_s))
-            if t > dur_s - 0.04:
-                env *= max(0.0, (dur_s - t) / 0.04)
-            # Fundamental + warm octave + subtle crystalline 3rd harmonic.
-            sample = (
-                0.70 * math.sin(2.0 * math.pi * freq * t)
-                + 0.22 * math.sin(2.0 * math.pi * (freq * 2.0) * t) * math.exp(-2.0 * t)
-                + 0.08 * math.sin(2.0 * math.pi * (freq * 3.0) * t) * math.exp(-4.5 * t)
-            ) * env * gain
-            left[i] += sample * pan_l
-            right[i] += sample * pan_r
+            env = (t / attack) if t < attack else math.exp(-3.1 * (t - attack) * inv_dur)
+            if t > dur_s - 0.05:
+                env *= max(0.0, (dur_s - t) / 0.05)
+            sig_l = 0.0
+            sig_r = 0.0
+            for mult, weight, damp in overtones:
+                w = weight * math.exp(-damp * t) if damp else weight
+                base_f = freq * mult
+                if detune_hz and mult == 1.0:
+                    sig_l += w * math.sin(two_pi * (base_f - detune_hz * 0.5) * t)
+                    sig_r += w * math.sin(two_pi * (base_f + detune_hz * 0.5) * t)
+                else:
+                    v = w * math.sin(two_pi * base_f * t)
+                    sig_l += v
+                    sig_r += v
+            amp = env * gain
+            left[i] += sig_l * amp * pan_l
+            right[i] += sig_r * amp * pan_r
+
+    # Subtle stereo acoustic room reflection (115 ms cross-tap + 220 ms tail).
+    d1 = int(0.115 * SAMPLE_RATE)
+    d2 = int(0.220 * SAMPLE_RATE)
+    for i in range(d1, n_frames):
+        left[i] += 0.20 * right[i - d1]
+        right[i] += 0.20 * left[i - d1]
+    for i in range(d2, n_frames):
+        left[i] += 0.11 * left[i - d2]
+        right[i] += 0.11 * right[i - d2]
 
     peak = max(max((abs(v) for v in left), default=1.0), max((abs(v) for v in right), default=1.0), 1e-6)
-    scale = min(1.0, 0.88 / peak) * 32767.0
+    scale = (0.94 / peak) * 32767.0
     out = bytearray(n_frames * 4)
     pack = struct.pack_into
     for i in range(n_frames):
@@ -120,48 +146,75 @@ def _render_notes(notes: list[tuple[float, float, float, float, float]], total_s
 
 
 def chime_wav_path(style: str = "aurora", directory: Path | None = None) -> Path:
-    """Return path to a cached stereo 44.1kHz WAV chime, generating it once."""
+    """Return path to a cached stereo 44.1 kHz WAV chime, generating it once."""
     chosen = style if style in SOUND_LABELS else "aurora"
     folder = directory if directory is not None else cache_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"chime-{chosen}-v1.wav"
+    target = folder / f"chime-{chosen}-v2.wav"
     if target.is_file() and target.stat().st_size > 1024:
         return target
 
     if chosen == "crystal":
-        # Silvery E-major shimmer bell
+        # Golden Bell: resonant E-major shimmer bell with shimmering bell partials
         notes = [
-            (0.00, 659.25, 1.35, 0.72, -0.25),  # E5
-            (0.14, 987.77, 1.30, 0.65, 0.20),   # B5
-            (0.28, 1318.51, 1.55, 0.62, 0.00),  # E6
-            (0.62, 987.77, 1.20, 0.45, -0.15),  # B5
-            (0.76, 1318.51, 1.65, 0.68, 0.15),  # E6
+            (0.00, 659.25, 1.60, 0.72, -0.25),   # E5
+            (0.14, 987.77, 1.55, 0.66, 0.22),    # B5
+            (0.28, 1318.51, 1.75, 0.62, 0.00),   # E6
+            (0.68, 987.77, 1.35, 0.48, -0.18),   # B5
+            (0.82, 1318.51, 1.85, 0.68, 0.18),   # E6
+            (0.84, 1661.22, 1.70, 0.38, 0.00),   # G#6 shimmer
         ]
-        total_s = 2.45
+        pcm = _render_notes(
+            notes,
+            2.75,
+            overtones=((1.0, 0.62, 0.0), (2.0, 0.24, 1.4), (2.756, 0.09, 3.2), (4.0, 0.05, 5.0)),
+            detune_hz=1.2,
+        )
     elif chosen == "soft":
-        # Gentle warm marimba double pulse
+        # Velvet Marimba: warm wooden double phrase
         notes = [
-            (0.00, 392.00, 0.90, 0.72, -0.20),  # G4
-            (0.12, 587.33, 0.95, 0.68, 0.20),   # D5
-            (0.24, 783.99, 1.15, 0.62, 0.00),   # G5
-            (0.65, 587.33, 0.95, 0.55, -0.15),  # D5
-            (0.77, 783.99, 1.35, 0.68, 0.15),   # G5
+            (0.00, 392.00, 0.85, 0.78, -0.24),   # G4
+            (0.11, 493.88, 0.90, 0.72, -0.06),   # B4
+            (0.22, 587.33, 0.95, 0.72, 0.12),    # D5
+            (0.33, 783.99, 1.25, 0.68, 0.26),    # G5
+            (0.76, 587.33, 0.95, 0.58, -0.14),   # D5
+            (0.88, 783.99, 1.40, 0.70, 0.14),    # G5
         ]
-        total_s = 2.15
+        pcm = _render_notes(
+            notes,
+            2.35,
+            overtones=((1.0, 0.82, 0.0), (2.0, 0.12, 3.8), (4.0, 0.06, 7.5)),
+            detune_hz=0.4,
+        )
+    elif chosen == "focus":
+        # Focus Signal: crisp studio chord pulse for meetings / Cloud PC alerts
+        notes = [
+            (0.00, 523.25, 0.95, 0.70, -0.25),   # C5
+            (0.08, 783.99, 1.00, 0.68, 0.25),    # G5
+            (0.18, 1174.66, 1.25, 0.66, 0.00),   # D6
+            (0.54, 523.25, 1.15, 0.55, -0.20),   # C5
+            (0.62, 1046.50, 1.45, 0.72, 0.20),   # C6
+            (0.64, 1567.98, 1.55, 0.52, 0.00),   # G6
+        ]
+        pcm = _render_notes(
+            notes,
+            2.25,
+            overtones=((1.0, 0.68, 0.0), (2.0, 0.22, 2.2), (3.0, 0.10, 4.8)),
+            detune_hz=1.0,
+        )
     else:
-        # Aurora Chime: lush major-9th ascending glass bell arpeggio
+        # Celestial Chime: warm D-major-9 ascending glass celesta + chord resolution
         notes = [
-            (0.00, 523.25, 1.45, 0.70, -0.30),  # C5
-            (0.12, 659.25, 1.40, 0.68, -0.10),  # E5
-            (0.24, 783.99, 1.45, 0.68, 0.10),   # G5
-            (0.36, 987.77, 1.50, 0.62, 0.28),   # B5
-            (0.50, 1174.66, 1.80, 0.66, 0.00),  # D6
-            (0.95, 783.99, 1.25, 0.45, -0.15),  # G5 echo
-            (1.08, 1046.50, 1.65, 0.65, 0.15),  # C6 resolve
+            (0.00, 587.33, 1.55, 0.70, -0.32),   # D5
+            (0.12, 739.99, 1.50, 0.66, -0.12),   # F#5
+            (0.24, 880.00, 1.55, 0.68, 0.10),    # A5
+            (0.36, 1108.73, 1.60, 0.62, 0.28),   # C#6
+            (0.50, 1318.51, 1.85, 0.64, 0.00),   # E6
+            (0.96, 880.00, 1.45, 0.48, -0.18),   # A5 warm resolve
+            (1.06, 1174.66, 1.75, 0.68, 0.18),   # D6 bright resolve
         ]
-        total_s = 2.75
+        pcm = _render_notes(notes, 2.90, detune_hz=1.1)
 
-    pcm = _render_notes(notes, total_s)
     fd, tmp = tempfile.mkstemp(prefix=".chime-", suffix=".wav", dir=str(folder))
     os.close(fd)
     try:
@@ -283,7 +336,8 @@ def _play_file(audio_path: Path, gen: int, timeout: float = 25.0) -> bool:
 
 def _speak_edge_tts(text: str, language: str, gender: str, gen: int) -> bool:
     py = _TTS_VENV / "bin/python"
-    if not py.is_file() or not _audio_player_command(Path("sample.mp3")):
+    edge_cli = shutil.which("edge-tts")
+    if (not py.is_file() and not edge_cli) or not _audio_player_command(Path("sample.mp3")):
         return False
     voice = _EDGE_VOICES.get((language, gender), _EDGE_VOICES[("en", "female")])
     key = hashlib.sha256(f"{voice}\0{text}".encode("utf-8")).hexdigest()[:24]
@@ -293,15 +347,22 @@ def _speak_edge_tts(text: str, language: str, gender: str, gen: int) -> bool:
     if not (clip.is_file() and clip.stat().st_size > 64):
         fd, tmp = tempfile.mkstemp(prefix=".tts-", suffix=".mp3", dir=str(folder))
         os.close(fd)
-        synth_script = (
-            "import asyncio, sys, edge_tts\n"
-            "async def main():\n"
-            "    c = edge_tts.Communicate(sys.argv[1], sys.argv[2], rate='-4%')\n"
-            "    await c.save(sys.argv[3])\n"
-            "asyncio.run(main())\n"
-        )
         try:
-            rc = _run_tracked([str(py), "-c", synth_script, text, voice, tmp], gen, timeout=14.0)
+            if py.is_file():
+                synth_script = (
+                    "import asyncio, sys, edge_tts\n"
+                    "async def main():\n"
+                    "    c = edge_tts.Communicate(sys.argv[1], sys.argv[2], rate='-4%')\n"
+                    "    await c.save(sys.argv[3])\n"
+                    "asyncio.run(main())\n"
+                )
+                rc = _run_tracked([str(py), "-c", synth_script, text, voice, tmp], gen, timeout=14.0)
+            else:
+                rc = _run_tracked(
+                    [str(edge_cli), "--voice", voice, "--rate=-4%", "--text", text, "--write-media", tmp],
+                    gen,
+                    timeout=14.0,
+                )
             if rc != 0 or _is_cancelled(gen) or not os.path.isfile(tmp) or os.path.getsize(tmp) < 64:
                 return False
             os.replace(tmp, clip)
@@ -330,7 +391,7 @@ def _speak_offline(text: str, language: str, gender: str, gen: int) -> bool:
 
 
 def play_alert(title: str, *, sound: str = "aurora", speak: bool = True) -> None:
-    """Play the harmonic chime, then speak the reminder title in DevOS's voice."""
+    """Play the studio harmonic chime, then speak the reminder title in DevOS's voice."""
     gen = _begin_session()
     try:
         wav = chime_wav_path(sound)
@@ -339,7 +400,7 @@ def play_alert(title: str, *, sound: str = "aurora", speak: bool = True) -> None
         pass
     if not speak or _is_cancelled(gen):
         return
-    time.sleep(0.22)
+    time.sleep(0.20)
     if _is_cancelled(gen):
         return
     lang = detect_language(title)

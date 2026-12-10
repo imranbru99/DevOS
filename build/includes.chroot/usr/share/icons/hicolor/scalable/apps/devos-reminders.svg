@@ -1,21 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0f2544"/>
-      <stop offset="55%" stop-color="#0a3a66"/>
+      <stop offset="0%" stop-color="#0b1536"/>
+      <stop offset="50%" stop-color="#14326b"/>
       <stop offset="100%" stop-color="#0284c7"/>
     </linearGradient>
-    <linearGradient id="bell" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="100%" stop-color="#bae6fd"/>
+    <radialGradient id="glow" cx="50%" cy="38%" r="55%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.38"/>
+      <stop offset="65%" stop-color="#0284c7" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
+    <linearGradient id="bellGold" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#fffbeb"/>
+      <stop offset="35%" stop-color="#fde68a"/>
+      <stop offset="75%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="bellRim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="50%" stop-color="#fef3c7"/>
+      <stop offset="100%" stop-color="#b45309"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <filter id="bellShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#040b1a" flood-opacity="0.5"/>
+    </filter>
   </defs>
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#bg)"/>
-  <rect x="9.5" y="9.5" width="109" height="109" rx="26.5" fill="none" stroke="#7dd3fc" stroke-opacity="0.35" stroke-width="3"/>
-  <path d="M32 45 C26 53 26 65 32 73" fill="none" stroke="#7dd3fc" stroke-width="5" stroke-linecap="round" stroke-opacity="0.8"/>
-  <path d="M96 45 C102 53 102 65 96 73" fill="none" stroke="#7dd3fc" stroke-width="5" stroke-linecap="round" stroke-opacity="0.8"/>
-  <path d="M64 28 C50 28 40 39 40 53 L40 69 L33 79 C31.5 81 33 84 35.5 84 L92.5 84 C95 84 96.5 81 95 79 L88 69 L88 53 C88 39 78 28 64 28 Z" fill="url(#bell)"/>
-  <circle cx="64" cy="24" r="5" fill="#e0f2fe"/>
-  <path d="M55 88 C56.5 94 60 98 64 98 C68 98 71.5 94 73 88 Z" fill="#38bdf8"/>
-  <circle cx="90" cy="34" r="10" fill="#22d3ee" stroke="#0f2544" stroke-width="3"/>
+  <!-- Squircle background -->
+  <rect x="14" y="14" width="228" height="228" rx="58" fill="url(#bg)"/>
+  <rect x="14" y="14" width="228" height="228" rx="58" fill="url(#glow)"/>
+  <rect x="16" y="16" width="224" height="112" rx="54" fill="url(#sheen)"/>
+  <rect x="16.5" y="16.5" width="223" height="223" rx="55.5" fill="none" stroke="#7dd3fc" stroke-opacity="0.35" stroke-width="3.5"/>
+
+  <!-- Sound wave arcs -->
+  <path d="M58 92 C44 108 44 134 58 150" fill="none" stroke="#7dd3fc" stroke-width="8" stroke-linecap="round" stroke-opacity="0.9"/>
+  <path d="M38 104 C28 115 28 128 38 139" fill="none" stroke="#38bdf8" stroke-width="6.5" stroke-linecap="round" stroke-opacity="0.55"/>
+  <path d="M198 92 C212 108 212 134 198 150" fill="none" stroke="#7dd3fc" stroke-width="8" stroke-linecap="round" stroke-opacity="0.9"/>
+  <path d="M218 104 C228 115 228 128 218 139" fill="none" stroke="#38bdf8" stroke-width="6.5" stroke-linecap="round" stroke-opacity="0.55"/>
+
+  <!-- Golden sculpted bell -->
+  <g filter="url(#bellShadow)">
+    <circle cx="128" cy="54" r="11" fill="#fde68a"/>
+    <path d="M128 60 C98 60 76 83 76 113 L76 146 L62 167 C59 172 62.5 178 68.5 178 L187.5 178 C193.5 178 197 172 194 167 L180 146 L180 113 C180 83 158 60 128 60 Z" fill="url(#bellGold)"/>
+    <path d="M96 112 C96 89 109 73 128 73" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="6" stroke-linecap="round"/>
+    <rect x="64" y="168" width="128" height="10" rx="5" fill="url(#bellRim)"/>
+    <path d="M110 184 C113 197 120 205 128 205 C136 205 143 197 146 184 Z" fill="#f59e0b"/>
+  </g>
+
+  <!-- Glowing live alert dot -->
+  <circle cx="182" cy="70" r="20" fill="url(#badge)" stroke="#0f2544" stroke-width="6"/>
+  <circle cx="177" cy="65" r="5" fill="#ffffff" fill-opacity="0.75"/>
 </svg>

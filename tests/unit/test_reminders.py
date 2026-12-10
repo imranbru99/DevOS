@@ -121,6 +121,12 @@ class ReminderDaemonAndPackagingTests(unittest.TestCase):
         self.assertIn("/usr/local/share/devos/components/reminders/daemon.py", service)
         icon = ROOT / "build/includes.chroot/usr/share/icons/hicolor/scalable/apps/devos-reminders.svg"
         self.assertTrue(icon.is_file())
+        for sz in ("48x48", "128x128", "256x256"):
+            png = ROOT / f"build/includes.chroot/usr/share/icons/hicolor/{sz}/apps/devos-reminders.png"
+            self.assertTrue(png.is_file(), f"Missing PNG icon: {png}")
+            self.assertGreater(png.stat().st_size, 1000)
+        installer = (ROOT / "tools/install-reminders.sh").read_text(encoding="utf-8")
+        self.assertIn("ln -sfn /usr/local/bin/devos-reminders /usr/bin/devos-reminders", installer)
         for name in ("__init__.py", "store.py", "audio.py", "daemon.py", "app.py"):
             a = (ROOT / "components/reminders" / name).read_bytes()
             b = (ROOT / "build/includes.chroot/usr/local/share/devos/components/reminders" / name).read_bytes()
