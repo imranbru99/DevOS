@@ -25,7 +25,7 @@ class ModestyPackageTests(unittest.TestCase):
             first = modesty.enable(temp, mode="women")
             key = root / modesty.DEVICE_KEY
             self.assertEqual(key.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(first["version"], "1.3.5")
+            self.assertEqual(first["version"], "1.3.6")
             parsed = crx3.parse_crx3((root / modesty.INSTALL_DIR / modesty.CRX_NAME).read_bytes())
             with zipfile.ZipFile(io.BytesIO(parsed["zip"])) as archive:
                 names = archive.namelist()
@@ -35,7 +35,7 @@ class ModestyPackageTests(unittest.TestCase):
                 self.assertIn("vision-host.html", names)
                 self.assertIn("vendor/mediapipe/wasm/vision_wasm_internal.wasm", names)
                 self.assertNotIn("vendor/body-pix/body-pix.js", names)
-                self.assertEqual(json.loads(archive.read("manifest.json"))["version"], "1.3.5")
+                self.assertEqual(json.loads(archive.read("manifest.json"))["version"], "1.3.6")
                 rules = archive.read("rules.js").decode("utf-8")
                 self.assertIn("bodySkinOnlyRatio", rules)
                 self.assertIn("headCovered", rules)
@@ -57,8 +57,10 @@ class ModestyPackageTests(unittest.TestCase):
 
     def test_rules_face_score_threshold_rejects_inanimate_objects(self):
         rules_js = (ROOT / "components/modesty/extension/rules.js").read_text(encoding="utf-8")
-        self.assertIn("faceScore: 0.50", rules_js)
+        self.assertIn("faceScore: 0.58", rules_js)
         self.assertIn("bodySkinOnlyRatio: 0.15", rules_js)
+        self.assertIn("textLike", rules_js)
+        self.assertIn("nonSkinColor", rules_js)
 
     def test_overlay_blur_and_tech_context_guards(self):
         content_js = (ROOT / "components/modesty/extension/content.js").read_text(encoding="utf-8")

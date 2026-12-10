@@ -11,12 +11,12 @@
     enabled: true,
     mode: 'women',
     shieldVideos: false, // optional: blur every video without relying on a face estimate
-    // Adult-woman estimate before selecting a body mask (floor still 0.65).
+    // Adult-woman estimate before selecting a body mask (floor still 0.68).
     femaleThreshold: 0.68,
     adultAge: 18,
-    // Minimum tiny-face-detector score for something to count as a face.
-    // 0.50 keeps devices out while catching more real faces in photos.
-    faceScore: 0.50,
+    // Minimum face-detector score for something to count as a real human face.
+    // 0.58 keeps animals, text graphics, and devices out while catching real faces.
+    faceScore: 0.58,
     // Faces smaller than this (px, in the analysed image) are too small for
     // the gender model to be trusted; in women mode these stay clear.
     uncertainFacePx: 20,
@@ -86,36 +86,36 @@
    */
   function isAdultWomanFace(face, s) {
     if (!face) return false;
-    // A covered head (hijab or hair from behind) is a weaker box. Keep it
-    // when it is still a real detection; an open face must clear faceScore.
-    const covered = face.headCovered === true;
+    // Reject non-human false positives: text/quote cards and non-skin objects
+    // (such as animals, logos, and banners).
+    if (face.textLike === true || face.nonSkinColor === true) return false;
     const score = Number(face.score);
-    if (score < (covered ? Math.min(0.45, s.faceScore) : s.faceScore)) return false;
+    if (!Number.isFinite(score) || score < s.faceScore) return false;
     const size = Math.min(Number(face.w) || 0, Number(face.h) || 0);
     if (size < s.uncertainFacePx) return false;
     if (face.bearded === true) return false;
     const age = Number(face.age);
     const adult = Number.isFinite(age) && age >= s.adultAge;
     const p = femaleProbability(face);
-    if (adult && p >= Math.max(0.65, s.femaleThreshold)) return true;
-    // A hijab often makes the gender net say "male". Covered hair and neck,
-    // with no beard, is still an adult woman.
-    if (adult && face.headCovered === true) return true;
+    const threshold = Math.max(0.68, s.femaleThreshold);
+    if (adult && p >= threshold) return true;
+    // A hijab can make the gender net uncertain (near 50/50), but must never
+    // override a confident male classification (which would blur adult men).
+    if (adult && face.headCovered === true && p >= 0.40) return true;
     // A face that does not fill the frame is someone standing in a photo or
-    // video. The age net on that face is not evidence of childhood: the
-    // Facebook reel that started this measured an adult woman as age 9.
-    // A close-up child fills the frame, so that age reading still wins.
+    // video, where the age net can underestimate age. Still require strong
+    // female confidence so adult men, animals, and noise stay clear.
     const frameH = Number(face.frameH) || 0;
     const frac = frameH > 0 ? (Number(face.h) || 0) / frameH : 0;
     const scene = frameH >= 160 && frac > 0 && frac < 0.20;
     if (scene) {
-      if (face.headCovered === true) return true;
-      if (p >= 0.55 && score >= 0.50) return true;
-      if (face.clothedAdult === true && p >= 0.50 && score >= 0.50) return true;
+      if (face.headCovered === true && p >= 0.45 && score >= Math.max(0.60, s.faceScore)) return true;
+      if (p >= Math.max(0.72, threshold) && score >= Math.max(0.62, s.faceScore)) return true;
+      if (face.clothedAdult === true && p >= threshold && score >= Math.max(0.60, s.faceScore)) return true;
     }
-    // On a face under ~48px the age net is not evidence of childhood either.
-    // Clothing under a female-leaning score is an adult figure.
-    if (size < 48 && face.clothedAdult === true && p >= 0.52 && score >= 0.55) return true;
+    // On a face under ~48px the age net can underestimate age too; require
+    // clear female confidence plus adult clothing below the face.
+    if (size < 48 && face.clothedAdult === true && p >= threshold && score >= Math.max(0.62, s.faceScore)) return true;
     return false;
   }
 
@@ -164,7 +164,10 @@
   }
 
   function realFace(face, s) {
-    return face && Number(face.score) >= s.faceScore &&
+    return face &&
+      face.textLike !== true &&
+      face.nonSkinColor !== true &&
+      Number(face.score) >= s.faceScore &&
       Math.min(Number(face.w) || 0, Number(face.h) || 0) >= s.uncertainFacePx;
   }
 

@@ -141,3 +141,74 @@ async function captureRateTest() {
 }
 Promise.all([workerTest(), readFailureTest(), captureRateTest()])
   .catch(error => { console.error(error); process.exitCode = 1; });
+
+// Pixel-level appearance heuristics: B&W bearded men, clean-shaven men,
+// animals, and text graphics must not trigger false headCovered/adult-woman hits.
+(function appearancePixelTests() {
+  const offscreen = fs.readFileSync(require.resolve('../../components/modesty/extension/offscreen.js'), 'utf8');
+  const snippet = offscreen.slice(offscreen.indexOf('function ycbcrSkin('), offscreen.indexOf('function clipBox('));
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(snippet + '\nglobalThis.describeAppearance = describeAppearance;', sandbox);
+  const describe = sandbox.describeAppearance;
+
+  function makeCanvas(w, h, r, g, b) {
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < data.length; i += 4) { data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255; }
+    return data;
+  }
+  function fillRect(data, w, h, x0, y0, rw, rh, r, g, b) {
+    for (let y = Math.max(0, Math.floor(y0)); y < Math.min(h, Math.ceil(y0 + rh)); y++) {
+      for (let x = Math.max(0, Math.floor(x0)); x < Math.min(w, Math.ceil(x0 + rw)); x++) {
+        const i = (y * w + x) * 4;
+        data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+      }
+    }
+  }
+
+  const face = { x: 80, y: 60, w: 60, h: 60 };
+
+  // 1. B&W bearded man on dark/grey video frame (like a B&W reaction reel).
+  const bwMan = makeCanvas(240, 240, 60, 60, 60);
+  fillRect(bwMan, 240, 240, 80, 60, 60, 42, 150, 150, 150); // lit B&W face/cheeks
+  fillRect(bwMan, 240, 240, 80, 100, 60, 22, 28, 28, 28);   // dark beard on chin
+  const bwLook = describe(bwMan, 240, 240, face);
+  assert.equal(bwLook.isGrayscale, true);
+  assert.equal(bwLook.bearded, true, 'B&W bearded man must be detected as bearded');
+  assert.equal(bwLook.headCovered, false, 'B&W footage must not set headCovered');
+
+  // 2. Clean-shaven man in color against a grey wall wearing a white shirt.
+  const man = makeCanvas(240, 240, 75, 85, 95);
+  fillRect(man, 240, 240, 80, 60, 60, 60, 205, 155, 125);   // skin face
+  fillRect(man, 240, 240, 60, 122, 100, 90, 235, 235, 235); // white shirt
+  const manLook = describe(man, 240, 240, face);
+  assert.equal(manLook.headCovered, false, 'clean-shaven man on wall must not set headCovered');
+  assert.equal(manLook.nonSkinColor, false);
+  assert.equal(manLook.textLike, false);
+
+  // 3. Animal / foliage color false positive (grey elephant on green background).
+  const animal = makeCanvas(240, 240, 70, 115, 75);
+  fillRect(animal, 240, 240, 80, 60, 60, 60, 95, 105, 118); // cool grey elephant hide
+  const animalLook = describe(animal, 240, 240, face);
+  assert.equal(animalLook.nonSkinColor, true, 'non-skin colored animal box must be rejected');
+  assert.equal(animalLook.headCovered, false);
+
+  // 4. White text on black background quote card.
+  const textCard = makeCanvas(240, 240, 8, 8, 8);
+  for (let row = 66; row < 114; row += 10) fillRect(textCard, 240, 240, 86, row, 48, 3, 248, 248, 248);
+  const textLook = describe(textCard, 240, 240, face);
+  assert.equal(textLook.textLike, true, 'high-contrast text card must be detected as textLike');
+  assert.equal(textLook.headCovered, false);
+
+  // 5. Color woman wearing a consistent teal hijab wrapping both sides and neck.
+  const hijab = makeCanvas(240, 240, 210, 210, 210);
+  fillRect(hijab, 240, 240, 56, 48, 108, 120, 35, 105, 115); // teal hijab wrap around sides & neck
+  fillRect(hijab, 240, 240, 80, 60, 60, 60, 205, 155, 125);  // skin face inside hijab
+  const hijabLook = describe(hijab, 240, 240, face);
+  assert.equal(hijabLook.headCovered, true, 'consistent hijab wrap around skin face must set headCovered');
+  assert.equal(hijabLook.bearded, false);
+  assert.equal(hijabLook.nonSkinColor, false);
+  assert.equal(hijabLook.textLike, false);
+
+  console.log('PASS pixel appearance checks (B&W beard, clean-shaven man, animal, text card, hijab)');
+})();
