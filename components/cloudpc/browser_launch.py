@@ -1,13 +1,7 @@
-"""Run the official Windows App as a real app window, not a Chrome tab.
-
-Cloud PC connects with window.open() of /webclient/. Chromium only keeps that
-inside the Windows App window when the launch uses an installed PWA
-(--app-id) and PwaNavigationCapturing. A plain --app=URL window shows a URL
-bar on login.microsoftonline.com and can send Cloud PC into a normal tab —
-that is the failure users see. Match Windows: app chrome only, no omnibox.
-"""
+"""Launch the Microsoft Windows App PWA in a dedicated browser profile."""
 from __future__ import annotations
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -19,6 +13,9 @@ import time
 
 URL = "https://windows.cloud.microsoft/"
 WM_CLASS = "chrome-windows.cloud.microsoft__-Default"
+WINDOWS_APP_ID = "ikpngljipehikgkhoejokmkciamanopi"
+# Chrome includes the profile's basename in its desktop filenames.
+WINDOWS_APP_PROFILE = "DevOS Windows App"
 # Keep window.open() / Cloud PC / Microsoft login inside the same app container.
 PWA_NAV = "PwaNavigationCapturing:aux_context_keep_same_container/true"
 BASE_FEATURES = f"{PWA_NAV},PointerLockOptions,KeyboardLock,OverlayScrollbar"
@@ -144,7 +141,7 @@ def _app_id_from_desktop(text: str, filename: str = "") -> str | None:
         return m.group(1)
     # Updates rewrite Exec to devos-windows-app and drop --app-id. The id is
     # still the chrome-<id>-Default.desktop filename Chrome created.
-    fm = re.fullmatch(r"chrome-([a-z0-9]{32})(?:-Default|-Profile_\d+)?\.desktop", filename)
+    fm = re.fullmatch(r"chrome-([a-p]{32})(?:-Default|-Profile_\d+|-DevOS_Windows_App)?\.desktop", filename)
     return fm.group(1) if fm else None
 
 
@@ -218,7 +215,7 @@ def discover_app_id(profile: Path | None = None) -> str | None:
     return None
 
 
-def focus_existing_window(app_id: str | None = None) -> bool:
+def focus_existing_window(app_id: str | None = None, *, browser_pid: int | None = None) -> bool:
     """Raise an already-open Windows App window if one exists.
 
     A Chrome or installer process that merely mentions the portal is not a
@@ -228,14 +225,20 @@ def focus_existing_window(app_id: str | None = None) -> bool:
     if not shutil.which("wmctrl"):
         return False
     try:
-        listing = subprocess.check_output(["wmctrl", "-lx"], text=True, timeout=3)
+        listing = subprocess.check_output(
+            ["wmctrl", "-lxp" if browser_pid is not None else "-lx"], text=True, timeout=3,
+        )
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         return False
     expected_classes = [WM_CLASS.casefold()]
     if app_id and re.fullmatch(r"[a-z0-9]{32}", app_id):
         expected_classes.append(f"crx_{app_id}".casefold())
     for line in listing.splitlines():
-        parts = line.split(None, 4)
+        parts = line.split(None, 5 if browser_pid is not None else 4)
+        if browser_pid is not None:
+            if len(parts) < 4 or parts[2] != str(browser_pid):
+                continue
+            del parts[2]
         if len(parts) < 3:
             continue
         wid = parts[0]
@@ -400,13 +403,16 @@ def _spawn(cmd: list[str]):
     env["GTK_MODULES"] = ""
     env["GTK3_MODULES"] = ""
     env.pop("LOADED_GTK_MODULES", None)
+    for key in ("CHROME_WRAPPER", "CHROME_USER_DATA_DIR", "CHROME_EXTRA_FLAGS", "CHROMIUM_FLAGS"):
+        env.pop(key, None)
     with os.fdopen(fd, "a") as log:
         # Mark each actual spawn so a fresh failure can be distinguished from
         # old Chromium warnings. Do not record URLs, tokens or arbitrary flags.
         profile = next((a.split("=", 1)[1] for a in cmd if a.startswith("--profile-directory=")), "default")
         app_id = next((a.split("=", 1)[1] for a in cmd if a.startswith("--app-id=")), "portal-window")
-        log.write("\n[DevOS Windows App %s] launch browser=%s profile=%s app=%s\n" %
-                  (time.strftime("%Y-%m-%dT%H:%M:%S%z"), Path(cmd[0]).name, profile, app_id))
+        container = "dedicated" if any(a.startswith("--user-data-dir=") for a in cmd) else "shared"
+        log.write("\n[DevOS Windows App %s] launch browser=%s profile=%s app=%s container=%s\n" %
+                  (time.strftime("%Y-%m-%dT%H:%M:%S%z"), Path(cmd[0]).name, profile, app_id, container))
         log.flush()
         return subprocess.Popen(
             cmd,
@@ -502,17 +508,22 @@ def restore_menu_entry() -> None:
     """
     path = applications_dir() / "devos-web-winapp.desktop"
     try:
+        if path.is_symlink():
+            return
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return
-    if "Hidden=true" not in text and "NoDisplay=true" not in text:
+    if "Hidden=true" not in text and "NoDisplay=true" not in text and (
+        "Exec=/usr/local/bin/devos-windows-app" in text.splitlines()
+    ):
         return
     try:
         if "Exec=" not in text:
             path.unlink()
         else:
             kept = [
-                line for line in text.splitlines()
+                "Exec=/usr/local/bin/devos-windows-app" if line.startswith("Exec=") else line
+                for line in text.splitlines()
                 if line.strip() not in {"Hidden=true", "NoDisplay=true", "X-DevOS-Hidden=true"}
             ]
             path.write_text("\n".join(kept).rstrip() + "\n", encoding="utf-8")
@@ -530,60 +541,95 @@ def restore_menu_entry() -> None:
             break
 
 
-def open_isolated():
-    restore_menu_entry()
-    force_isolated = os.environ.get("DEVOS_WINDOWS_APP_ISOLATED", "").strip() in ("1", "true", "yes")
-    app_id = discover_app_id(None)
-    if app_id:
-        ensure_pwa_icon_mapping(app_id)
-    if focus_existing_window(app_id):
-        print("Windows App: activated an existing application window.")
-        return None
+def dedicated_browser():
+    family, executable = browser_binary()
+    if family == "chrome":
+        # Use the vendor launcher (possibly diverted by DevOS) or official binary.
+        for path in (Path("/opt/google/chrome/google-chrome.devos-real"), Path("/opt/google/chrome/chrome")):
+            if path.is_file() and os.access(path, os.X_OK):
+                executable = str(path)
+                break
+    return family, executable
 
-    # Installed Windows App PWA → its own app window, the way it ran before.
-    # A normal Chrome window (--new-window) puts Cloud PC in a browser tab.
-    # If that process quits without a window, open the portal as an app window.
-    if app_id and not force_isolated:
-        proc = _spawn(launch_via_default_pwa(app_id))
+
+def _dedicated_app_id(data_dir: Path) -> str | None:
+    resources = data_dir / WINDOWS_APP_PROFILE / "Web Applications" / "Manifest Resources"
+    pinned_id, _ = pinned_pwa_registration()
+    for app_id in (WINDOWS_APP_ID, pinned_id):
+        if app_id and (resources / app_id).is_dir():
+            return app_id
+    for entry in sorted(applications_dir().glob("chrome-*-DevOS_Windows_App.desktop")):
         try:
-            proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            return proc
-        if focus_existing_window(app_id):
-            return proc
-        return _spawn(_portal_command())
+            text = entry.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        app_id = _app_id_from_desktop(text, entry.name)
+        if app_id and (resources / app_id).is_dir():
+            return app_id
+    return None
 
-    # No id yet. Still an app window (--app=), never a browser tab.
-    if not force_isolated:
-        # Do not start devos-pwa concurrently: its discovery may select a
-        # different profile and leave a second, ordinary Chrome window open.
-        return _spawn(_portal_command())
 
-    # Forced isolation: setup window only long enough to install, then --app-id.
-    family, binary = browser_binary()
-    profile = profile_dir(family)
-    setup = [
-        binary,
-        f"--user-data-dir={profile}",
-        "--profile-directory=Default",
-        *_chrome_extra(),
+def _dedicated_browser_pid(data_dir: Path) -> int | None:
+    try:
+        lock = os.readlink(data_dir / "SingletonLock")
+        pid = int(lock.rsplit("-", 1)[-1])
+    except (OSError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    try:
+        args = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return None
+    return pid if os.fsencode(f"--user-data-dir={data_dir}") in args else None
+
+
+def open_isolated(*, setup: bool = False):
+    restore_menu_entry()
+    family, executable = dedicated_browser()
+    # Keep the new process independent of both personal Chrome and earlier
+    # experimental Windows App launches in the parent directory.
+    data_dir = profile_dir(family) / "session"
+    data_dir.mkdir(mode=0o700, exist_ok=True)
+    data_dir.chmod(0o700)
+    app_id = _dedicated_app_id(data_dir)
+    command = [
+        executable,
+        f"--user-data-dir={data_dir}",
+        f"--profile-directory={WINDOWS_APP_PROFILE}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--ozone-platform=x11",
         f"--class={WM_CLASS}",
         f"--enable-features={BASE_FEATURES}",
-        f"--app={URL}",
-        "--window-size=1280,800",
     ]
-    proc = _spawn(setup)
-    installed = _wait_for_pwa_install(45.0) or discover_app_id(profile)
-    if installed:
-        try:
-            proc.terminate()
-        except OSError:
-            pass
-        if not force_isolated:
-            return _spawn(launch_via_default_pwa(installed))
-        return _spawn(launch_command(installed, isolated=True))
-    return proc
+    if setup or not app_id:
+        _notify(
+            "Set up Windows App in the dedicated browser window. Install the official app from "
+            "the browser menu if it has not already been installed. Then close the setup window "
+            "and open Windows App from the DevOS menu."
+        )
+        return _spawn([*command, "--new-window", URL])
+
+    ensure_pwa_icon_mapping(app_id)
+    browser_pid = _dedicated_browser_pid(data_dir)
+    if browser_pid is not None and focus_existing_window(app_id, browser_pid=browser_pid):
+        return None
+    return _spawn([*command, f"--app-id={app_id}"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--setup", action="store_true", help="Open the official app installation page")
+    args = parser.parse_args(argv)
+    try:
+        open_isolated(setup=args.setup)
+    except OSError as err:
+        _notify(str(err))
+        print(f"Windows App: {err}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    open_isolated()
+    raise SystemExit(main())
