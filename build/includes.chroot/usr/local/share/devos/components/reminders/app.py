@@ -21,7 +21,11 @@ from reminders import audio  # noqa: E402
 from reminders import daemon  # noqa: E402
 from reminders import store  # noqa: E402
 
-QUICK_MINUTES = (5, 10, 15, 20, 30, 45, 60)
+DELAY_UNITS = {
+    "minutes": (60, 1440, (5, 15, 30, 60)),
+    "hours": (3600, 24 * 365, (1, 2, 4, 8)),
+    "days": (86400, 365, (1, 3, 7, 30)),
+}
 
 STYLE = """
 QWidget#root {
@@ -31,12 +35,6 @@ QWidget#root {
     font-size: 10.5pt;
 }
 QLabel { background: transparent; color: #e4eeff; }
-QLabel#eyebrow {
-    color: #38bdf8;
-    font-size: 8.5pt;
-    font-weight: 700;
-    letter-spacing: 1.6px;
-}
 QLabel#heading {
     color: #f8fbff;
     font-size: 22pt;
@@ -69,14 +67,15 @@ QLabel#badgeOk {
     font-size: 8.5pt;
     font-weight: 700;
 }
-QLabel#previewPill {
-    background: #17253d;
-    color: #fde68a;
-    border: 1px solid #3c4d6b;
-    border-radius: 10px;
-    padding: 6px 12px;
+QLabel#schedulePreview {
+    color: #bae6fd;
     font-weight: 700;
-    font-size: 9.2pt;
+    font-size: 10pt;
+}
+QFrame#scheduleSummary {
+    background: #0a1528;
+    border: 1px solid #284467;
+    border-radius: 13px;
 }
 QFrame#heroCard {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #13213a, stop:1 #0e192d);
@@ -132,7 +131,7 @@ QLineEdit#titleInput:focus {
     border: 2px solid #38bdf8;
     background: #0a162a;
 }
-QSpinBox, QTimeEdit, QComboBox {
+QSpinBox, QDateEdit, QTimeEdit, QComboBox {
     background: #091222;
     color: #f8fbff;
     border: 1px solid #2a4369;
@@ -140,7 +139,7 @@ QSpinBox, QTimeEdit, QComboBox {
     padding: 7px 11px;
     font-weight: 600;
 }
-QSpinBox:focus, QTimeEdit:focus, QComboBox:focus {
+QSpinBox:focus, QDateEdit:focus, QTimeEdit:focus, QComboBox:focus {
     border-color: #38bdf8;
 }
 QPushButton#presetChip {
@@ -166,9 +165,10 @@ QPushButton#modeBtn {
     color: #93aac9;
     border: 1px solid #233859;
     border-radius: 9px;
-    padding: 6px 13px;
+    padding: 9px 12px;
     font-weight: 600;
 }
+QPushButton#modeBtn:hover { border-color: #38bdf8; }
 QPushButton#modeBtn:checked {
     background: #1a355b;
     color: #f0f9ff;
@@ -356,12 +356,22 @@ def _format_clock(ts: float) -> str:
     return time.strftime("%I:%M %p", time.localtime(ts)).lstrip("0")
 
 
-def _compute_exact_due(hour: int, minute: int, now: float | None = None) -> float:
-    base = datetime.fromtimestamp(time.time() if now is None else now)
-    candidate = base.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if candidate <= base:
-        candidate += timedelta(days=1)
-    return candidate.timestamp()
+def _format_due(ts: float) -> str:
+    return f"{time.strftime('%a, %d %b %Y', time.localtime(ts))} · {_format_clock(ts)}"
+
+
+def _delay_seconds(amount: int, unit: str) -> int:
+    multiplier, maximum, _presets = DELAY_UNITS[unit]
+    if not 1 <= amount <= maximum:
+        raise ValueError(f"Choose a delay between 1 and {maximum} {unit}.")
+    return amount * multiplier
+
+
+def _local_due(dt: datetime) -> float:
+    due = dt.timestamp()
+    if datetime.fromtimestamp(due) != dt:
+        raise ValueError("This local time is skipped by a clock change. Choose another time.")
+    return due
 
 
 def _init_qt_app():
@@ -596,18 +606,17 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             self.setObjectName("root")
             self.setStyleSheet(STYLE)
             self.setWindowTitle("Reminders — DevOS")
-            self.setMinimumSize(640, 680)
-            self.resize(700, 770)
+            self.setMinimumSize(620, 565)
+            self.resize(720, 690)
             self.prefs = store.load_prefs()
             self.mode = "after"
-            self.selected_minutes = 15
             self._daemon_active = daemon_ready
             self._last_structure = None
             self._live_rows = []
 
             root = QtWidgets.QVBoxLayout(self)
-            root.setContentsMargins(28, 22, 28, 22)
-            root.setSpacing(18)
+            root.setContentsMargins(24, 20, 24, 20)
+            root.setSpacing(14)
 
             # Premium header with app icon + live digital clock + service status
             header = QtWidgets.QHBoxLayout()
@@ -625,11 +634,8 @@ def _run_manager_gui(store_file: str | None = None) -> int:
 
             title_col = QtWidgets.QVBoxLayout()
             title_col.setSpacing(1)
-            eyebrow = QtWidgets.QLabel("DEVOS  /  SMART ALERTS")
-            eyebrow.setObjectName("eyebrow")
             heading = QtWidgets.QLabel("Reminders")
             heading.setObjectName("heading")
-            title_col.addWidget(eyebrow)
             title_col.addWidget(heading)
             header.addLayout(title_col, 1)
 
@@ -660,72 +666,103 @@ def _run_manager_gui(store_file: str | None = None) -> int:
 
             self.title_input = QtWidgets.QLineEdit()
             self.title_input.setObjectName("titleInput")
+            self.title_input.setAccessibleName("Reminder title")
+            self.title_input.setMinimumHeight(49)
             self.title_input.setMaxLength(store.MAX_TITLE_LEN)
-            self.title_input.setPlaceholderText("What should I remind you?  (e.g., Join Cloud PC call)")
+            self.title_input.setPlaceholderText("What should I remind you about?")
             self.title_input.returnPressed.connect(self.create_reminder)
             c_lay.addWidget(self.title_input)
 
             mode_row = QtWidgets.QHBoxLayout()
             mode_row.setSpacing(8)
-            self.after_btn = QtWidgets.QPushButton("After minutes")
-            self.after_btn.setObjectName("modeBtn")
-            self.after_btn.setCheckable(True)
-            self.after_btn.setChecked(True)
-            self.after_btn.clicked.connect(lambda: self._set_mode("after"))
-            self.exact_btn = QtWidgets.QPushButton("Exact time")
-            self.exact_btn.setObjectName("modeBtn")
-            self.exact_btn.setCheckable(True)
-            self.exact_btn.clicked.connect(lambda: self._set_mode("exact"))
-            mode_row.addWidget(self.after_btn)
-            mode_row.addWidget(self.exact_btn)
-            mode_row.addStretch()
-            self.preview_lbl = QtWidgets.QLabel("")
-            self.preview_lbl.setObjectName("previewPill")
-            mode_row.addWidget(self.preview_lbl)
+            self.mode_buttons = QtWidgets.QButtonGroup(self)
+            for index, (mode, label) in enumerate((
+                ("after", "After a delay"), ("exact", "Date and time"), ("monthly", "Monthly"),
+            )):
+                button = QtWidgets.QPushButton(label)
+                button.setObjectName("modeBtn")
+                button.setCheckable(True)
+                button.setChecked(mode == self.mode)
+                button.clicked.connect(lambda _checked, selected=mode: self._set_mode(selected))
+                self.mode_buttons.addButton(button, index)
+                mode_row.addWidget(button, 1)
             c_lay.addLayout(mode_row)
 
-            # Quick presets (5–60m) + custom spinner
             self.after_box = QtWidgets.QWidget()
             self.after_box.setStyleSheet("background: transparent;")
             after_lay = QtWidgets.QHBoxLayout(self.after_box)
             after_lay.setContentsMargins(0, 0, 0, 0)
             after_lay.setSpacing(7)
-            self.preset_buttons = {}
-            for mins in QUICK_MINUTES:
-                btn = QtWidgets.QPushButton(f"{mins}m")
+            self.preset_buttons = QtWidgets.QButtonGroup(self)
+            for index in range(4):
+                btn = QtWidgets.QPushButton()
                 btn.setObjectName("presetChip")
                 btn.setCheckable(True)
-                btn.setChecked(mins == self.selected_minutes)
-                btn.clicked.connect(lambda _c=False, m=mins: self._pick_preset(m))
-                self.preset_buttons[mins] = btn
+                btn.clicked.connect(lambda _checked, slot=index: self._pick_preset(slot))
+                self.preset_buttons.addButton(btn, index)
                 after_lay.addWidget(btn)
+            self.preset_buttons.setExclusive(False)
             after_lay.addStretch()
-            self.min_spin = QtWidgets.QSpinBox()
-            self.min_spin.setRange(1, 1440)
-            self.min_spin.setValue(self.selected_minutes)
-            self.min_spin.setSuffix(" min")
-            self.min_spin.setFixedWidth(108)
-            self.min_spin.valueChanged.connect(self._on_spin_changed)
-            after_lay.addWidget(self.min_spin)
+            self.delay_spin = QtWidgets.QSpinBox()
+            self.delay_spin.setAccessibleName("Delay amount")
+            self.delay_spin.setRange(1, 1440)
+            self.delay_spin.setValue(15)
+            self.delay_spin.setMinimumWidth(78)
+            self.delay_spin.valueChanged.connect(self._update_preview)
+            after_lay.addWidget(self.delay_spin)
+            self.unit_combo = QtWidgets.QComboBox()
+            self.unit_combo.setAccessibleName("Delay unit")
+            for unit in DELAY_UNITS:
+                self.unit_combo.addItem(unit.capitalize(), unit)
+            self.unit_combo.currentIndexChanged.connect(self._change_unit)
+            after_lay.addWidget(self.unit_combo)
             c_lay.addWidget(self.after_box)
 
-            # Exact time row
             self.exact_box = QtWidgets.QWidget()
             self.exact_box.setStyleSheet("background: transparent;")
             exact_lay = QtWidgets.QHBoxLayout(self.exact_box)
             exact_lay.setContentsMargins(0, 0, 0, 0)
             exact_lay.setSpacing(10)
-            exact_lay.addWidget(QtWidgets.QLabel("Alert at:"))
-            self.time_edit = QtWidgets.QTimeEdit()
+            date_caption = QtWidgets.QLabel("Date")
+            self.date_edit = QtWidgets.QDateEdit()
+            date_caption.setBuddy(self.date_edit)
+            self.date_edit.setAccessibleName("First reminder date")
+            self.date_edit.setCalendarPopup(True)
+            self.date_edit.setDisplayFormat("ddd, dd MMM yyyy")
+            self.date_edit.setMinimumDate(QtCore.QDate.currentDate())
+            self.date_edit.setMaximumDate(QtCore.QDate(2099, 12, 31))
             default_dt = datetime.now() + timedelta(minutes=15)
+            self.date_edit.setDate(QtCore.QDate(default_dt.year, default_dt.month, default_dt.day))
+            self.date_edit.dateChanged.connect(self._update_preview)
+            exact_lay.addWidget(date_caption)
+            exact_lay.addWidget(self.date_edit, 1)
+            time_caption = QtWidgets.QLabel("Time")
+            self.time_edit = QtWidgets.QTimeEdit()
+            time_caption.setBuddy(self.time_edit)
+            self.time_edit.setAccessibleName("Reminder time")
             self.time_edit.setTime(QtCore.QTime(default_dt.hour, default_dt.minute))
             self.time_edit.setDisplayFormat("hh:mm AP")
             self.time_edit.setFixedWidth(144)
             self.time_edit.timeChanged.connect(lambda _t: self._update_preview())
+            exact_lay.addWidget(time_caption)
             exact_lay.addWidget(self.time_edit)
-            exact_lay.addStretch()
             self.exact_box.setVisible(False)
             c_lay.addWidget(self.exact_box)
+
+            summary = QtWidgets.QFrame()
+            summary.setObjectName("scheduleSummary")
+            summary_layout = QtWidgets.QVBoxLayout(summary)
+            summary_layout.setContentsMargins(13, 9, 13, 9)
+            summary_layout.setSpacing(3)
+            self.preview_lbl = QtWidgets.QLabel()
+            self.preview_lbl.setObjectName("schedulePreview")
+            self.preview_lbl.setWordWrap(True)
+            summary_layout.addWidget(self.preview_lbl)
+            self.monthly_note = QtWidgets.QLabel()
+            self.monthly_note.setObjectName("subtitle")
+            self.monthly_note.setWordWrap(True)
+            summary_layout.addWidget(self.monthly_note)
+            c_lay.addWidget(summary)
 
             # Audio + Voice + Set button
             bottom = QtWidgets.QHBoxLayout()
@@ -744,13 +781,13 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             self.speak_chk.toggled.connect(self._save_prefs)
             bottom.addWidget(self.speak_chk)
 
-            test_btn = QtWidgets.QPushButton("▶ Preview")
+            test_btn = QtWidgets.QPushButton("Play chime")
             test_btn.setObjectName("pillBtn")
             test_btn.clicked.connect(self._test_audio)
             bottom.addWidget(test_btn)
 
             bottom.addStretch()
-            self.add_btn = QtWidgets.QPushButton("+ Set Reminder")
+            self.add_btn = QtWidgets.QPushButton("Set reminder")
             self.add_btn.setObjectName("primaryBtn")
             self.add_btn.clicked.connect(self.create_reminder)
             bottom.addWidget(self.add_btn)
@@ -758,13 +795,14 @@ def _run_manager_gui(store_file: str | None = None) -> int:
 
             self.feedback_lbl = QtWidgets.QLabel("")
             self.feedback_lbl.setObjectName("subtitle")
+            self.feedback_lbl.setWordWrap(True)
             self.feedback_lbl.setVisible(False)
             c_lay.addWidget(self.feedback_lbl)
             root.addWidget(card)
 
             # Upcoming header
             list_head = QtWidgets.QHBoxLayout()
-            self.active_hdr = QtWidgets.QLabel("UPCOMING REMINDERS")
+            self.active_hdr = QtWidgets.QLabel("Upcoming")
             self.active_hdr.setObjectName("sectionTitle")
             list_head.addWidget(self.active_hdr)
             list_head.addStretch()
@@ -780,6 +818,8 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             self.list_host = QtWidgets.QWidget()
             self.list_host.setStyleSheet("background: transparent;")
             self.list_layout = QtWidgets.QVBoxLayout(self.list_host)
+            constraints = getattr(QtWidgets.QLayout, "SizeConstraint", QtWidgets.QLayout)
+            self.list_layout.setSizeConstraint(constraints.SetMinAndMaxSize)
             self.list_layout.setContentsMargins(0, 0, 4, 0)
             self.list_layout.setSpacing(10)
             self.list_layout.addStretch()
@@ -791,7 +831,7 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             self.tick_timer.start(1000)
 
             self._update_clock()
-            self._update_preview()
+            self._change_unit()
             self._refresh_list(force=True)
             self.title_input.setFocus()
 
@@ -802,28 +842,23 @@ def _run_manager_gui(store_file: str | None = None) -> int:
 
         def _set_mode(self, mode: str):
             self.mode = mode
-            self.after_btn.setChecked(mode == "after")
-            self.exact_btn.setChecked(mode == "exact")
             self.after_box.setVisible(mode == "after")
-            self.exact_box.setVisible(mode == "exact")
-            if mode == "exact":
-                dt = datetime.now() + timedelta(minutes=self.min_spin.value())
-                self.time_edit.setTime(QtCore.QTime(dt.hour, dt.minute))
+            self.exact_box.setVisible(mode != "after")
             self._update_preview()
 
-        def _pick_preset(self, minutes: int):
-            self.selected_minutes = minutes
-            self.min_spin.blockSignals(True)
-            self.min_spin.setValue(minutes)
-            self.min_spin.blockSignals(False)
-            for m, btn in self.preset_buttons.items():
-                btn.setChecked(m == minutes)
+        def _change_unit(self):
+            unit = self.unit_combo.currentData()
+            _multiplier, maximum, presets = DELAY_UNITS[unit]
+            suffix = {"minutes": "m", "hours": "h", "days": "d"}[unit]
+            self.delay_spin.setMaximum(maximum)
+            self.delay_spin.setValue(15 if unit == "minutes" else 1)
+            for index, value in enumerate(presets):
+                self.preset_buttons.button(index).setText(f"{value}{suffix}")
             self._update_preview()
 
-        def _on_spin_changed(self, value: int):
-            self.selected_minutes = value
-            for m, btn in self.preset_buttons.items():
-                btn.setChecked(m == value)
+        def _pick_preset(self, index: int):
+            presets = DELAY_UNITS[self.unit_combo.currentData()][2]
+            self.delay_spin.setValue(presets[index])
             self._update_preview()
 
         def _save_prefs(self):
@@ -831,13 +866,37 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             speak = self.speak_chk.isChecked()
             self.prefs = store.save_prefs(sound=sound, speak=speak)
 
-        def _update_preview(self):
+        def _due_at(self, now: float) -> float:
             if self.mode == "after":
-                due = time.time() + self.min_spin.value() * 60.0
+                return now + _delay_seconds(self.delay_spin.value(), self.unit_combo.currentData())
+            dt = datetime.combine(self.date_edit.date().toPyDate(), self.time_edit.time().toPyTime())
+            due = _local_due(dt)
+            if due <= now:
+                raise ValueError("Choose a date and time in the future.")
+            return due
+
+        def _update_preview(self, *_args):
+            now = time.time()
+            if self.mode == "after":
+                presets = DELAY_UNITS[self.unit_combo.currentData()][2]
+                for index, value in enumerate(presets):
+                    self.preset_buttons.button(index).setChecked(value == self.delay_spin.value())
+            monthly = self.mode == "monthly"
+            self.monthly_note.setVisible(monthly)
+            if monthly:
+                day = self.date_edit.date().day()
+                note = f"Repeats on day {day} of each month"
+                if day > 28:
+                    note += ", or the last day in shorter months"
+                self.monthly_note.setText(note)
+            try:
+                due = self._due_at(now)
+            except ValueError as err:
+                self.preview_lbl.setText(str(err))
+                self.add_btn.setEnabled(False)
             else:
-                qt_time = self.time_edit.time()
-                due = _compute_exact_due(qt_time.hour(), qt_time.minute())
-            self.preview_lbl.setText(f"Alerts at {_format_clock(due)}")
+                self.preview_lbl.setText(f"{'First alert' if monthly else 'Alert'} · {_format_due(due)}")
+                self.add_btn.setEnabled(True)
 
         def _test_audio(self):
             sample = store.clean_title(self.title_input.text()) or "Time to take a quick break"
@@ -859,29 +918,16 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             sound = str(self.sound_combo.currentData() or store.DEFAULT_SOUND)
             speak = self.speak_chk.isChecked()
             try:
-                if self.mode == "after":
-                    item = store.add_reminder(
-                        title,
-                        minutes=self.min_spin.value(),
-                        sound=sound,
-                        speak=speak,
-                        path=store_file,
-                    )
-                else:
-                    qt_time = self.time_edit.time()
-                    due = _compute_exact_due(qt_time.hour(), qt_time.minute())
-                    item = store.add_reminder(
-                        title,
-                        due_at=due,
-                        sound=sound,
-                        speak=speak,
-                        path=store_file,
-                    )
+                now = time.time()
+                item = store.add_reminder(
+                    title, due_at=self._due_at(now), monthly=self.mode == "monthly",
+                    sound=sound, speak=speak, path=store_file, now=now,
+                )
             except ValueError as err:
                 self._show_feedback(str(err))
                 return
             self.title_input.clear()
-            self._show_feedback(f"Scheduled \"{item.title}\" for {_format_clock(item.due_at)}.")
+            self._show_feedback(f"Scheduled for {_format_due(item.due_at)}.")
             self._refresh_list(force=True)
             self.title_input.setFocus()
 
@@ -892,8 +938,8 @@ def _run_manager_gui(store_file: str | None = None) -> int:
                 daemon.poll_once(path=store_file)
             self._refresh_list(force=False)
 
-        def _snooze_item(self, rid: str, minutes: int):
-            store.snooze_reminder(rid, minutes, path=store_file)
+        def _postpone_item(self, rid: str):
+            store.postpone_reminder(rid, path=store_file)
             self._refresh_list(force=True)
 
         def _delete_item(self, rid: str):
@@ -903,7 +949,7 @@ def _run_manager_gui(store_file: str | None = None) -> int:
         def _repeat_item(self, item: store.ReminderItem):
             store.add_reminder(
                 item.title,
-                minutes=max(1, item.duration_minutes),
+                due_at=time.time() + max(1, item.duration_minutes) * 60,
                 sound=item.sound,
                 speak=item.speak,
                 path=store_file,
@@ -919,10 +965,10 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             now = time.time()
             pending = [i for i in items if i.status == "pending"]
             completed = [i for i in items if i.status != "pending"]
-            self.active_hdr.setText(f"UPCOMING REMINDERS ({len(pending)})")
+            self.active_hdr.setText(f"Upcoming ({len(pending)})")
             self.clear_btn.setVisible(bool(completed))
 
-            structure = [(i.id, i.status, int(i.due_at), i.title, i.sound, i.speak) for i in items]
+            structure = [(i.id, i.status, i.due_at, i.title, i.sound, i.speak, i.monthly_anchor) for i in items]
             if not force and structure == self._last_structure:
                 for item, cd_lbl, bar in self._live_rows:
                     remaining = max(0.0, item.due_at - now)
@@ -938,6 +984,7 @@ def _run_manager_gui(store_file: str | None = None) -> int:
                 child = self.list_layout.takeAt(0)
                 w = child.widget()
                 if w is not None:
+                    w.hide()
                     w.deleteLater()
 
             if not pending and not completed:
@@ -946,7 +993,7 @@ def _run_manager_gui(store_file: str | None = None) -> int:
                 e_lay = QtWidgets.QVBoxLayout(empty)
                 e_lay.setContentsMargins(20, 30, 20, 30)
                 lbl = QtWidgets.QLabel(
-                    "No active reminders yet.\nType a title above, pick 10–60 minutes, and press Enter."
+                    "No reminders scheduled"
                 )
                 lbl.setObjectName("subtitle")
                 lbl.setAlignment(align_center)
@@ -970,8 +1017,10 @@ def _run_manager_gui(store_file: str | None = None) -> int:
                 t_lbl.setWordWrap(True)
                 sound_name = audio.SOUND_LABELS.get(item.sound, "Celestial Chime")
                 voice_tag = "Voice + " if item.speak else ""
-                meta = QtWidgets.QLabel(f"At {_format_clock(item.due_at)}  •  {voice_tag}{sound_name}")
+                recurrence = "  ·  Monthly" if item.monthly_anchor else ""
+                meta = QtWidgets.QLabel(f"{_format_due(item.due_at)}{recurrence}  ·  {voice_tag}{sound_name}")
                 meta.setObjectName("itemMeta")
+                meta.setWordWrap(True)
                 info.addWidget(t_lbl)
                 info.addWidget(meta)
                 top.addLayout(info, 1)
@@ -995,17 +1044,14 @@ def _run_manager_gui(store_file: str | None = None) -> int:
                 btns.setSpacing(8)
                 plus10 = QtWidgets.QPushButton("+10m")
                 plus10.setObjectName("pillBtn")
-                plus10.clicked.connect(
-                    lambda _c=False, r=item: self._snooze_item(
-                        r.id, max(1, int((max(0, r.due_at - time.time()) / 60.0) + 10))
-                    )
-                )
-                preview = QtWidgets.QPushButton("▶ Play")
+                plus10.setToolTip("Postpone this alert by ten minutes")
+                plus10.clicked.connect(lambda _checked, rid=item.id: self._postpone_item(rid))
+                preview = QtWidgets.QPushButton("Play")
                 preview.setObjectName("pillBtn")
                 preview.clicked.connect(
                     lambda _c=False, r=item: audio.play_alert_async(r.title, sound=r.sound, speak=r.speak)
                 )
-                delete = QtWidgets.QPushButton("Remove")
+                delete = QtWidgets.QPushButton("Stop monthly" if item.monthly_anchor else "Remove")
                 delete.setObjectName("dangerBtn")
                 delete.clicked.connect(lambda _c=False, rid=item.id: self._delete_item(rid))
                 btns.addStretch()
@@ -1029,10 +1075,11 @@ def _run_manager_gui(store_file: str | None = None) -> int:
                     t_lbl.setObjectName("doneTitle")
                     t_lbl.setWordWrap(True)
                     row.addWidget(t_lbl, 1)
-                    when = QtWidgets.QLabel(_format_clock(item.due_at))
+                    when = QtWidgets.QLabel(_format_due(item.due_at))
                     when.setObjectName("itemMeta")
                     row.addWidget(when)
-                    rep = QtWidgets.QPushButton(f"Again ({item.duration_minutes}m)")
+                    rep = QtWidgets.QPushButton("Again")
+                    rep.setToolTip(f"Remind me again in {store.format_remaining(item.duration_minutes * 60)}")
                     rep.setObjectName("pillBtn")
                     rep.clicked.connect(lambda _c=False, r=item: self._repeat_item(r))
                     row.addWidget(rep)
@@ -1077,10 +1124,19 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="cmd")
 
     add_p = sub.add_parser("add", help="Add a reminder from the command line")
-    add_p.add_argument("minutes", type=int, help="Minutes from now (1-1440)")
+    add_p.add_argument("amount", type=int, help="Delay amount (minutes by default)")
     add_p.add_argument("title", nargs="+", help="Reminder title")
+    add_p.add_argument("--unit", choices=DELAY_UNITS, default="minutes")
     add_p.add_argument("--sound", choices=store.SOUNDS, default=None)
     add_p.add_argument("--no-voice", action="store_true")
+
+    at_p = sub.add_parser("at", help="Schedule a local date and time")
+    at_p.add_argument("date", metavar="YYYY-MM-DD")
+    at_p.add_argument("time", metavar="HH:MM")
+    at_p.add_argument("title", nargs="+", help="Reminder title")
+    at_p.add_argument("--monthly", action="store_true", help="Repeat on the same day of each month")
+    at_p.add_argument("--sound", choices=store.SOUNDS)
+    at_p.add_argument("--no-voice", action="store_true")
 
     sub.add_parser("list", help="List scheduled reminders")
 
@@ -1096,17 +1152,31 @@ def main(argv=None) -> int:
             return daemon.run_daemon(path=args.store)
         if args.alert:
             return _run_alert_popup(args.alert, store_file=args.store)
-        if args.cmd == "add":
+        if args.cmd in ("add", "at"):
+            now = time.time()
+            try:
+                if args.cmd == "add":
+                    due = now + _delay_seconds(args.amount, args.unit)
+                else:
+                    dt = datetime.strptime(f"{args.date} {args.time}", "%Y-%m-%d %H:%M")
+                    due = _local_due(dt)
+                    if due <= now:
+                        raise ValueError("Choose a date and time in the future.")
+            except (ValueError, OverflowError, OSError) as err:
+                parser.error(str(err))
             prefs = store.load_prefs()
             item = store.add_reminder(
                 " ".join(args.title),
-                minutes=args.minutes,
+                due_at=due,
+                monthly=getattr(args, "monthly", False),
                 sound=args.sound or prefs["sound"],
                 speak=(not args.no_voice) and prefs["speak"],
+                now=now,
                 path=args.store,
             )
             _ensure_background_service()
-            print(f'Reminder set: "{item.title}" at {_format_clock(item.due_at)} (in {item.duration_minutes} min)')
+            suffix = " (monthly)" if item.monthly_anchor else ""
+            print(f'Reminder set: "{item.title}" for {_format_due(item.due_at)}{suffix}')
             return 0
         if args.cmd == "list":
             items = [i for i in store.list_reminders(path=args.store) if i.status == "pending"]
@@ -1116,7 +1186,8 @@ def main(argv=None) -> int:
             now = time.time()
             for item in items:
                 rem = store.format_remaining(max(0.0, item.due_at - now))
-                print(f"  [{item.id}] {_format_clock(item.due_at)} ({rem} left) — {item.title}")
+                suffix = " · monthly" if item.monthly_anchor else ""
+                print(f"  [{item.id}] {_format_due(item.due_at)} ({rem} left){suffix} — {item.title}")
             return 0
         if args.cmd == "test":
             prefs = store.load_prefs()

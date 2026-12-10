@@ -5,8 +5,11 @@ background systemd service and the GUI stay in sync even across restarts.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from calendar import monthrange
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 import json
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -34,6 +37,7 @@ class ReminderItem:
     sound: str = DEFAULT_SOUND
     speak: bool = True
     fired_at: float | None = None
+    monthly_anchor: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -52,6 +56,8 @@ class ReminderItem:
             duration = max(1, int(raw.get("duration_minutes") or 10))
         except (KeyError, TypeError, ValueError):
             return None
+        if not math.isfinite(due_at) or not math.isfinite(created_at):
+            return None
         status = str(raw.get("status") or "pending").lower()
         if status not in ("pending", "fired", "dismissed"):
             status = "pending"
@@ -63,6 +69,11 @@ class ReminderItem:
             fired_val = float(fired_at) if fired_at is not None else None
         except (TypeError, ValueError):
             fired_val = None
+        try:
+            anchor = datetime.fromisoformat(raw.get("monthly_anchor") or "")
+            monthly_anchor = anchor.isoformat() if anchor.tzinfo is None else None
+        except (TypeError, ValueError):
+            monthly_anchor = None
         return cls(
             id=rid,
             title=title,
@@ -73,6 +84,7 @@ class ReminderItem:
             sound=sound,
             speak=bool(raw.get("speak", True)),
             fired_at=fired_val,
+            monthly_anchor=monthly_anchor,
         )
 
 
@@ -216,6 +228,7 @@ def add_reminder(
     minutes: int | None = None,
     *,
     due_at: float | None = None,
+    monthly: bool = False,
     sound: str = DEFAULT_SOUND,
     speak: bool = True,
     now: float | None = None,
@@ -227,10 +240,12 @@ def add_reminder(
     current = time.time() if now is None else float(now)
     if due_at is not None:
         target_due = float(due_at)
-        if target_due <= current:
+        if not math.isfinite(target_due) or target_due <= current:
             raise ValueError("Reminder time must be in the future.")
         duration = max(1, int(round((target_due - current) / 60.0)))
     else:
+        if monthly:
+            raise ValueError("Choose a date and time for a monthly reminder.")
         if minutes is None or int(minutes) < 1 or int(minutes) > 1440:
             raise ValueError("Choose a reminder time between 1 and 1440 minutes.")
         duration = int(minutes)
@@ -245,6 +260,7 @@ def add_reminder(
         status="pending",
         sound=sound if sound in SOUNDS else DEFAULT_SOUND,
         speak=bool(speak),
+        monthly_anchor=datetime.fromtimestamp(target_due).isoformat() if monthly else None,
     )
     target = store_path(path)
     with _StoreLock(target):
@@ -254,6 +270,19 @@ def add_reminder(
     return item
 
 
+def _next_monthly_due(anchor: datetime, after: float) -> float:
+    current = datetime.fromtimestamp(after)
+    month_index = max(anchor.year * 12 + anchor.month - 1, current.year * 12 + current.month - 1)
+    while True:
+        year, month_zero = divmod(month_index, 12)
+        month = month_zero + 1
+        day = min(anchor.day, monthrange(year, month)[1])
+        candidate = anchor.replace(year=year, month=month, day=day).timestamp()
+        if candidate > after:
+            return candidate
+        month_index += 1
+
+
 def claim_due_reminders(now: float | None = None, path: Path | str | None = None) -> list[ReminderItem]:
     """Atomically transition due pending reminders to 'fired' and return them."""
     current = time.time() if now is None else float(now)
@@ -261,16 +290,37 @@ def claim_due_reminders(now: float | None = None, path: Path | str | None = None
     due: list[ReminderItem] = []
     with _StoreLock(target):
         items = _read_unlocked(target)
-        changed = False
+        future = []
         for item in items:
             if item.status == "pending" and item.due_at <= current:
                 item.status = "fired"
                 item.fired_at = current
                 due.append(item)
-                changed = True
-        if changed:
-            _write_unlocked(target, items)
+                if item.monthly_anchor:
+                    anchor = datetime.fromisoformat(item.monthly_anchor)
+                    next_due = _next_monthly_due(anchor, current)
+                    future.append(replace(
+                        item, id=uuid.uuid4().hex[:12], due_at=next_due, created_at=current,
+                        duration_minutes=max(1, round((next_due - current) / 60)),
+                        status="pending", fired_at=None,
+                    ))
+                    # Snoozing this alert must not create a second monthly schedule.
+                    item.monthly_anchor = None
+        if due:
+            _write_unlocked(target, items + future)
     return due
+
+
+def postpone_reminder(reminder_id: str, path: Path | str | None = None) -> None:
+    target = store_path(path)
+    with _StoreLock(target):
+        items = _read_unlocked(target)
+        for item in items:
+            if item.id == reminder_id and item.status == "pending":
+                item.due_at += 600
+                item.duration_minutes += 10
+                _write_unlocked(target, items)
+                return
 
 
 def snooze_reminder(
@@ -341,6 +391,9 @@ def format_remaining(seconds: float) -> str:
     total = max(0, int(round(seconds)))
     hours, rem = divmod(total, 3600)
     minutes, secs = divmod(rem, 60)
+    if hours >= 24:
+        days, hours = divmod(hours, 24)
+        return f"{days}d {hours}h"
     if hours:
         return f"{hours:d}:{minutes:02d}:{secs:02d}"
     return f"{minutes:02d}:{secs:02d}"
