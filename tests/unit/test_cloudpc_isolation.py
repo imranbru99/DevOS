@@ -262,4 +262,68 @@ def test_profile_shortcut_uses_same_isolated_launcher(tmp_path):
     p.write_text('[Desktop Entry]\nName=Windows App\nExec=chrome --app-id='+'a'*32+'\n')
     assert integrate(tmp_path,'/local/launcher')==1
     assert 'Exec=/local/launcher\n' in p.read_text()
+    alias = tmp_path / f'devos-winapp-crx-{"a"*32}.desktop'
+    assert alias.is_file()
+    alias_text = alias.read_text()
+    assert f'StartupWMClass=crx_{"a"*32}' in alias_text
+    assert 'Icon=devos-web-winapp' in alias_text
     assert integrate(tmp_path,'/local/launcher')==0
+
+
+def test_pinned_pwa_registration_preserves_profile_and_crx_icon_mapping(tmp_path, monkeypatch):
+    import browser_launch as b
+    monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / 'share'))
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'config'))
+    app_id = 'd' * 32
+    pin = tmp_path / 'config/devos/windows-app-pwa'
+    pin.parent.mkdir(parents=True)
+    pin.write_text(f'{app_id}\nProfile 2\n', encoding='utf-8')
+    assert b.discover_app_id(None) == app_id
+    with patch('browser_launch.browser_binary', return_value=('chrome', '/browser')):
+        cmd = b.launch_via_default_pwa(app_id)
+    assert '--profile-directory=Profile 2' in cmd
+    assert f'--app-id={app_id}' in cmd
+    assert f'--class={b.WM_CLASS}' in cmd
+    assert any(b.PWA_NAV in arg for arg in cmd)
+    mapping = b.ensure_pwa_icon_mapping(app_id)
+    assert mapping is not None and mapping.is_file()
+    text = mapping.read_text(encoding='utf-8')
+    assert f'StartupWMClass=crx_{app_id}' in text
+    assert 'Icon=devos-web-winapp' in text
+    assert 'Exec=/usr/local/bin/devos-windows-app' in text
+    assert 'NoDisplay=true' in text
+
+
+def test_focus_existing_recognizes_crx_window_and_rejects_chrome_tab(monkeypatch):
+    import browser_launch as b
+    app_id = 'f' * 32
+    monkeypatch.setattr(b.shutil, 'which', lambda name: '/usr/bin/wmctrl' if name == 'wmctrl' else None)
+    monkeypatch.setattr(
+        b.subprocess, 'check_output',
+        lambda *a, **kw: f'0x05500001 0 crx_{app_id}.Google-chrome host CPC-Work-01\n',
+    )
+    with patch.object(b.subprocess, 'run', return_value=type('R', (), {'returncode': 0})()) as activate:
+        assert b.focus_existing_window(app_id) is True
+        activate.assert_called_once_with(['wmctrl', '-ia', '0x05500001'], check=False, timeout=3)
+    monkeypatch.setattr(
+        b.subprocess, 'check_output',
+        lambda *a, **kw: f'0x05500001 0 crx_{app_id}.Google-chrome host Windows App - Google Chrome\n',
+    )
+    with patch.object(b.subprocess, 'run') as activate:
+        assert b.focus_existing_window(app_id) is False
+        activate.assert_not_called()
+
+
+def test_spawn_marks_windows_app_identity_and_isolation_env(tmp_path, monkeypatch):
+    import browser_launch as b
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path))
+    captured = {}
+    def fake_popen(cmd, **kwargs):
+        captured['cmd'] = cmd
+        captured['env'] = kwargs['env']
+        return type('P', (), {'pid': 123})()
+    with patch.object(b.subprocess, 'Popen', side_effect=fake_popen):
+        b._spawn(['/usr/bin/google-chrome-stable', '--app-id=' + 'a' * 32])
+    assert captured['env']['CHROME_DESKTOP'] == 'devos-web-winapp.desktop'
+    assert captured['env']['DEVOS_WINDOWS_APP_LAUNCH'] == '1'
+    assert captured['env']['DEVOS_SKIP_CHROME_SYNC'] == '1'

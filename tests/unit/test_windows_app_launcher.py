@@ -65,3 +65,17 @@ def test_linux_client_falls_back_to_xdg_when_chrome_missing():
         with patch.object(linux_client.subprocess, "run", return_value=type("R", (), {"returncode": 0})()) as run:
             assert linux_client.main() == 0
             assert run.call_args[0][0][0] == "xdg-open"
+
+
+def test_chrome_wrapper_isolates_windows_app_from_browser_overrides():
+    wrapper = (ROOT / "build/includes.chroot/usr/local/lib/devos/chrome-app-windows").read_text(encoding="utf-8")
+    assert "DEVOS_WINDOWS_APP_LAUNCH" in wrapper
+    assert "PwaNavigationCapturing:aux_context_keep_same_container/true" in wrapper
+    assert "is_windows_app" in wrapper
+
+
+def test_chrome_tune_exempts_windows_app_from_tab_discarding():
+    tune = (ROOT / "build/includes.chroot/usr/local/sbin/devos-chrome-tune").read_text(encoding="utf-8")
+    assert "TabDiscardingExceptions" in tune
+    assert "windows.cloud.microsoft" in tune
+    assert "login.microsoftonline.com" in tune

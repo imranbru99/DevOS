@@ -40,6 +40,20 @@ UPDATE_XML = "update.xml"
 FLATPAK_UPDATE_XML = "update-flatpak.xml"
 POLICY_FILE = "devos-modesty.json"
 MODES = ("women", "people")
+# Never inject or alter Windows App / Cloud PC or Microsoft Entra sign-in pages,
+# so Chrome Modesty rule changes can never impact Cloud PC login or remote sessions.
+WINDOWS_APP_EXCLUDED_HOSTS = [
+    "*://windows.cloud.microsoft/*",
+    "*://*.windows.cloud.microsoft/*",
+    "*://*.wvd.microsoft.com/*",
+    "*://*.windows365.microsoft.com/*",
+    "*://windows365.microsoft.com/*",
+    "*://login.microsoftonline.com/*",
+    "*://login.microsoft.com/*",
+    "*://login.live.com/*",
+    "*://aadcdn.msauth.net/*",
+    "*://aadcdn.msftauth.net/*",
+]
 
 # Browsers DevOS knows about. Chrome is the main browser and always gets the
 # policy (it is harmless if Chrome is not installed yet, and makes the filter
@@ -89,6 +103,7 @@ def build_policy(ext_id, update_url, mode, lock_private_modes=True, locked=False
                 "installation_mode": "force_installed",
                 "update_url": update_url,
                 "toolbar_pin": "force_pinned",
+                "runtime_blocked_hosts": list(WINDOWS_APP_EXCLUDED_HOSTS),
             }
         },
         # chrome.storage.managed for the extension (Linux JSON policy "3rdparty" key).
