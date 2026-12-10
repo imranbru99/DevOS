@@ -1,0 +1,14 @@
+[Unit]
+Description=DevOS Reminders (background timed alerts with chime and voice)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/share/devos/components/reminders/daemon.py
+Restart=on-failure
+RestartSec=5
+Nice=10
+
+[Install]
+WantedBy=graphical-session.target default.target

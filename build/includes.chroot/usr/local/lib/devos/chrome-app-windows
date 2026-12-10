@@ -14,26 +14,45 @@ if [ ! -x "$real" ]; then
 fi
 
 feature="PwaNavigationCapturing:aux_context_keep_same_container/true"
-args=(--ozone-platform=x11 --process-per-site)
-# Explicit caller overrides win. This opt-in compatibility changes UA only;
-# it is not an OS/fingerprint concealment mode or a Client Hints override.
-has_ua=0
-for arg in "$@"; do case "$arg" in --user-agent|--user-agent=*) has_ua=1 ;; esac; done
-identity=/usr/local/share/devos/components/browser/identity.py
-if [ "$has_ua" -eq 0 ] && [ -f "$identity" ]; then
-    mapfile -t identity_args < <(/usr/bin/python3 "$identity" --chrome-flags 2>/dev/null)
-    args+=("${identity_args[@]}")
+is_windows_app=0
+if [ "${DEVOS_WINDOWS_APP_LAUNCH:-}" = "1" ]; then
+    is_windows_app=1
 fi
-ram_gb=$(awk '/^MemTotal:/ {printf "%d", $2/1048576}' /proc/meminfo 2>/dev/null || echo 8)
-renderer_limit=8
-if [ "$ram_gb" -ge 24 ]; then
-    renderer_limit=14
-elif [ "$ram_gb" -ge 12 ]; then
-    renderer_limit=10
-elif [ "$ram_gb" -le 6 ]; then
-    renderer_limit=4
+for arg in "$@"; do
+    case "$arg" in
+        --class=chrome-windows.cloud.microsoft*|--app=*windows.cloud.microsoft*)
+            is_windows_app=1
+            ;;
+    esac
+done
+
+# Windows App keeps its own clean Chrome launch: never apply Chrome browser-only
+# rules (User-Agent overrides, --process-per-site, renderer caps) that can break
+# Microsoft Entra / Cloud PC login or session rendering.
+if [ "$is_windows_app" -eq 1 ]; then
+    args=(--ozone-platform=x11)
+else
+    args=(--ozone-platform=x11 --process-per-site)
+    # Explicit caller overrides win. This opt-in compatibility changes UA only;
+    # it is not an OS/fingerprint concealment mode or a Client Hints override.
+    has_ua=0
+    for arg in "$@"; do case "$arg" in --user-agent|--user-agent=*) has_ua=1 ;; esac; done
+    identity=/usr/local/share/devos/components/browser/identity.py
+    if [ "$has_ua" -eq 0 ] && [ -f "$identity" ]; then
+        mapfile -t identity_args < <(/usr/bin/python3 "$identity" --chrome-flags 2>/dev/null)
+        args+=("${identity_args[@]}")
+    fi
+    ram_gb=$(awk '/^MemTotal:/ {printf "%d", $2/1048576}' /proc/meminfo 2>/dev/null || echo 8)
+    renderer_limit=8
+    if [ "$ram_gb" -ge 24 ]; then
+        renderer_limit=14
+    elif [ "$ram_gb" -ge 12 ]; then
+        renderer_limit=10
+    elif [ "$ram_gb" -le 6 ]; then
+        renderer_limit=4
+    fi
+    args+=("--renderer-process-limit=${renderer_limit}")
 fi
-args+=("--renderer-process-limit=${renderer_limit}")
 
 # Prefer /dev/shm when there is room; only fall back to /tmp when shm is tiny.
 shm_free_kb=$(df -k /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')

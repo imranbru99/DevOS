@@ -12,6 +12,7 @@ body=$(printf '%s\n' \
   '{' \
   '  "HighEfficiencyModeEnabled": true,' \
   '  "MemorySaverModeSavings": 2,' \
+  '  "TabDiscardingExceptions": ["windows.cloud.microsoft", "*.windows.cloud.microsoft", "*.wvd.microsoft.com", "*.windows365.microsoft.com", "login.microsoftonline.com"],' \
   "  \"TotalMemoryLimitMb\": ${limit_mb}," \
   '  "BackgroundModeEnabled": false,' \
   '  "BackgroundAppUpdateEnabled": false,' \

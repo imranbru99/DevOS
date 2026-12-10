@@ -4,6 +4,24 @@
 (() => {
   'use strict';
   if (window.__devosModestyLoaded) return;
+  // Never run inside Microsoft Windows App / Cloud PC or Entra sign-in pages so
+  // Chrome Modesty rule changes cannot impact Cloud PC login or remote display.
+  const WINDOWS_APP_EXCLUDED_HOSTS = [
+    'windows.cloud.microsoft',
+    'wvd.microsoft.com',
+    'windows365.microsoft.com',
+    'login.microsoftonline.com',
+    'login.microsoft.com',
+    'login.live.com',
+    'aadcdn.msauth.net',
+    'aadcdn.msftauth.net',
+  ];
+  try {
+    const host = String(location && location.hostname || '').toLowerCase();
+    if (host && WINDOWS_APP_EXCLUDED_HOSTS.some((d) => host === d || host.endsWith('.' + d))) {
+      return;
+    }
+  } catch (e) {}
   window.__devosModestyLoaded = true;
 
   const R = globalThis.ModestyRules;

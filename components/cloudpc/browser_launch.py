@@ -67,6 +67,64 @@ def applications_dir() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
 
 
+def config_dir() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "devos"
+
+
+def pinned_pwa_registration() -> tuple[str | None, str | None]:
+    """Optional user-selected Chrome PWA registration (app_id, profile)."""
+    pin = config_dir() / "windows-app-pwa"
+    try:
+        lines = pin.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None, None
+    app_id = lines[0].strip() if len(lines) >= 1 else ""
+    profile = lines[1].strip() if len(lines) >= 2 else ""
+    if re.fullmatch(r"[a-p]{32}", app_id) and re.fullmatch(r"(Default|Profile [0-9]+)", profile):
+        return app_id, profile
+    return None, None
+
+
+def ensure_pwa_icon_mapping(app_id: str | None) -> Path | None:
+    """Map Chrome's crx_<app_id> WM_CLASS to Windows App's icon and launcher.
+
+    When Chrome is already open, Chromium ignores --class= on a new PWA window
+    and sets WM_CLASS to crx_<app_id>.Google-chrome. Without a StartupWMClass
+    matching crx_<app_id>, Plasma falls back to google-chrome.desktop and shows
+    the Chrome icon instead of Windows App.
+    """
+    if not app_id or not re.fullmatch(r"[a-z0-9]{32}", app_id):
+        return None
+    apps = applications_dir()
+    try:
+        apps.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    path = apps / f"devos-winapp-crx-{app_id}.desktop"
+    content = (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Windows App\n"
+        "GenericName=Microsoft Cloud PC\n"
+        "Comment=Windows 365, Azure Virtual Desktop and remote apps\n"
+        "Exec=/usr/local/bin/devos-windows-app\n"
+        "Icon=devos-web-winapp\n"
+        f"StartupWMClass=crx_{app_id}\n"
+        "Terminal=false\n"
+        "NoDisplay=true\n"
+        "Categories=Network;Office;\n"
+        "X-DevOS-WebApp=true\n"
+        "X-DevOS-WindowsAppIdentity=true\n"
+    )
+    try:
+        if path.is_file() and path.read_text(encoding="utf-8", errors="replace") == content:
+            return path
+        path.write_text(content, encoding="utf-8")
+    except OSError:
+        return None
+    return path
+
+
 def everyday_browser_profiles() -> list[Path]:
     home = Path.home()
     return [
@@ -117,6 +175,11 @@ def discover_app_id(profile: Path | None = None) -> str | None:
     if re.fullmatch(r"[a-z0-9]{32}", pinned):
         return pinned
 
+    if profile is None:
+        pinned_id, _pinned_profile = pinned_pwa_registration()
+        if pinned_id:
+            return pinned_id
+
     apps = applications_dir()
     if apps.is_dir():
         for entry in sorted(apps.glob("chrome-*-Default.desktop")) + sorted(apps.glob("chrome-*.desktop")):
@@ -155,7 +218,7 @@ def discover_app_id(profile: Path | None = None) -> str | None:
     return None
 
 
-def focus_existing_window() -> bool:
+def focus_existing_window(app_id: str | None = None) -> bool:
     """Raise an already-open Windows App window if one exists.
 
     A Chrome or installer process that merely mentions the portal is not a
@@ -168,6 +231,9 @@ def focus_existing_window() -> bool:
         listing = subprocess.check_output(["wmctrl", "-lx"], text=True, timeout=3)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         return False
+    expected_classes = [WM_CLASS.casefold()]
+    if app_id and re.fullmatch(r"[a-z0-9]{32}", app_id):
+        expected_classes.append(f"crx_{app_id}".casefold())
     for line in listing.splitlines():
         parts = line.split(None, 4)
         if len(parts) < 3:
@@ -176,9 +242,13 @@ def focus_existing_window() -> bool:
         # wmctrl -lx: id, desktop, WM_CLASS, host, title. Titles are not
         # identity: a regular browser tab or terminal may mention Windows App.
         window_class = parts[2].casefold()
-        expected = WM_CLASS.casefold()
-        if not (window_class == expected or window_class.startswith(expected+".")
-                or window_class.endswith("."+expected)):
+        matched_class = any(
+            window_class == expected
+            or window_class.startswith(expected + ".")
+            or window_class.endswith("." + expected)
+            for expected in expected_classes
+        )
+        if not matched_class:
             continue
         title = parts[4].strip().casefold() if len(parts) > 4 else ""
         # --class can be inherited by normal tabs in the shared Chrome process.
@@ -197,7 +267,13 @@ def focus_existing_window() -> bool:
                 pass
         if role == "browser":
             continue
-        if role not in ("pop-up", "app") and not title.startswith(("windows app", "microsoft windows app")):
+        is_crx_winapp = bool(
+            app_id and (
+                window_class.startswith(f"crx_{app_id}".casefold() + ".")
+                or window_class == f"crx_{app_id}".casefold()
+            )
+        )
+        if not is_crx_winapp and role not in ("pop-up", "app") and not title.startswith(("windows app", "microsoft windows app")):
             continue
         try:
             result = subprocess.run(["wmctrl", "-ia", wid], check=False, timeout=3)
@@ -218,27 +294,33 @@ def _chrome_extra() -> list[str]:
     return extra
 
 
-def launch_via_default_pwa(app_id: str) -> list[str]:
+def launch_via_default_pwa(app_id: str, profile_directory: str | None = None) -> list[str]:
     """Installed Windows App in the everyday Chrome profile — Cloud PC stays in-window."""
     _family, binary = browser_binary()
-    profile_args = ["--profile-directory=Default"]
-    # App registrations belong to a particular browser profile. Never send an
-    # id discovered in Profile 2 or a private data directory to Default.
-    for entry in sorted(applications_dir().glob(f"chrome-{app_id}-*.desktop")):
-        try:
-            text = entry.read_text(encoding="utf-8")
-            exec_line = next((line[5:] for line in text.splitlines() if line.startswith("Exec=")), "")
-            args = shlex.split(exec_line)
-        except (OSError, ValueError):
-            continue
-        match = re.fullmatch(r"chrome-[a-z0-9]{32}-(Default|Profile_\d+)\.desktop", entry.name)
-        directory = next((a for a in args if a.startswith("--profile-directory=")), None)
-        if directory is None and match:
-            directory = "--profile-directory=" + match.group(1).replace("_", " ")
-        data_dir = next((a for a in args if a.startswith("--user-data-dir=")), None)
-        if directory:
-            profile_args = ([data_dir] if data_dir else []) + [directory]
-            break
+    pinned_id, pinned_profile = pinned_pwa_registration()
+    if profile_directory:
+        profile_args = [f"--profile-directory={profile_directory}"]
+    elif pinned_id == app_id and pinned_profile:
+        profile_args = [f"--profile-directory={pinned_profile}"]
+    else:
+        profile_args = ["--profile-directory=Default"]
+        # App registrations belong to a particular browser profile. Never send an
+        # id discovered in Profile 2 or a private data directory to Default.
+        for entry in sorted(applications_dir().glob(f"chrome-{app_id}-*.desktop")):
+            try:
+                text = entry.read_text(encoding="utf-8")
+                exec_line = next((line[5:] for line in text.splitlines() if line.startswith("Exec=")), "")
+                args = shlex.split(exec_line)
+            except (OSError, ValueError):
+                continue
+            match = re.fullmatch(r"chrome-[a-z0-9]{32}-(Default|Profile_\d+)\.desktop", entry.name)
+            directory = next((a for a in args if a.startswith("--profile-directory=")), None)
+            if directory is None and match:
+                directory = "--profile-directory=" + match.group(1).replace("_", " ")
+            data_dir = next((a for a in args if a.startswith("--user-data-dir=")), None)
+            if directory:
+                profile_args = ([data_dir] if data_dir else []) + [directory]
+                break
     return [
         binary,
         *_chrome_extra(),
@@ -310,7 +392,11 @@ def _spawn(cmd: list[str]):
     # Same Chromium+KDE trap as the main browser: colorreload-gtk-module SIGSEGVs
     # on theme/palette changes. Keep Windows App isolated from those modules.
     # Skip the Chrome profile sync: it hides this menu entry and wipes icons.
+    # Mark this process as Windows App so Chrome wrapper rules (User-Agent
+    # overrides, aggressive renderer limits) never alter Cloud PC login.
     env["DEVOS_SKIP_CHROME_SYNC"] = "1"
+    env["DEVOS_WINDOWS_APP_LAUNCH"] = "1"
+    env["CHROME_DESKTOP"] = "devos-web-winapp.desktop"
     env["GTK_MODULES"] = ""
     env["GTK3_MODULES"] = ""
     env.pop("LOADED_GTK_MODULES", None)
@@ -446,12 +532,13 @@ def restore_menu_entry() -> None:
 
 def open_isolated():
     restore_menu_entry()
-    if focus_existing_window():
-        print("Windows App: activated an existing application window.")
-        return None
-
     force_isolated = os.environ.get("DEVOS_WINDOWS_APP_ISOLATED", "").strip() in ("1", "true", "yes")
     app_id = discover_app_id(None)
+    if app_id:
+        ensure_pwa_icon_mapping(app_id)
+    if focus_existing_window(app_id):
+        print("Windows App: activated an existing application window.")
+        return None
 
     # Installed Windows App PWA → its own app window, the way it ran before.
     # A normal Chrome window (--new-window) puts Cloud PC in a browser tab.
@@ -462,7 +549,7 @@ def open_isolated():
             proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
             return proc
-        if focus_existing_window():
+        if focus_existing_window(app_id):
             return proc
         return _spawn(_portal_command())
 

@@ -41,7 +41,7 @@ async function createDetector() {
     return FaceDetector.createFromOptions(files, {
       baseOptions,
       runningMode: 'IMAGE',
-      minDetectionConfidence: 0.4,
+      minDetectionConfidence: 0.50,
     });
   };
   // Face must be created once, on CPU. A GPU attempt that is still running
