@@ -827,11 +827,59 @@ def _launcher_icon_line(home_dir) -> str:
     return "google-chrome"
 
 
+def discover_windows_app_ids(home_dir=None) -> set:
+    """Return all known 32-char Chrome PWA app IDs belonging to Windows App."""
+    home = home_dir or os.path.expanduser("~")
+    ids = set()
+    env_id = (os.environ.get("DEVOS_WINDOWS_APP_ID") or "").strip().lower()
+    if re.fullmatch(r"[a-z0-9]{32}", env_id):
+        ids.add(env_id)
+    pin = os.path.join(home, ".config/devos/windows-app-pwa")
+    try:
+        with open(pin, encoding="utf-8", errors="replace") as handle:
+            first = handle.readline().strip().lower()
+        if re.fullmatch(r"[a-p]{32}", first):
+            ids.add(first)
+    except OSError:
+        pass
+    apps = os.path.join(home, ".local/share/applications")
+    try:
+        entries = os.listdir(apps)
+    except OSError:
+        entries = []
+    for name in entries:
+        low_name = name.lower()
+        crx_match = re.fullmatch(r"devos-winapp-crx-([a-z0-9]{32})\.desktop", low_name)
+        if crx_match:
+            ids.add(crx_match.group(1))
+            continue
+        if not (low_name.startswith("chrome-") and low_name.endswith(".desktop")):
+            continue
+        path = os.path.join(apps, name)
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        low = text.lower()
+        if "windows.cloud.microsoft" not in low and "name=windows app" not in low:
+            continue
+        m = re.search(r"--app-id=([a-z0-9]{32})", low)
+        if m:
+            ids.add(m.group(1))
+        fm = re.fullmatch(r"chrome-([a-z0-9]{32})(?:-default|-profile_\d+)?\.desktop", low_name)
+        if fm:
+            ids.add(fm.group(1))
+    return ids
+
+
 def repair_windows_app_launcher(home_dir=None) -> str:
-    """Put a working Windows App menu entry in the user application folder.
+    """Put a working Windows App menu entry and crx_ identity aliases in place.
 
     The menu item was hidden or pointed at a Chrome file this watcher had
-    marked NoDisplay, so the click did nothing.
+    marked NoDisplay, so the click did nothing. Also map Chrome's crx_<app_id>
+    class directly to devos-web-winapp so Plasma never falls back to the Chrome
+    icon when Windows App opens inside an already-running Chrome process.
     """
     home = home_dir or os.path.expanduser("~")
     apps = os.path.join(home, ".local/share/applications")
@@ -854,14 +902,34 @@ Keywords=windows;cloud;pc;rdp;azure;virtual desktop;365;
 X-DevOS-WebApp=true
 """
     try:
-        if os.path.isfile(path):
-            with open(path, encoding="utf-8") as handle:
-                if handle.read() == content:
-                    return path
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(content)
+        if not os.path.isfile(path) or open(path, encoding="utf-8").read() != content:
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(content)
     except OSError:
         return ""
+    for app_id in sorted(discover_windows_app_ids(home)):
+        alias = os.path.join(apps, f"devos-winapp-crx-{app_id}.desktop")
+        alias_content = (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Windows App\n"
+            "GenericName=Microsoft Cloud PC\n"
+            "Comment=Windows 365, Azure Virtual Desktop and remote apps\n"
+            "Exec=/usr/local/bin/devos-windows-app\n"
+            "Icon=devos-web-winapp\n"
+            f"StartupWMClass=crx_{app_id}\n"
+            "Terminal=false\n"
+            "NoDisplay=true\n"
+            "Categories=Network;Office;\n"
+            "X-DevOS-WebApp=true\n"
+            "X-DevOS-WindowsAppIdentity=true\n"
+        )
+        try:
+            if not os.path.isfile(alias) or open(alias, encoding="utf-8").read() != alias_content:
+                with open(alias, "w", encoding="utf-8") as handle:
+                    handle.write(alias_content)
+        except OSError:
+            continue
     return path
 
 
@@ -1588,38 +1656,103 @@ def _open_chrome_profile_keys():
     return keys
 
 
-def _is_windows_app_window(window) -> bool:
+_WINAPP_AUTH_TITLES = (
+    "sign in to your account",
+    "pick an account",
+    "approve sign in request",
+    "stay signed in",
+)
+
+
+def _is_windows_app_window(window, winapp_ids=None) -> bool:
     """Microsoft Windows App / Cloud PC. Never retag it as a Chrome profile.
 
-    Its class is chrome-windows.cloud.microsoft__-Default. Rewriting that class
-    makes KWin drop the window, and the next click thinks the app is already open.
+    Its class is chrome-windows.cloud.microsoft__-Default or crx_<app_id>.
+    Rewriting that class makes KWin drop the window, and treating it as a
+    normal Chrome window replaces its taskbar icon with Google Chrome.
     """
     if not isinstance(window, dict):
         return False
     wc = (window.get("wm_class") or "").lower()
-    title = (window.get("title") or "").lower()
-    if "windows.cloud.microsoft" in wc or "devos-windows" in wc:
-        return True
-    if "windows app" in title or "cloud pc" in title or "windows 365" in title:
-        return True
-    if "setting up windows" in title:
-        return True
+    title = (window.get("title") or "").strip().lower()
+    is_regular_browser_tab = title.endswith((
+        " - google chrome",
+        " — google chrome",
+        " - chromium",
+        " - microsoft edge",
+    ))
+    if (
+        "windows.cloud.microsoft" in wc
+        or "devos-windows" in wc
+        or "devos-web-winapp" in wc
+        or "devos-winapp" in wc
+    ):
+        return not is_regular_browser_tab
+    for app_id in (winapp_ids or ()):
+        token = f"crx_{str(app_id).lower()}"
+        if token in wc:
+            return not is_regular_browser_tab
+    if not is_regular_browser_tab:
+        if "windows app" in title or "cloud pc" in title or "windows 365" in title:
+            return True
+        if "setting up windows" in title:
+            return True
     return False
 
 
-def _is_profile_browser_window(window) -> bool:
-    """A normal Chrome window. Windows App and Chrome apps are not included."""
-    if not isinstance(window, dict) or _is_windows_app_window(window):
+def _is_profile_browser_window(window, winapp_ids=None) -> bool:
+    """A normal Chrome window. Windows App, Chrome apps, and auth popups are excluded."""
+    if not isinstance(window, dict) or _is_windows_app_window(window, winapp_ids=winapp_ids):
         return False
     wc = (window.get("wm_class") or "").lower()
-    title = (window.get("title") or "").lower()
+    title = (window.get("title") or "").strip().lower()
     if "crx_" in wc or "setting up" in title:
         return False
+    # Never hijack standalone Microsoft Cloud PC sign-in popups into Chrome profile icons.
+    if not title.endswith((" - google chrome", " — google chrome", " - chromium", " - microsoft edge")):
+        if any(marker in title for marker in _WINAPP_AUTH_TITLES):
+            return False
     return "google-chrome" in wc or "chrome-" in wc
 
 
+def _windows_app_icon_paths() -> tuple:
+    """Return existing (48px, 128px) Windows App icon PNG paths if installed."""
+    p48 = "/usr/share/icons/hicolor/48x48/apps/devos-web-winapp.png"
+    p128 = "/usr/share/icons/hicolor/128x128/apps/devos-web-winapp.png"
+    return (p48 if os.path.isfile(p48) else "", p128 if os.path.isfile(p128) else "")
+
+
+def protect_windows_app_windows(home_dir, windows, winapp_ids=None) -> int:
+    """Keep every open Windows App window bound to its own icon, never Chrome.
+
+    Only updates _KDE_NET_WM_DESKTOP_FILE and _NET_WM_ICON; never rewrites
+    WM_CLASS so KWin never drops or flickers the Cloud PC window.
+    """
+    home = home_dir or os.path.expanduser("~")
+    ids = set(winapp_ids) if winapp_ids is not None else discover_windows_app_ids(home)
+    winapp_wins = [w for w in (windows or []) if _is_windows_app_window(w, winapp_ids=ids)]
+    if not winapp_wins:
+        return 0
+    repair_windows_app_launcher(home)
+    expected_hint = desktop_hint_identity("devos-web-winapp.desktop", home)
+    icon_48, icon_128 = _windows_app_icon_paths()
+    protected = 0
+    for w in winapp_wins:
+        wid = w.get("id")
+        if not wid:
+            continue
+        key = f"winapp:{wid}"
+        if _APPLIED_CLASS.get(key) != expected_hint or read_window_desktop_hint(wid) != expected_hint:
+            if set_window_desktop_file(wid, "devos-web-winapp.desktop", home_dir=home):
+                _APPLIED_CLASS[key] = expected_hint
+        if icon_48 or icon_128:
+            set_window_icon(wid, icon_48 or icon_128, icon_128 or icon_48)
+        protected += 1
+    return protected
+
+
 def _is_chrome_launcher(entry: str) -> bool:
-    """True for Chrome pins; the native DevOS Browser has a separate identity."""
+    """True for Chrome pins; DevOS Browser and Chrome PWAs (e.g. Windows App) stay separate."""
     e = (entry or "").strip().lower()
     if (
         "windows.cloud.microsoft" in e
@@ -1627,6 +1760,9 @@ def _is_chrome_launcher(entry: str) -> bool:
         or "winapp" in e
         or "windows-app" in e
     ):
+        return False
+    # Never treat any installed Chrome PWA (chrome-<32-char-id>-*.desktop) as a Chrome browser pin.
+    if re.search(r"(?:^|[:/])chrome-[a-p]{32}(?:-default|-profile_\d+)?\.desktop$", e):
         return False
     return (
         "google-chrome.desktop" in e
@@ -2764,12 +2900,14 @@ def apply_window_profiles(home_dir=None, panel=True):
 
     chrome_wins = []
     active_wids = set()
+    winapp_ids = discover_windows_app_ids(home_dir)
+    protect_windows_app_windows(home_dir, windows, winapp_ids=winapp_ids)
     for w in windows:
         wc = w["wm_class"].lower()
         title = w["title"]
         active_wids.add(w["id"])
 
-        if _is_windows_app_window(w) or "crx_" in wc or "setting up" in title.lower():
+        if _is_windows_app_window(w, winapp_ids=winapp_ids) or "crx_" in wc or "setting up" in title.lower():
             continue
 
         is_chrome = (
@@ -3637,7 +3775,12 @@ def watch_chrome_windows(home_dir=None, poll_interval=None):
     while True:
         try:
             wins = get_x11_windows()
-            chrome_wins = [w for w in wins if _is_profile_browser_window(w)]
+            winapp_ids = discover_windows_app_ids(home_dir)
+            try:
+                protect_windows_app_windows(home_dir, wins, winapp_ids=winapp_ids)
+            except Exception:
+                pass
+            chrome_wins = [w for w in wins if _is_profile_browser_window(w, winapp_ids=winapp_ids)]
             ident = _chrome_switch_identity(chrome_wins)
             now = time.time()
 

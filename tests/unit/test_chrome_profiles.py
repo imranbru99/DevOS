@@ -1045,6 +1045,52 @@ class TestChromeProfilePhoto(unittest.TestCase):
             blues = sum(1 for px in corner if px[2] > 150 and px[0] < 80)
             self.assertGreater(blues, 4)
 
+    def test_windows_app_crx_window_and_pwa_launcher_are_isolated_from_chrome_rules(self):
+        app_id = "abcdefghijklmnopabcdefghijklmnop"
+        with tempfile.TemporaryDirectory() as tmp_home:
+            pin = os.path.join(tmp_home, ".config/devos/windows-app-pwa")
+            os.makedirs(os.path.dirname(pin), exist_ok=True)
+            with open(pin, "w", encoding="utf-8") as handle:
+                handle.write(f"{app_id}\nProfile 1\n")
+
+            ids = chrome_profiles.discover_windows_app_ids(tmp_home)
+            self.assertIn(app_id, ids)
+
+            # Repairing the launcher must also generate the crx_<id> identity alias.
+            chrome_profiles.repair_windows_app_launcher(tmp_home)
+            alias = os.path.join(tmp_home, f".local/share/applications/devos-winapp-crx-{app_id}.desktop")
+            self.assertTrue(os.path.isfile(alias))
+            alias_text = open(alias, encoding="utf-8").read()
+            self.assertIn(f"StartupWMClass=crx_{app_id}", alias_text)
+            self.assertIn("Icon=devos-web-winapp", alias_text)
+            self.assertIn("Exec=/usr/local/bin/devos-windows-app", alias_text)
+
+            # Chrome PWA launchers must never be treated as Chrome browser pins.
+            self.assertFalse(chrome_profiles._is_chrome_launcher(f"applications:chrome-{app_id}-Default.desktop"))
+            self.assertFalse(chrome_profiles._is_chrome_launcher(f"applications:devos-winapp-crx-{app_id}.desktop"))
+
+            # Windows App crx_ window and standalone Microsoft login popups are excluded from Chrome profile watcher.
+            crx_win = {"id": 0x420001, "wm_class": f"crx_{app_id}.Google-chrome", "title": "CPC-Work-01"}
+            auth_popup = {"id": 0x420002, "wm_class": "google-chrome.Google-chrome", "title": "Sign in to your account"}
+            normal_tab = {"id": 0x420003, "wm_class": "google-chrome.Google-chrome", "title": "Sign in to your account - Google Chrome"}
+            self.assertTrue(chrome_profiles._is_windows_app_window(crx_win, winapp_ids=ids))
+            self.assertFalse(chrome_profiles._is_profile_browser_window(crx_win, winapp_ids=ids))
+            self.assertFalse(chrome_profiles._is_profile_browser_window(auth_popup, winapp_ids=ids))
+            self.assertTrue(chrome_profiles._is_profile_browser_window(normal_tab, winapp_ids=ids))
+
+            # protect_windows_app_windows stamps devos-web-winapp desktop hint & icon without mutating WM_CLASS.
+            chrome_profiles._APPLIED_CLASS.clear()
+            with patch.object(chrome_profiles, "set_window_desktop_file", return_value=True) as set_desk, \
+                 patch.object(chrome_profiles, "set_window_icon") as set_icon, \
+                 patch.object(chrome_profiles, "set_window_wm_class") as set_wm, \
+                 patch.object(chrome_profiles, "read_window_desktop_hint", return_value=""), \
+                 patch.object(chrome_profiles, "_windows_app_icon_paths", return_value=("/icon48.png", "/icon128.png")):
+                count = chrome_profiles.protect_windows_app_windows(tmp_home, [crx_win, normal_tab], winapp_ids=ids)
+            self.assertEqual(count, 1)
+            set_desk.assert_called_once_with(0x420001, "devos-web-winapp.desktop", home_dir=tmp_home)
+            set_icon.assert_called_once_with(0x420001, "/icon48.png", "/icon128.png")
+            set_wm.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
