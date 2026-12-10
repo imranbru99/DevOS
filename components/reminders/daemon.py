@@ -16,11 +16,12 @@ import sys
 import time
 
 HERE = Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+COMPONENTS_DIR = HERE.parent
+if str(COMPONENTS_DIR) not in sys.path:
+    sys.path.insert(0, str(COMPONENTS_DIR))
 
-import audio  # noqa: E402
-import store  # noqa: E402
+from reminders import audio  # noqa: E402
+from reminders import store  # noqa: E402
 
 _STOP = False
 

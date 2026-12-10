@@ -14,13 +14,12 @@ import traceback
 
 HERE = Path(__file__).resolve().parent
 COMPONENTS_DIR = HERE.parent
-for entry in (str(HERE), str(COMPONENTS_DIR)):
-    if entry not in sys.path:
-        sys.path.insert(0, entry)
+if str(COMPONENTS_DIR) not in sys.path:
+    sys.path.insert(0, str(COMPONENTS_DIR))
 
-import audio  # noqa: E402
-import daemon  # noqa: E402
-import store  # noqa: E402
+from reminders import audio  # noqa: E402
+from reminders import daemon  # noqa: E402
+from reminders import store  # noqa: E402
 
 QUICK_MINUTES = (5, 10, 15, 20, 30, 45, 60)
 

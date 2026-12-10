@@ -66,7 +66,7 @@ if command -v systemctl >/dev/null 2>&1; then
 fi
 
 # Warm up the Celestial Chime WAV cache and verify the CLI runs cleanly.
-/usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/local/share/devos/components/reminders'); import audio; audio.chime_wav_path('aurora')" >/dev/null 2>&1 || true
+/usr/bin/python3 -c "import sys; sys.path.insert(0, '/usr/local/share/devos/components'); from reminders import audio; audio.chime_wav_path('aurora')" >/dev/null 2>&1 || true
 /usr/bin/devos-reminders list >/dev/null
 
 printf '\nDevOS Reminders installed and verified!\n'

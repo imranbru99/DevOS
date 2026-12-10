@@ -132,6 +132,22 @@ class ReminderDaemonAndPackagingTests(unittest.TestCase):
             b = (ROOT / "build/includes.chroot/usr/local/share/devos/components/reminders" / name).read_bytes()
             self.assertEqual(a, b, f"Chroot copy out of sync: {name}")
 
+    def test_app_and_daemon_do_not_shadow_components_audio_package(self):
+        out = subprocess.check_output(
+            [
+                sys.executable, "-c",
+                "import importlib.util; "
+                "spec = importlib.util.spec_from_file_location('rem_app', 'components/reminders/app.py'); "
+                "mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); "
+                "assert hasattr(mod.audio, 'SOUND_LABELS') and hasattr(mod.audio, 'play_alert'); "
+                "assert hasattr(mod.daemon.audio, 'play_alert_async'); "
+                "print('OK')"
+            ],
+            cwd=str(ROOT),
+            text=True,
+        )
+        self.assertEqual(out.strip(), "OK")
+
     def test_shell_scripts_have_valid_syntax(self):
         for rel in ("build/includes.chroot/usr/local/bin/devos-reminders", "tools/install-reminders.sh"):
             raw = (ROOT / rel).read_bytes()
