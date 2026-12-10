@@ -19,8 +19,12 @@
   eq('missing age stays clear', R.decide(D([F('female', .95, { age: undefined })]), women).blur, false);
   eq('adult boundary', R.decide(D([F('female', .95, { age: 18 })]), women).blur, true);
   eq('weak face ignored', R.decide(D([F('female', .99, { score: .2 })]), women).blur, false);
-  eq('covered head just under the open-face score still blurs', R.decide(D([F('male', .9, { score: .47, headCovered: true })]), women).blur, true);
-  eq('open face just under the score stays clear', R.decide(D([F('female', .99, { score: .47 })]), women).blur, false);
+  eq('weak face with covered head stays clear', R.decide(D([F('female', .9, { score: .47, headCovered: true })]), women).blur, false);
+  eq('open face just under the score stays clear', R.decide(D([F('female', .99, { score: .52 })]), women).blur, false);
+  eq('text image false-positive face stays clear', R.decide(D([F('female', .99, { textLike: true })]), women).blur, false);
+  eq('animal or non-skin false-positive face stays clear', R.decide(D([F('female', .99, { nonSkinColor: true })]), women).blur, false);
+  eq('text image stays clear even in people mode', R.decide(D([F('female', .99, { textLike: true })]), people).blur, false);
+  eq('animal or non-skin stays clear even in people mode', R.decide(D([F('female', .99, { nonSkinColor: true })]), people).blur, false);
   eq('small uncertain face ignored', R.decide(D([F('female', .99, { w: 12 })]), women).blur, false);
   eq('a girl face blurs the whole image', R.decide(D([F('female', .99)]), women).regions.map((r) => r.full), [true]);
   eq('a girl face without a blur bitmap still blurs the whole element', R.decide({ ok: true, faces: [F('female', .99)] }, women).blur, true);
@@ -59,27 +63,35 @@
   eq('pose matches its own face', R.matchFace(pose, faces), 1);
   eq('already assigned face is not reused', R.matchFace(pose, faces, new Set([1])), -1);
   eq('body with no face anchors stays unmatched', R.matchFace({ keypoints: [] }, faces), -1);
-  eq('covered adult counted even if the model says male',
-    R.decide(D([F('male', .8, { headCovered: true, bearded: false })]), women).blur, true);
+  eq('confident adult male never blurs even with headCovered',
+    R.decide(D([F('male', .8, { headCovered: true, bearded: false })]), women).blur, false);
+  eq('uncertain hijab adult woman still blurs',
+    R.decide(D([F('male', .55, { headCovered: true, bearded: false })]), women).blur, true);
   eq('covered child stays clear',
     R.decide(D([F('female', .9, { age: 14, headCovered: true })]), women).blur, false);
   eq('bearded covered man stays clear',
     R.decide(D([F('male', .9, { headCovered: true, bearded: true })]), women).blur, false);
-  eq('tiny face misread as a child is selected when the garment is long and dark',
-    R.decide(D([F('female', .56, { age: 9, w: 25, h: 25, score: .75, clothedAdult: true, x: 120, y: 170 })],
+  eq('tiny face misread as a child is selected when female confidence is high and clothed',
+    R.decide(D([F('female', .72, { age: 9, w: 25, h: 25, score: .75, clothedAdult: true, x: 120, y: 170 })],
       [P(0, { skinRatio: .05, cx: 130, bw: 90 })]), women).blur, true);
+  eq('tiny noisy face with borderline female score stays clear',
+    R.decide(D([F('female', .56, { age: 9, w: 25, h: 25, score: .60, clothedAdult: true, x: 120, y: 170 })]), women).blur, false);
   eq('close-up child stays clear even with a clothing flag',
     R.decide(D([F('female', .95, { age: 12, w: 80, h: 80, clothedAdult: true })]), women).blur, false);
   eq('a woman in a video frame still blurs when age is misread',
-    R.decide(D([F('female', .62, { age: 9, w: 64, h: 70, score: .8, frameH: 720, frameW: 360 })]), women).blur, true);
+    R.decide(D([F('female', .75, { age: 9, w: 64, h: 70, score: .8, frameH: 720, frameW: 360 })]), women).blur, true);
+  eq('weak female guess in a video frame stays clear',
+    R.decide(D([F('female', .55, { age: 9, w: 64, h: 70, score: .60, frameH: 720, frameW: 360 })]), women).blur, false);
   eq('a video-frame woman blurs the whole frame',
-    R.decide(D([F('female', .62, { age: 9, w: 64, h: 70, score: .8, frameH: 720 })]), women).regions.map((r) => r.full), [true]);
+    R.decide(D([F('female', .75, { age: 9, w: 64, h: 70, score: .8, frameH: 720 })]), women).regions.map((r) => r.full), [true]);
   eq('a close-up child in a tall frame stays clear',
     R.decide(D([F('female', .95, { age: 11, w: 150, h: 170, frameH: 500, clothedAdult: true })]), women).blur, false);
   eq('a man in a video frame stays clear',
     R.decide(D([F('male', .92, { age: 28, w: 64, h: 70, frameH: 720 })]), women).blur, false);
-  eq('covered head in a video frame blurs when age is misread',
-    R.decide(D([F('male', .8, { age: 10, w: 50, h: 54, score: .7, headCovered: true, frameH: 640 })]), women).blur, true);
+  eq('confident male in a video frame stays clear even with headCovered',
+    R.decide(D([F('male', .8, { age: 10, w: 50, h: 54, score: .7, headCovered: true, frameH: 640 })]), women).blur, false);
+  eq('borderline hijab woman in a video frame blurs when age is misread',
+    R.decide(D([F('male', .52, { age: 10, w: 50, h: 54, score: .7, headCovered: true, frameH: 640 })]), women).blur, true);
   eq('bearded man in a video frame stays clear',
     R.decide(D([F('male', .4, { age: 40, w: 64, h: 70, frameH: 720, bearded: true })]), women).blur, false);
   const portraitTiles = R.faceTiles(360, 640);
@@ -88,7 +100,7 @@
   eq('a tiny icon is not tiled', R.faceTiles(80, 80).length, 0);
   eq('a photo with a girl and a man blurs the whole image',
     R.decide(D([
-      F('female', .56, { age: 9, w: 25, h: 25, score: .75, clothedAdult: true, x: 100, y: 40 }),
+      F('female', .72, { age: 9, w: 25, h: 25, score: .75, clothedAdult: true, x: 100, y: 40 }),
       F('male', .9, { x: 220, y: 40, w: 30, h: 30 }),
     ]), women).regions.map((p) => p.full), [true]);
   eq('contain placement', R.fitBox(400, 200, 300, 300, 'contain'), { x: 0, y: 75, w: 300, h: 150 });

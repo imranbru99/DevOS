@@ -151,53 +151,97 @@ function sampleRegion(data, w, h, x, y, rw, rh) {
   const y0 = Math.max(0, Math.floor(y));
   const x1 = Math.min(w, Math.ceil(x + rw));
   const y1 = Math.min(h, Math.ceil(y + rh));
-  let n = 0, skin = 0, lum = 0, dark = 0;
+  let n = 0, skin = 0, broadSkin = 0, lum = 0, dark = 0, sat = 0;
+  let extreme = 0, mid = 0, rSum = 0, gSum = 0, bSum = 0;
   for (let py = y0; py < y1; py += 2) {
     for (let px = x0; px < x1; px += 2) {
       const i = (py * w + px) * 4;
       const r = data[i], g = data[i + 1], b = data[i + 2];
       const L = lumOf(r, g, b);
+      const s = Math.max(r, g, b) - Math.min(r, g, b);
       n++;
       lum += L;
+      sat += s;
+      rSum += r; gSum += g; bSum += b;
       if (ycbcrSkin(r, g, b)) skin++;
-      else if (L < 52) dark++;
+      if (isSkinPixel(r, g, b)) broadSkin++;
+      if (L < 52) dark++;
+      if (L < 32 || L > 224) extreme++;
+      else if (L >= 55 && L <= 200) mid++;
     }
   }
   if (!n) return null;
-  return { n, skin: skin / n, lum: lum / n, dark: dark / n };
+  return {
+    n,
+    skin: skin / n,
+    broadSkin: broadSkin / n,
+    lum: lum / n,
+    dark: dark / n,
+    sat: sat / n,
+    extreme: extreme / n,
+    mid: mid / n,
+    r: rSum / n,
+    g: gSum / n,
+    b: bSum / n,
+  };
+}
+
+function colorDist(a, b) {
+  if (!a || !b) return Infinity;
+  return Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
 }
 
 function describeAppearance(data, w, h, face) {
   const fw = Math.max(8, face.w), fh = Math.max(8, face.h);
-  const sideL = sampleRegion(data, w, h, face.x - fw * 0.95, face.y + fh * 0.1, fw * 0.7, fh * 0.75);
-  const sideR = sampleRegion(data, w, h, face.x + fw * 1.25, face.y + fh * 0.1, fw * 0.7, fh * 0.75);
-  const neck = sampleRegion(data, w, h, face.x + fw * 0.2, face.y + fh * 1.05, fw * 0.6, fh * 0.6);
-  const sides = [sideL, sideR].filter(Boolean);
-  const sideSkin = sides.length ? sides.reduce((a, s) => a + s.skin, 0) / sides.length : 1;
-  const neckSkin = neck ? neck.skin : 1;
-  // Hair or a hijab on both sides of the head still counts when the neck
-  // band is a light dress the skin test mistakes for skin.
-  const headCovered = (sideSkin < 0.35 && neckSkin < 0.45) || sideSkin < 0.12;
+  const center = sampleRegion(data, w, h, face.x + fw * 0.16, face.y + fh * 0.16, fw * 0.68, fh * 0.68);
+  const isGrayscale = !!(center && center.sat < 10);
+  // Text/quote graphics have bimodal near-black/near-white pixels with almost
+  // no photographic mid-tone shading inside the detected box.
+  const textLike = !!(center && center.n >= 16 && center.extreme > 0.80 && center.mid < 0.12);
+  // In a color image, a real human face contains human skin tones in its
+  // central oval; grey animals (e.g. elephants), foliage, and banners do not.
+  const nonSkinColor = !!(center && center.n >= 16 && !isGrayscale && center.broadSkin < 0.14);
 
   const cheekL = sampleRegion(data, w, h, face.x + fw * 0.08, face.y + fh * 0.35, fw * 0.28, fh * 0.28);
   const cheekR = sampleRegion(data, w, h, face.x + fw * 0.64, face.y + fh * 0.35, fw * 0.28, fh * 0.28);
-  const chin = sampleRegion(data, w, h, face.x + fw * 0.28, face.y + fh * 0.72, fw * 0.44, fh * 0.28);
+  const chin = sampleRegion(data, w, h, face.x + fw * 0.24, face.y + fh * 0.72, fw * 0.52, fh * 0.28);
   const cheeks = [cheekL, cheekR].filter(Boolean);
   const cheekSkin = cheeks.length ? cheeks.reduce((a, s) => a + s.skin, 0) / cheeks.length : 0;
   const cheekLum = cheeks.length ? cheeks.reduce((a, s) => a + s.lum, 0) / cheeks.length : 0;
-  const bearded = !!(chin && cheekSkin > 0.22 && chin.skin < 0.55 && chin.lum + 12 < cheekLum);
+  // Detect beards in both color footage and black-and-white/low-saturation video
+  // where ycbcrSkin returns 0.
+  const beardedColor = !!(chin && cheekSkin > 0.20 && chin.skin < 0.55 && chin.lum + 12 < cheekLum);
+  const beardedGray = !!(chin && isGrayscale && cheekLum > 42 && chin.lum + 16 < cheekLum && chin.dark > 0.35);
+  const bearded = beardedColor || beardedGray;
+
+  // A real headscarf/hijab wraps tightly right against BOTH sides of the face
+  // and across the neck in a consistent fabric color — never inferred from
+  // non-skin background next to a man's head or in grayscale footage.
+  const wrapL = sampleRegion(data, w, h, face.x - fw * 0.32, face.y + fh * 0.15, fw * 0.28, fh * 0.70);
+  const wrapR = sampleRegion(data, w, h, face.x + fw * 1.04, face.y + fh * 0.15, fw * 0.28, fh * 0.70);
+  const neck = sampleRegion(data, w, h, face.x + fw * 0.20, face.y + fh * 1.02, fw * 0.60, fh * 0.50);
+  const wrapConsistent = !!(
+    wrapL && wrapR && neck &&
+    wrapL.n >= 12 && wrapR.n >= 12 && neck.n >= 12 &&
+    wrapL.skin < 0.20 && wrapR.skin < 0.20 && neck.skin < 0.25 &&
+    colorDist(wrapL, wrapR) < 42 &&
+    colorDist(wrapL, neck) < 48 &&
+    colorDist(wrapR, neck) < 48 &&
+    Math.min(wrapL.lum, wrapR.lum, neck.lum) > 12
+  );
+  const headCovered = !isGrayscale && !nonSkinColor && !textLike && !bearded && wrapConsistent;
 
   const below = face.y + fh * 1.05;
   const columnH = fh * 5.5;
   const room = h - below;
   let clothedAdult = false;
-  if (room >= fh * 1.6) {
+  if (room >= fh * 1.6 && !textLike && !nonSkinColor) {
     const column = sampleRegion(data, w, h, face.x + fw / 2 - fw * 1.3, below, fw * 2.6, Math.min(columnH, room));
     // A sari, dress, or shirt counts even when the cloth is not dark.
-    // Bare skin under the face does not.
-    clothedAdult = !!(column && column.n >= 24 && column.skin < 0.45);
+    // Bare skin or flat binary text graphics do not.
+    clothedAdult = !!(column && column.n >= 24 && column.skin < 0.45 && !(column.extreme > 0.85 && column.mid < 0.10));
   }
-  return { headCovered, bearded, clothedAdult };
+  return { headCovered, bearded, clothedAdult, textLike, nonSkinColor, isGrayscale };
 }
 
 function clipBox(box, w, h) {
@@ -357,7 +401,7 @@ function withFrame(face, frame) {
 }
 
 async function facesFromTiny(img, frame) {
-  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.4 });
+  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.55 });
   const found = await faceapi.detectAllFaces(img, opts).withAgeAndGender();
   const faces = [];
   for (const f of found) {
@@ -374,6 +418,9 @@ async function facesFromTiny(img, frame) {
       headCovered: look.headCovered,
       bearded: look.bearded,
       clothedAdult: look.clothedAdult,
+      textLike: look.textLike,
+      nonSkinColor: look.nonSkinColor,
+      isGrayscale: look.isGrayscale,
     }, frame));
   }
   return faces;
@@ -388,7 +435,7 @@ async function detectWithPose(img, dataUrl) {
   if (faceMsg && faceMsg.ok) {
     for (const det of faceMsg.faces || []) {
       const box = clipBox(det.box || {}, frame.w, frame.h);
-      if (!box || det.score < 0.4) continue;
+      if (!box || det.score < 0.50) continue;
       rawFaces.push(Object.assign({ score: det.score }, box));
     }
   }
@@ -406,6 +453,9 @@ async function detectWithPose(img, dataUrl) {
       headCovered: look.headCovered,
       bearded: look.bearded,
       clothedAdult: look.clothedAdult,
+      textLike: look.textLike,
+      nonSkinColor: look.nonSkinColor,
+      isGrayscale: look.isGrayscale,
     });
   }
   if (!faces.length && useTinyFace) faces = await facesFromTiny(img, frame);
@@ -449,7 +499,7 @@ async function detectWithPose(img, dataUrl) {
 
 async function detectWithTinyFace(img) {
   const frame = pixelsOf(img);
-  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.4 });
+  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.55 });
   const found = await faceapi.detectAllFaces(img, opts).withAgeAndGender();
   const faces = [];
   for (const f of found) {
@@ -466,6 +516,9 @@ async function detectWithTinyFace(img) {
       headCovered: look.headCovered,
       bearded: look.bearded,
       clothedAdult: look.clothedAdult,
+      textLike: look.textLike,
+      nonSkinColor: look.nonSkinColor,
+      isGrayscale: look.isGrayscale,
     });
   }
   const people = faces.map((face, index) => {
@@ -500,7 +553,7 @@ async function detectFast(img, dataUrl) {
     if (faceMsg && faceMsg.ok) {
       for (const det of faceMsg.faces || []) {
         const box = clipBox(det.box || {}, frame.w, frame.h);
-        if (!box || det.score < 0.4) continue;
+        if (!box || det.score < 0.50) continue;
         raw.push(Object.assign({ score: det.score }, box));
       }
     }
@@ -518,6 +571,9 @@ async function detectFast(img, dataUrl) {
       headCovered: look.headCovered,
       bearded: look.bearded,
       clothedAdult: look.clothedAdult,
+      textLike: look.textLike,
+      nonSkinColor: look.nonSkinColor,
+      isGrayscale: look.isGrayscale,
     }, frame));
   }
   // Short-range detection misses faces in a full-body video frame. The tiny
