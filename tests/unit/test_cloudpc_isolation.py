@@ -29,8 +29,7 @@ def test_isolated_fallback_keeps_pwa_navigation_capturing(tmp_path,monkeypatch):
     assert '--class=chrome-windows.cloud.microsoft__-Default' in cmd
     assert any(PWA_NAV in arg for arg in cmd)
     assert not any('force-dark' in arg or 'no-sandbox' in arg for arg in cmd)
-    if sys.platform != 'win32':
-        assert (tmp_path/'devos/windows-app/chrome').stat().st_mode & 0o777 == 0o700
+    assert (tmp_path/'devos/windows-app/chrome').stat().st_mode & 0o777 == 0o700
 
 
 def test_installed_pwa_uses_app_id_not_plain_app_url(tmp_path,monkeypatch):
@@ -51,7 +50,6 @@ def test_installed_pwa_uses_app_id_not_plain_app_url(tmp_path,monkeypatch):
 
 def test_discover_app_id_from_chrome_preferences(tmp_path, monkeypatch):
     monkeypatch.setenv('HOME', str(tmp_path))
-    monkeypatch.setenv('USERPROFILE', str(tmp_path))
     monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / 'share'))
     chrome = tmp_path / '.config/google-chrome/Default'
     chrome.mkdir(parents=True)
@@ -91,58 +89,41 @@ def test_pwa_launch_preserves_registration_profile(tmp_path, monkeypatch):
     assert '--user-data-dir=/private/app data' in cmd
 
 
-def test_first_launch_only_opens_setup_in_the_dedicated_profile(tmp_path, monkeypatch):
+def test_uninstalled_app_opens_once_without_parallel_installer():
     import browser_launch as b
-
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    apps = tmp_path / "applications"
-    apps.mkdir()
-    (apps / f"chrome-{b.WINDOWS_APP_ID}-Default.desktop").write_text(
-        f"[Desktop Entry]\nName=Windows App\nExec=chrome --app-id={b.WINDOWS_APP_ID}\n"
-    )
-    with patch.object(b, "dedicated_browser", return_value=("chrome", "/vendor/chrome")), \
-         patch.object(b, "_notify"), patch.object(b, "_spawn") as spawn:
+    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'focus_existing_window', return_value=False), \
+         patch.object(b, 'discover_app_id', return_value=None), \
+         patch.object(b, 'open_via_devos_pwa') as installer, \
+         patch.object(b, '_portal_command', return_value=['/browser', '--app='+b.URL]), \
+         patch.object(b, '_spawn') as spawn:
         b.open_isolated()
-    command = spawn.call_args.args[0]
-    assert f'--user-data-dir={tmp_path / "devos/windows-app/chrome/session"}' in command
-    assert f"--profile-directory={b.WINDOWS_APP_PROFILE}" in command
-    assert command[-2:] == ["--new-window", b.URL]
-    assert not any(arg.startswith("--app-id=") for arg in command)
+    installer.assert_not_called()
+    spawn.assert_called_once_with(['/browser', '--app='+b.URL])
 
 
-def test_installed_app_stays_in_dedicated_profile_even_if_personal_chrome_is_open(tmp_path, monkeypatch):
+def test_saved_registration_uses_original_profile_without_opening_portal(tmp_path, monkeypatch):
     import browser_launch as b
 
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("DEVOS_WINDOWS_APP_ISOLATED", "1")
+    monkeypatch.setenv("DEVOS_WINDOWS_APP_ID", "b" * 32)
     monkeypatch.setenv("DEVOS_PWA_CHROME_FLAGS", "--disable-features=PwaNavigationCapturing")
-    data = tmp_path / "devos/windows-app/chrome/session"
-    (data / b.WINDOWS_APP_PROFILE / "Web Applications" / "Manifest Resources" / b.WINDOWS_APP_ID).mkdir(parents=True)
-    with patch.object(b, "dedicated_browser", return_value=("chrome", "/vendor/chrome")), \
-         patch.object(b, "_dedicated_browser_pid", return_value=234), \
-         patch.object(b, "focus_existing_window", return_value=False) as focus, patch.object(b, "_spawn") as spawn:
+    cfg = tmp_path / "config/devos"
+    cfg.mkdir(parents=True)
+    app_id = "ikpngljipehikgkhoejokmkciamanopi"
+    (cfg / "windows-app-pwa").write_text(f"{app_id}\nDefault\n", encoding="utf-8")
+    with patch.object(b, "browser_binary", return_value=("chrome", "/chrome")) as browser, \
+         patch.object(b, "focus_existing_window", return_value=False) as focus, \
+         patch.object(b, "_portal_command") as portal, patch.object(b, "_spawn") as spawn:
         b.open_isolated()
-
-    focus.assert_called_once_with(b.WINDOWS_APP_ID, browser_pid=234)
-    command = spawn.call_args.args[0]
-    assert command[0] == "/vendor/chrome"
-    assert f"--user-data-dir={data}" in command
-    assert f"--app-id={b.WINDOWS_APP_ID}" in command
-    assert any(b.PWA_NAV in arg for arg in command)
-    assert not any(arg.startswith("--disable-features=") or arg == b.URL for arg in command)
-
-
-def test_window_activation_ignores_personal_pwa_with_same_app_id(monkeypatch):
-    import browser_launch as b
-
-    monkeypatch.setattr(b.shutil, "which", lambda name: name if name == "wmctrl" else None)
-    listing = (
-        f"0x001 0 123 crx_{b.WINDOWS_APP_ID}.Google-chrome host Windows App\n"
-        f"0x002 0 234 crx_{b.WINDOWS_APP_ID}.Google-chrome host Windows App\n"
-    )
-    with patch.object(b.subprocess, "check_output", return_value=listing), \
-         patch.object(b.subprocess, "run", return_value=type("Result", (), {"returncode": 0})()) as activate:
-        assert b.focus_existing_window(b.WINDOWS_APP_ID, browser_pid=234)
-    assert activate.call_args.args[0] == ["wmctrl", "-ia", "0x002"]
+    browser.assert_called_once_with(pinned_chrome=True)
+    focus.assert_not_called()
+    portal.assert_not_called()
+    args = spawn.call_args.args[0]
+    assert "--profile-directory=Default" in args
+    assert f"--app-id={app_id}" in args
+    assert not any(arg.startswith(("--app=", "--user-data-dir=", "--disable-features=")) for arg in args)
 
 
 def test_rewritten_shortcut_still_launches_app_id(tmp_path, monkeypatch):
@@ -213,6 +194,12 @@ def test_regular_browser_tab_title_does_not_swallow_windows_app_launch(monkeypat
     with patch.object(b.subprocess, 'run') as activate:
         assert not b.focus_existing_window()
         activate.assert_not_called()
+    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'discover_app_id', return_value=None), \
+         patch.object(b, 'open_via_devos_pwa', return_value=False), \
+         patch.object(b, '_portal_command', return_value=['/browser', '--app='+b.URL]), \
+         patch.object(b, '_spawn') as spawn:
+        b.open_isolated()
+        spawn.assert_called_once_with(['/browser', '--app='+b.URL])
 
 
 def test_failed_window_activation_falls_through_instead_of_claiming_success(monkeypatch):
@@ -235,6 +222,12 @@ def test_facebook_with_inherited_windows_app_class_still_opens_the_app(monkeypat
     with patch.object(b.subprocess, 'run') as activate:
         assert not b.focus_existing_window()
         activate.assert_not_called()
+    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'discover_app_id', return_value=None), \
+         patch.object(b, 'open_via_devos_pwa', return_value=False), \
+         patch.object(b, '_portal_command', return_value=['/browser', '--app='+b.URL]), \
+         patch.object(b, '_spawn') as spawn:
+        b.open_isolated()
+        spawn.assert_called_once()
 
 
 def test_browser_role_is_rejected_even_if_title_says_windows_app(monkeypatch):
