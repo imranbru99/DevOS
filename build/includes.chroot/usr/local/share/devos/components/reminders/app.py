@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+import traceback
 
 HERE = Path(__file__).resolve().parent
 COMPONENTS_DIR = HERE.parent
@@ -21,68 +22,82 @@ import audio  # noqa: E402
 import daemon  # noqa: E402
 import store  # noqa: E402
 
-QUICK_MINUTES = (10, 15, 20, 30, 45, 60)
+QUICK_MINUTES = (5, 10, 15, 20, 30, 45, 60)
 
 STYLE = """
 QWidget#root {
-    background: #0b1220;
+    background: #080f1e;
     color: #ecf3ff;
     font-family: Inter, "Noto Sans", "Segoe UI", sans-serif;
     font-size: 10.5pt;
 }
-QLabel { background: transparent; color: #e2ecfb; }
+QLabel { background: transparent; color: #e4eeff; }
 QLabel#eyebrow {
     color: #38bdf8;
     font-size: 8.5pt;
     font-weight: 700;
-    letter-spacing: 1.4px;
+    letter-spacing: 1.6px;
 }
 QLabel#heading {
     color: #f8fbff;
     font-size: 22pt;
+    font-weight: 800;
+}
+QLabel#subtitle { color: #8ea4c4; font-size: 9.8pt; }
+QLabel#liveClock {
+    color: #f8fbff;
+    font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+    font-size: 13pt;
     font-weight: 700;
 }
-QLabel#subtitle { color: #94a8c4; font-size: 10pt; }
+QLabel#liveDate {
+    color: #8ea4c4;
+    font-size: 8.8pt;
+    font-weight: 500;
+}
 QLabel#sectionTitle {
-    color: #93c5fd;
-    font-size: 9pt;
+    color: #7dd3fc;
+    font-size: 8.8pt;
     font-weight: 700;
-    letter-spacing: 1px;
+    letter-spacing: 1.2px;
 }
 QLabel#badgeOk {
-    background: #0f293a;
+    background: #0a2933;
     color: #5eead4;
-    border: 1px solid #1e4b60;
-    border-radius: 12px;
+    border: 1px solid #165363;
+    border-radius: 11px;
     padding: 4px 11px;
-    font-size: 8.8pt;
-    font-weight: 600;
+    font-size: 8.5pt;
+    font-weight: 700;
 }
 QLabel#previewPill {
-    background: #10243d;
-    color: #7dd3fc;
-    border: 1px solid #1e4268;
+    background: #17253d;
+    color: #fde68a;
+    border: 1px solid #3c4d6b;
     border-radius: 10px;
     padding: 6px 12px;
-    font-weight: 600;
-    font-size: 9.5pt;
+    font-weight: 700;
+    font-size: 9.2pt;
 }
-QFrame#composerCard {
-    background: #111c2e;
-    border: 1px solid #243854;
-    border-radius: 18px;
+QFrame#heroCard {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #13213a, stop:1 #0e192d);
+    border: 1px solid #263d61;
+    border-top: 2px solid #38bdf8;
+    border-radius: 20px;
 }
-QFrame#itemCard {
-    background: #122036;
-    border: 1px solid #223654;
+QFrame#cardActive {
+    background: #101d33;
+    border: 1px solid #22385c;
+    border-left: 4px solid #38bdf8;
     border-radius: 14px;
 }
-QFrame#itemCard:hover {
+QFrame#cardActive:hover {
     border-color: #38bdf8;
+    background: #13233d;
 }
-QFrame#doneCard {
-    background: #0f1829;
-    border: 1px solid #1c2c44;
+QFrame#cardDone {
+    background: #0d1627;
+    border: 1px solid #1a2a44;
     border-radius: 12px;
 }
 QLabel#itemTitle {
@@ -91,194 +106,231 @@ QLabel#itemTitle {
     font-weight: 700;
 }
 QLabel#doneTitle {
-    color: #94a8c4;
-    font-size: 10.5pt;
+    color: #8fa5c4;
+    font-size: 10.2pt;
     font-weight: 600;
 }
 QLabel#itemMeta {
-    color: #93a7c4;
-    font-size: 9.2pt;
+    color: #8fa5c4;
+    font-size: 9pt;
 }
 QLabel#countdown {
     color: #38bdf8;
     font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
-    font-size: 15pt;
-    font-weight: 700;
+    font-size: 16pt;
+    font-weight: 800;
 }
 QLineEdit#titleInput {
-    background: #0c1526;
+    background: #091222;
     color: #f8fbff;
-    border: 1.5px solid #294161;
-    border-radius: 12px;
-    padding: 12px 14px;
+    border: 1.5px solid #2a4369;
+    border-radius: 13px;
+    padding: 13px 15px;
     font-size: 11.5pt;
     font-weight: 500;
 }
 QLineEdit#titleInput:focus {
-    border-color: #38bdf8;
-    background: #0d182b;
+    border: 2px solid #38bdf8;
+    background: #0a162a;
 }
 QSpinBox, QTimeEdit, QComboBox {
-    background: #0c1526;
+    background: #091222;
     color: #f8fbff;
-    border: 1px solid #294161;
+    border: 1px solid #2a4369;
     border-radius: 10px;
-    padding: 7px 10px;
+    padding: 7px 11px;
     font-weight: 600;
 }
 QSpinBox:focus, QTimeEdit:focus, QComboBox:focus {
     border-color: #38bdf8;
 }
-QPushButton {
-    background: #172740;
-    color: #e6f0ff;
-    border: 1px solid #2b4263;
+QPushButton#presetChip {
+    background: #13223b;
+    color: #c9dbf4;
+    border: 1px solid #263d61;
     border-radius: 10px;
-    padding: 8px 14px;
-    font-weight: 600;
+    padding: 7px 11px;
+    font-weight: 700;
 }
-QPushButton:hover {
-    background: #1f3454;
+QPushButton#presetChip:hover {
+    background: #1b3154;
     border-color: #38bdf8;
+    color: #ffffff;
 }
-QPushButton#chip {
-    background: #15243b;
-    color: #c7d8f0;
-    border: 1px solid #253b59;
-    border-radius: 10px;
-    padding: 7px 12px;
-    font-weight: 600;
-}
-QPushButton#chip:checked {
-    background: #0ea5e9;
-    color: #061321;
-    border-color: #7dd3fc;
+QPushButton#presetChip:checked {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #38bdf8, stop:1 #0284c7);
+    color: #051120;
+    border: 1px solid #bae6fd;
 }
 QPushButton#modeBtn {
-    background: #122036;
-    color: #9cb2ce;
-    border: 1px solid #243854;
+    background: #0e1a2f;
+    color: #93aac9;
+    border: 1px solid #233859;
     border-radius: 9px;
-    padding: 6px 12px;
+    padding: 6px 13px;
     font-weight: 600;
 }
 QPushButton#modeBtn:checked {
-    background: #1e3a5f;
+    background: #1a355b;
     color: #f0f9ff;
     border-color: #38bdf8;
 }
-QPushButton#primary {
-    background: #0ea5e9;
-    color: #061321;
+QPushButton#primaryBtn {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0ea5e9, stop:1 #2563eb);
+    color: #ffffff;
     border: 1px solid #7dd3fc;
     border-radius: 12px;
     padding: 11px 22px;
-    font-size: 11pt;
+    font-size: 10.8pt;
     font-weight: 700;
 }
-QPushButton#primary:hover {
-    background: #38bdf8;
+QPushButton#primaryBtn:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #38bdf8, stop:1 #3b82f6);
 }
-QPushButton#subtle {
-    background: transparent;
-    color: #94a8c4;
-    border: 1px solid #22344f;
-    border-radius: 8px;
-    padding: 5px 10px;
-    font-size: 9pt;
+QPushButton#pillBtn {
+    background: #13223a;
+    color: #c5d7f2;
+    border: 1px solid #273e62;
+    border-radius: 9px;
+    padding: 6px 12px;
+    font-size: 9.2pt;
+    font-weight: 600;
 }
-QPushButton#subtle:hover {
-    color: #f8fbff;
+QPushButton#pillBtn:hover {
+    color: #ffffff;
     border-color: #38bdf8;
-    background: #16263d;
+    background: #1b3152;
 }
-QPushButton#danger {
-    background: transparent;
+QPushButton#dangerBtn {
+    background: #1f1422;
     color: #fca5a5;
-    border: 1px solid #4c2230;
-    border-radius: 8px;
-    padding: 5px 10px;
-    font-size: 9pt;
+    border: 1px solid #522536;
+    border-radius: 9px;
+    padding: 6px 11px;
+    font-size: 9.2pt;
+    font-weight: 600;
 }
-QPushButton#danger:hover {
-    background: #3d1825;
+QPushButton#dangerBtn:hover {
+    background: #3f1828;
     border-color: #f87171;
+    color: #ffffff;
 }
 QProgressBar {
-    background: #0c1526;
+    background: #091222;
     border: none;
     border-radius: 3px;
-    max-height: 5px;
-    min-height: 5px;
+    max-height: 6px;
+    min-height: 6px;
 }
 QProgressBar::chunk {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0284c7, stop:1 #38bdf8);
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0284c7, stop:0.65 #38bdf8, stop:1 #fbbf24);
     border-radius: 3px;
 }
 QScrollArea { background: transparent; border: none; }
-QCheckBox { color: #d6e4f7; spacing: 8px; font-weight: 500; }
+QCheckBox { color: #d8e7fb; spacing: 8px; font-weight: 600; }
 """
 
 ALERT_STYLE = """
-QWidget#alertRoot {
-    background: #0d1729;
+QFrame#alertRoot {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #132341, stop:1 #0a1426);
     color: #f8fbff;
     border: 2px solid #38bdf8;
-    border-radius: 20px;
+    border-top: 4px solid #fbbf24;
+    border-radius: 22px;
     font-family: Inter, "Noto Sans", "Segoe UI", sans-serif;
 }
 QLabel { background: transparent; color: #eaf2ff; }
 QLabel#alertEyebrow {
-    color: #38bdf8;
+    color: #fde68a;
     font-size: 9pt;
-    font-weight: 700;
+    font-weight: 800;
     letter-spacing: 1.5px;
 }
 QLabel#alertTitle {
     color: #ffffff;
     font-size: 18pt;
-    font-weight: 700;
+    font-weight: 800;
 }
 QLabel#alertStatus {
-    color: #93c5fd;
+    color: #7dd3fc;
     font-size: 9.5pt;
     font-weight: 600;
 }
-QLabel#bellBadge {
-    background: #0c3352;
-    color: #38bdf8;
-    border: 1.5px solid #38bdf8;
-    border-radius: 22px;
-    font-size: 18pt;
-    font-weight: 700;
-}
-QPushButton {
-    background: #172943;
+QPushButton#alertAction {
+    background: #162947;
     color: #e2ecfb;
-    border: 1px solid #2b4466;
+    border: 1px solid #2b456d;
     border-radius: 10px;
     padding: 9px 14px;
     font-weight: 600;
 }
-QPushButton:hover {
-    background: #213a5e;
+QPushButton#alertAction:hover {
+    background: #203b63;
     border-color: #38bdf8;
+    color: #ffffff;
 }
-QPushButton#dismiss {
-    background: #0ea5e9;
-    color: #061321;
+QPushButton#alertDismiss {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0ea5e9, stop:1 #2563eb);
+    color: #ffffff;
     border: 1px solid #7dd3fc;
     border-radius: 11px;
-    padding: 10px 20px;
+    padding: 10px 22px;
     font-size: 10.5pt;
     font-weight: 700;
 }
-QPushButton#dismiss:hover { background: #38bdf8; }
+QPushButton#alertDismiss:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #38bdf8, stop:1 #3b82f6);
+}
 """
 
 
+def _qt_modules():
+    """Load PyQt5 (primary on DevOS) or PyQt6 seamlessly, with optional QtNetwork."""
+    try:
+        from PyQt5 import QtCore, QtGui, QtWidgets
+        try:
+            from PyQt5 import QtNetwork
+        except ImportError:
+            QtNetwork = None
+        return QtCore, QtGui, QtWidgets, QtNetwork, 5
+    except ImportError:
+        from PyQt6 import QtCore, QtGui, QtWidgets  # type: ignore
+        try:
+            from PyQt6 import QtNetwork  # type: ignore
+        except ImportError:
+            QtNetwork = None
+        return QtCore, QtGui, QtWidgets, QtNetwork, 6
+
+
+def _log_error(context: str, exc: BaseException) -> Path:
+    state = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state")) / "devos"
+    state.mkdir(parents=True, exist_ok=True)
+    log_file = state / "reminders.log"
+    with open(log_file, "a", encoding="utf-8") as fh:
+        fh.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] {context}: {exc}\n")
+        traceback.print_exc(file=fh)
+    return log_file
+
+
+def _find_icon_file() -> Path | None:
+    for root in (
+        Path("/usr/share/icons/hicolor"),
+        Path.home() / ".local/share/icons/hicolor",
+        HERE.parent.parent / "build/includes.chroot/usr/share/icons/hicolor",
+    ):
+        for rel in (
+            "256x256/apps/devos-reminders.png",
+            "128x128/apps/devos-reminders.png",
+            "48x48/apps/devos-reminders.png",
+            "scalable/apps/devos-reminders.svg",
+        ):
+            cand = root / rel
+            if cand.is_file():
+                return cand
+    return None
+
+
 def _ensure_background_service() -> bool:
-    """Start the user reminder daemon if systemd is available."""
     if not shutil.which("systemctl"):
         return False
     try:
@@ -314,96 +366,114 @@ def _compute_exact_due(hour: int, minute: int, now: float | None = None) -> floa
 
 
 def _init_qt_app():
-    from PyQt5 import QtGui, QtWidgets
+    QtCore, QtGui, QtWidgets, _QtNetwork, qt_ver = _qt_modules()
     try:
-        from app_identity import apply as apply_identity, prepare, resolve_icon
+        from app_identity import apply as apply_identity, prepare
         prepare("devos-reminders")
     except Exception:
         apply_identity = None
-        resolve_icon = None
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
     app.setApplicationName("devos-reminders")
     app.setApplicationDisplayName("Reminders • DevOS")
-    app.setDesktopFileName("devos-reminders")
+    try:
+        app.setDesktopFileName("devos-reminders")
+    except Exception:
+        pass
     if apply_identity is not None:
         try:
             apply_identity(app, "devos-reminders")
         except Exception:
             pass
-    if resolve_icon is not None:
+    icon_file = _find_icon_file()
+    if icon_file is not None:
+        icon = QtGui.QIcon(str(icon_file))
+        if not icon.isNull():
+            app.setWindowIcon(icon)
+    if qt_ver == 5:
         try:
-            icon = resolve_icon("devos-reminders")
-            if not icon.isNull():
-                app.setWindowIcon(icon)
+            from devos_appearance import install as install_appearance
+            install_appearance(app)
         except Exception:
             pass
-    try:
-        from devos_appearance import install as install_appearance
-        install_appearance(app)
-    except Exception:
-        pass
     return app
 
 
 def _run_alert_popup(reminder_id: str, store_file: str | None = None) -> int:
-    from PyQt5 import QtCore, QtGui, QtWidgets
+    QtCore, QtGui, QtWidgets, _QtNetwork, qt_ver = _qt_modules()
 
     item = store.get_reminder(reminder_id, path=store_file)
     if item is None:
         return 0
 
     app = _init_qt_app()
+    win_flags = (
+        QtCore.Qt.WindowType.Window
+        | QtCore.Qt.WindowType.FramelessWindowHint
+        | QtCore.Qt.WindowType.WindowStaysOnTopHint
+        | QtCore.Qt.WindowType.Tool
+        if qt_ver == 6
+        else QtCore.Qt.Window
+        | QtCore.Qt.FramelessWindowHint
+        | QtCore.Qt.WindowStaysOnTopHint
+        | QtCore.Qt.Tool
+    )
+    wa_translucent = QtCore.Qt.WidgetAttribute.WA_TranslucentBackground if qt_ver == 6 else QtCore.Qt.WA_TranslucentBackground
+    align_center = QtCore.Qt.AlignmentFlag.AlignCenter if qt_ver == 6 else QtCore.Qt.AlignCenter
+    key_esc = QtCore.Qt.Key.Key_Escape if qt_ver == 6 else QtCore.Qt.Key_Escape
+    key_ret = QtCore.Qt.Key.Key_Return if qt_ver == 6 else QtCore.Qt.Key_Return
+    key_ent = QtCore.Qt.Key.Key_Enter if qt_ver == 6 else QtCore.Qt.Key_Enter
+    smooth_tf = QtCore.Qt.TransformationMode.SmoothTransformation if qt_ver == 6 else QtCore.Qt.SmoothTransformation
+    keep_ar = QtCore.Qt.AspectRatioMode.KeepAspectRatio if qt_ver == 6 else QtCore.Qt.KeepAspectRatio
 
     class AlertPopup(QtWidgets.QWidget):
         audio_done = QtCore.pyqtSignal()
 
         def __init__(self, reminder: store.ReminderItem):
-            super().__init__(
-                None,
-                QtCore.Qt.Window
-                | QtCore.Qt.FramelessWindowHint
-                | QtCore.Qt.WindowStaysOnTopHint
-                | QtCore.Qt.Tool,
-            )
+            super().__init__(None, win_flags)
             self.reminder = reminder
-            self.setAttribute(QtCore.Qt.WA_TranslucentBackground, True)
+            self.setAttribute(wa_translucent, True)
             self.setWindowTitle(f"Reminder — {reminder.title}")
-            self.setFixedWidth(460)
+            self.setFixedWidth(480)
 
             outer = QtWidgets.QVBoxLayout(self)
-            outer.setContentsMargins(10, 10, 10, 10)
+            outer.setContentsMargins(12, 12, 12, 12)
 
             card = QtWidgets.QFrame()
             card.setObjectName("alertRoot")
             card.setStyleSheet(ALERT_STYLE)
             shadow = QtWidgets.QGraphicsDropShadowEffect(card)
-            shadow.setBlurRadius(28)
-            shadow.setOffset(0, 8)
-            shadow.setColor(QtGui.QColor(0, 0, 0, 175))
+            shadow.setBlurRadius(32)
+            shadow.setOffset(0, 10)
+            shadow.setColor(QtGui.QColor(0, 0, 0, 190))
             card.setGraphicsEffect(shadow)
             outer.addWidget(card)
 
             layout = QtWidgets.QVBoxLayout(card)
-            layout.setContentsMargins(24, 22, 24, 20)
-            layout.setSpacing(14)
+            layout.setContentsMargins(24, 22, 24, 22)
+            layout.setSpacing(15)
 
             top = QtWidgets.QHBoxLayout()
             top.setSpacing(14)
-            badge = QtWidgets.QLabel("🔔")
-            badge.setObjectName("bellBadge")
-            badge.setFixedSize(44, 44)
-            badge.setAlignment(QtCore.Qt.AlignCenter)
-            top.addWidget(badge)
+            icon_lbl = QtWidgets.QLabel()
+            icon_lbl.setFixedSize(48, 48)
+            icon_lbl.setAlignment(align_center)
+            icon_path = _find_icon_file()
+            if icon_path is not None:
+                pm = QtGui.QPixmap(str(icon_path)).scaled(48, 48, keep_ar, smooth_tf)
+                icon_lbl.setPixmap(pm)
+            else:
+                icon_lbl.setText("🔔")
+            top.addWidget(icon_lbl)
 
             head = QtWidgets.QVBoxLayout()
-            head.setSpacing(2)
+            head.setSpacing(3)
             eyebrow = QtWidgets.QLabel(f"REMINDER  •  {_format_clock(reminder.due_at)}")
             eyebrow.setObjectName("alertEyebrow")
             head.addWidget(eyebrow)
+            sound_name = audio.SOUND_LABELS.get(reminder.sound, "Celestial Chime")
             self.status_lbl = QtWidgets.QLabel(
-                f"Playing {audio.SOUND_LABELS.get(reminder.sound, 'Aurora Chime')} & speaking title…"
-                if reminder.speak else f"Playing {audio.SOUND_LABELS.get(reminder.sound, 'Aurora Chime')}…"
+                f"Playing {sound_name} & speaking title…" if reminder.speak else f"Playing {sound_name}…"
             )
             self.status_lbl.setObjectName("alertStatus")
             head.addWidget(self.status_lbl)
@@ -417,19 +487,20 @@ def _run_alert_popup(reminder_id: str, store_file: str | None = None) -> int:
 
             actions = QtWidgets.QHBoxLayout()
             actions.setSpacing(8)
-            snooze5 = QtWidgets.QPushButton("Snooze 5m")
-            snooze5.clicked.connect(lambda: self._snooze(5))
-            snooze10 = QtWidgets.QPushButton("Snooze 10m")
-            snooze10.clicked.connect(lambda: self._snooze(10))
-            replay = QtWidgets.QPushButton("Replay")
-            replay.clicked.connect(self._play)
-            dismiss = QtWidgets.QPushButton("Dismiss")
-            dismiss.setObjectName("dismiss")
-            dismiss.setDefault(True)
-            dismiss.clicked.connect(self._dismiss)
-            for btn in (snooze5, snooze10, replay):
+            for label, fn in (
+                ("Snooze 5m", lambda: self._snooze(5)),
+                ("Snooze 10m", lambda: self._snooze(10)),
+                ("Replay", self._play),
+            ):
+                btn = QtWidgets.QPushButton(label)
+                btn.setObjectName("alertAction")
+                btn.clicked.connect(fn)
                 actions.addWidget(btn)
             actions.addStretch()
+            dismiss = QtWidgets.QPushButton("Dismiss")
+            dismiss.setObjectName("alertDismiss")
+            dismiss.setDefault(True)
+            dismiss.clicked.connect(self._dismiss)
             actions.addWidget(dismiss)
             layout.addLayout(actions)
 
@@ -447,9 +518,9 @@ def _run_alert_popup(reminder_id: str, store_file: str | None = None) -> int:
                 self.move(max(geo.left() + 12, x), max(geo.top() + 12, y))
 
         def _play(self):
+            sound_name = audio.SOUND_LABELS.get(self.reminder.sound, "Celestial Chime")
             self.status_lbl.setText(
-                f"Speaking reminder ({audio.SOUND_LABELS.get(self.reminder.sound, 'Aurora Chime')})…"
-                if self.reminder.speak else "Playing chime…"
+                f"Speaking reminder ({sound_name})…" if self.reminder.speak else f"Playing {sound_name}…"
             )
             audio.play_alert_async(
                 self.reminder.title,
@@ -472,7 +543,7 @@ def _run_alert_popup(reminder_id: str, store_file: str | None = None) -> int:
             self.close()
 
         def keyPressEvent(self, event):
-            if event.key() in (QtCore.Qt.Key_Escape, QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter):
+            if event.key() in (key_esc, key_ret, key_ent):
                 self._dismiss()
                 return
             super().keyPressEvent(event)
@@ -485,30 +556,40 @@ def _run_alert_popup(reminder_id: str, store_file: str | None = None) -> int:
     popup.show()
     popup.raise_()
     popup.activateWindow()
-    return app.exec_()
+    return app.exec() if qt_ver == 6 else app.exec_()
 
 
 def _run_manager_gui(store_file: str | None = None) -> int:
-    from PyQt5 import QtCore, QtGui, QtNetwork, QtWidgets
-
+    QtCore, QtGui, QtWidgets, QtNetwork, qt_ver = _qt_modules()
     app = _init_qt_app()
 
-    # Single-instance check: raise existing Reminders window if already open.
-    uid = os.getuid() if hasattr(os, "getuid") else os.getpid()
-    server_name = f"devos-reminders-{uid}"
-    sock = QtNetwork.QLocalSocket()
-    sock.connectToServer(server_name)
-    if sock.waitForConnected(250):
-        sock.write(b"show")
-        sock.flush()
-        sock.waitForBytesWritten(250)
-        return 0
-    QtNetwork.QLocalServer.removeServer(server_name)
-    server = QtNetwork.QLocalServer(app)
-    server.setSocketOptions(QtNetwork.QLocalServer.UserAccessOption)
-    server.listen(server_name)
+    # Optional single-instance IPC (gracefully skipped if QtNetwork is unavailable).
+    server = None
+    if QtNetwork is not None:
+        try:
+            uid = os.getuid() if hasattr(os, "getuid") else os.getpid()
+            server_name = f"devos-reminders-{uid}"
+            sock = QtNetwork.QLocalSocket()
+            sock.connectToServer(server_name)
+            if sock.waitForConnected(200):
+                sock.write(b"show")
+                sock.flush()
+                sock.waitForBytesWritten(200)
+                return 0
+            QtNetwork.QLocalServer.removeServer(server_name)
+            server = QtNetwork.QLocalServer(app)
+            if hasattr(QtNetwork.QLocalServer, "UserAccessOption"):
+                server.setSocketOptions(QtNetwork.QLocalServer.UserAccessOption)
+            server.listen(server_name)
+        except Exception:
+            server = None
 
     daemon_ready = _ensure_background_service()
+    align_right = QtCore.Qt.AlignmentFlag.AlignRight if qt_ver == 6 else QtCore.Qt.AlignRight
+    align_vcenter = QtCore.Qt.AlignmentFlag.AlignVCenter if qt_ver == 6 else QtCore.Qt.AlignVCenter
+    align_center = QtCore.Qt.AlignmentFlag.AlignCenter if qt_ver == 6 else QtCore.Qt.AlignCenter
+    smooth_tf = QtCore.Qt.TransformationMode.SmoothTransformation if qt_ver == 6 else QtCore.Qt.SmoothTransformation
+    keep_ar = QtCore.Qt.AspectRatioMode.KeepAspectRatio if qt_ver == 6 else QtCore.Qt.KeepAspectRatio
 
     class RemindersWindow(QtWidgets.QWidget):
         def __init__(self):
@@ -516,44 +597,64 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             self.setObjectName("root")
             self.setStyleSheet(STYLE)
             self.setWindowTitle("Reminders — DevOS")
-            self.setMinimumSize(620, 680)
-            self.resize(680, 760)
+            self.setMinimumSize(640, 680)
+            self.resize(700, 770)
             self.prefs = store.load_prefs()
-            self.mode = "after"  # after | exact
+            self.mode = "after"
             self.selected_minutes = 15
             self._daemon_active = daemon_ready
             self._last_structure = None
-            self._live_rows: list[tuple[store.ReminderItem, QtWidgets.QLabel, QtWidgets.QProgressBar]] = []
+            self._live_rows = []
 
             root = QtWidgets.QVBoxLayout(self)
-            root.setContentsMargins(28, 24, 28, 24)
+            root.setContentsMargins(28, 22, 28, 22)
             root.setSpacing(18)
 
-            # Header
+            # Premium header with app icon + live digital clock + service status
             header = QtWidgets.QHBoxLayout()
+            header.setSpacing(14)
+
+            icon_box = QtWidgets.QLabel()
+            icon_box.setFixedSize(52, 52)
+            icon_box.setAlignment(align_center)
+            icon_path = _find_icon_file()
+            if icon_path is not None:
+                icon_box.setPixmap(QtGui.QPixmap(str(icon_path)).scaled(52, 52, keep_ar, smooth_tf))
+            else:
+                icon_box.setText("🔔")
+            header.addWidget(icon_box)
+
             title_col = QtWidgets.QVBoxLayout()
-            title_col.setSpacing(2)
+            title_col.setSpacing(1)
             eyebrow = QtWidgets.QLabel("DEVOS  /  SMART ALERTS")
             eyebrow.setObjectName("eyebrow")
             heading = QtWidgets.QLabel("Reminders")
             heading.setObjectName("heading")
-            subtitle = QtWidgets.QLabel("Enter a title and time — we alert you with chime and voice.")
-            subtitle.setObjectName("subtitle")
             title_col.addWidget(eyebrow)
             title_col.addWidget(heading)
-            title_col.addWidget(subtitle)
             header.addLayout(title_col, 1)
 
+            right_col = QtWidgets.QVBoxLayout()
+            right_col.setSpacing(3)
+            self.clock_lbl = QtWidgets.QLabel("")
+            self.clock_lbl.setObjectName("liveClock")
+            self.clock_lbl.setAlignment(align_right)
+            self.date_lbl = QtWidgets.QLabel("")
+            self.date_lbl.setObjectName("liveDate")
+            self.date_lbl.setAlignment(align_right)
             status_badge = QtWidgets.QLabel(
-                "● Background alerts active" if self._daemon_active else "● App timer active"
+                "● Background alerts active" if self._daemon_active else "● Live timer active"
             )
             status_badge.setObjectName("badgeOk")
-            header.addWidget(status_badge, alignment=QtCore.Qt.AlignTop)
+            right_col.addWidget(self.clock_lbl)
+            right_col.addWidget(self.date_lbl)
+            right_col.addWidget(status_badge, alignment=align_right)
+            header.addLayout(right_col)
             root.addLayout(header)
 
-            # Composer Card
+            # Hero Quick-Create Card
             card = QtWidgets.QFrame()
-            card.setObjectName("composerCard")
+            card.setObjectName("heroCard")
             c_lay = QtWidgets.QVBoxLayout(card)
             c_lay.setContentsMargins(22, 20, 22, 20)
             c_lay.setSpacing(14)
@@ -565,7 +666,6 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             self.title_input.returnPressed.connect(self.create_reminder)
             c_lay.addWidget(self.title_input)
 
-            # Mode toggle + preview
             mode_row = QtWidgets.QHBoxLayout()
             mode_row.setSpacing(8)
             self.after_btn = QtWidgets.QPushButton("After minutes")
@@ -585,18 +685,19 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             mode_row.addWidget(self.preview_lbl)
             c_lay.addLayout(mode_row)
 
-            # Quick presets (10 - 60 min) + custom spinner
+            # Quick presets (5–60m) + custom spinner
             self.after_box = QtWidgets.QWidget()
+            self.after_box.setStyleSheet("background: transparent;")
             after_lay = QtWidgets.QHBoxLayout(self.after_box)
             after_lay.setContentsMargins(0, 0, 0, 0)
-            after_lay.setSpacing(8)
-            self.preset_buttons: dict[int, QtWidgets.QPushButton] = {}
+            after_lay.setSpacing(7)
+            self.preset_buttons = {}
             for mins in QUICK_MINUTES:
                 btn = QtWidgets.QPushButton(f"{mins}m")
-                btn.setObjectName("chip")
+                btn.setObjectName("presetChip")
                 btn.setCheckable(True)
                 btn.setChecked(mins == self.selected_minutes)
-                btn.clicked.connect(lambda _checked=False, m=mins: self._pick_preset(m))
+                btn.clicked.connect(lambda _c=False, m=mins: self._pick_preset(m))
                 self.preset_buttons[mins] = btn
                 after_lay.addWidget(btn)
             after_lay.addStretch()
@@ -604,30 +705,30 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             self.min_spin.setRange(1, 1440)
             self.min_spin.setValue(self.selected_minutes)
             self.min_spin.setSuffix(" min")
-            self.min_spin.setFixedWidth(112)
+            self.min_spin.setFixedWidth(108)
             self.min_spin.valueChanged.connect(self._on_spin_changed)
             after_lay.addWidget(self.min_spin)
             c_lay.addWidget(self.after_box)
 
-            # Exact time row (hidden until toggled)
+            # Exact time row
             self.exact_box = QtWidgets.QWidget()
+            self.exact_box.setStyleSheet("background: transparent;")
             exact_lay = QtWidgets.QHBoxLayout(self.exact_box)
             exact_lay.setContentsMargins(0, 0, 0, 0)
             exact_lay.setSpacing(10)
-            exact_lbl = QtWidgets.QLabel("Alert at:")
+            exact_lay.addWidget(QtWidgets.QLabel("Alert at:"))
             self.time_edit = QtWidgets.QTimeEdit()
             default_dt = datetime.now() + timedelta(minutes=15)
             self.time_edit.setTime(QtCore.QTime(default_dt.hour, default_dt.minute))
             self.time_edit.setDisplayFormat("hh:mm AP")
-            self.time_edit.setFixedWidth(140)
+            self.time_edit.setFixedWidth(144)
             self.time_edit.timeChanged.connect(lambda _t: self._update_preview())
-            exact_lay.addWidget(exact_lbl)
             exact_lay.addWidget(self.time_edit)
             exact_lay.addStretch()
             self.exact_box.setVisible(False)
             c_lay.addWidget(self.exact_box)
 
-            # Sound + Voice + Submit row
+            # Audio + Voice + Set button
             bottom = QtWidgets.QHBoxLayout()
             bottom.setSpacing(10)
             self.sound_combo = QtWidgets.QComboBox()
@@ -644,14 +745,14 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             self.speak_chk.toggled.connect(self._save_prefs)
             bottom.addWidget(self.speak_chk)
 
-            test_btn = QtWidgets.QPushButton("Test Voice")
-            test_btn.setObjectName("subtle")
+            test_btn = QtWidgets.QPushButton("▶ Preview")
+            test_btn.setObjectName("pillBtn")
             test_btn.clicked.connect(self._test_audio)
             bottom.addWidget(test_btn)
 
             bottom.addStretch()
             self.add_btn = QtWidgets.QPushButton("+ Set Reminder")
-            self.add_btn.setObjectName("primary")
+            self.add_btn.setObjectName("primaryBtn")
             self.add_btn.clicked.connect(self.create_reminder)
             bottom.addWidget(self.add_btn)
             c_lay.addLayout(bottom)
@@ -662,20 +763,19 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             c_lay.addWidget(self.feedback_lbl)
             root.addWidget(card)
 
-            # Active list header
+            # Upcoming header
             list_head = QtWidgets.QHBoxLayout()
             self.active_hdr = QtWidgets.QLabel("UPCOMING REMINDERS")
             self.active_hdr.setObjectName("sectionTitle")
             list_head.addWidget(self.active_hdr)
             list_head.addStretch()
             self.clear_btn = QtWidgets.QPushButton("Clear Completed")
-            self.clear_btn.setObjectName("subtle")
+            self.clear_btn.setObjectName("pillBtn")
             self.clear_btn.clicked.connect(self._clear_done)
             self.clear_btn.setVisible(False)
             list_head.addWidget(self.clear_btn)
             root.addLayout(list_head)
 
-            # Scrollable list container
             scroll = QtWidgets.QScrollArea()
             scroll.setWidgetResizable(True)
             self.list_host = QtWidgets.QWidget()
@@ -687,14 +787,19 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             scroll.setWidget(self.list_host)
             root.addWidget(scroll, 1)
 
-            # 1-second UI tick (also acts as in-app fallback if systemd user daemon isn't running)
             self.tick_timer = QtCore.QTimer(self)
             self.tick_timer.timeout.connect(self._on_tick)
             self.tick_timer.start(1000)
 
+            self._update_clock()
             self._update_preview()
             self._refresh_list(force=True)
             self.title_input.setFocus()
+
+        def _update_clock(self):
+            now_lt = time.localtime()
+            self.clock_lbl.setText(time.strftime("%I:%M:%S %p", now_lt).lstrip("0"))
+            self.date_lbl.setText(time.strftime("%a, %b %d", now_lt))
 
         def _set_mode(self, mode: str):
             self.mode = mode
@@ -782,6 +887,7 @@ def _run_manager_gui(store_file: str | None = None) -> int:
             self.title_input.setFocus()
 
         def _on_tick(self):
+            self._update_clock()
             self._update_preview()
             if not self._daemon_active:
                 daemon.poll_once(path=store_file)
@@ -837,12 +943,14 @@ def _run_manager_gui(store_file: str | None = None) -> int:
 
             if not pending and not completed:
                 empty = QtWidgets.QFrame()
-                empty.setObjectName("doneCard")
+                empty.setObjectName("cardDone")
                 e_lay = QtWidgets.QVBoxLayout(empty)
-                e_lay.setContentsMargins(20, 26, 20, 26)
-                lbl = QtWidgets.QLabel("No active reminders yet.\nType a title above, pick 10–60 minutes, and press Enter.")
+                e_lay.setContentsMargins(20, 30, 20, 30)
+                lbl = QtWidgets.QLabel(
+                    "No active reminders yet.\nType a title above, pick 10–60 minutes, and press Enter."
+                )
                 lbl.setObjectName("subtitle")
-                lbl.setAlignment(QtCore.Qt.AlignCenter)
+                lbl.setAlignment(align_center)
                 e_lay.addWidget(lbl)
                 self.list_layout.addWidget(empty)
                 self.list_layout.addStretch()
@@ -850,18 +958,18 @@ def _run_manager_gui(store_file: str | None = None) -> int:
 
             for item in pending:
                 card = QtWidgets.QFrame()
-                card.setObjectName("itemCard")
+                card.setObjectName("cardActive")
                 lay = QtWidgets.QVBoxLayout(card)
                 lay.setContentsMargins(18, 14, 18, 14)
                 lay.setSpacing(8)
 
                 top = QtWidgets.QHBoxLayout()
                 info = QtWidgets.QVBoxLayout()
-                info.setSpacing(2)
+                info.setSpacing(3)
                 t_lbl = QtWidgets.QLabel(item.title)
                 t_lbl.setObjectName("itemTitle")
                 t_lbl.setWordWrap(True)
-                sound_name = audio.SOUND_LABELS.get(item.sound, "Aurora Chime")
+                sound_name = audio.SOUND_LABELS.get(item.sound, "Celestial Chime")
                 voice_tag = "Voice + " if item.speak else ""
                 meta = QtWidgets.QLabel(f"At {_format_clock(item.due_at)}  •  {voice_tag}{sound_name}")
                 meta.setObjectName("itemMeta")
@@ -872,7 +980,7 @@ def _run_manager_gui(store_file: str | None = None) -> int:
                 remaining = max(0.0, item.due_at - now)
                 cd = QtWidgets.QLabel(store.format_remaining(remaining))
                 cd.setObjectName("countdown")
-                top.addWidget(cd, alignment=QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+                top.addWidget(cd, alignment=align_right | align_vcenter)
                 lay.addLayout(top)
 
                 total_span = max(1.0, item.due_at - item.created_at)
@@ -887,13 +995,19 @@ def _run_manager_gui(store_file: str | None = None) -> int:
                 btns = QtWidgets.QHBoxLayout()
                 btns.setSpacing(8)
                 plus10 = QtWidgets.QPushButton("+10m")
-                plus10.setObjectName("subtle")
-                plus10.clicked.connect(lambda _c=False, r=item: self._snooze_item(r.id, max(1, int((max(0, r.due_at - time.time()) / 60.0) + 10))))
-                preview = QtWidgets.QPushButton("Play")
-                preview.setObjectName("subtle")
-                preview.clicked.connect(lambda _c=False, r=item: audio.play_alert_async(r.title, sound=r.sound, speak=r.speak))
+                plus10.setObjectName("pillBtn")
+                plus10.clicked.connect(
+                    lambda _c=False, r=item: self._snooze_item(
+                        r.id, max(1, int((max(0, r.due_at - time.time()) / 60.0) + 10))
+                    )
+                )
+                preview = QtWidgets.QPushButton("▶ Play")
+                preview.setObjectName("pillBtn")
+                preview.clicked.connect(
+                    lambda _c=False, r=item: audio.play_alert_async(r.title, sound=r.sound, speak=r.speak)
+                )
                 delete = QtWidgets.QPushButton("Remove")
-                delete.setObjectName("danger")
+                delete.setObjectName("dangerBtn")
                 delete.clicked.connect(lambda _c=False, rid=item.id: self._delete_item(rid))
                 btns.addStretch()
                 btns.addWidget(plus10)
@@ -908,7 +1022,7 @@ def _run_manager_gui(store_file: str | None = None) -> int:
                 self.list_layout.addWidget(done_hdr)
                 for item in completed[:8]:
                     card = QtWidgets.QFrame()
-                    card.setObjectName("doneCard")
+                    card.setObjectName("cardDone")
                     row = QtWidgets.QHBoxLayout(card)
                     row.setContentsMargins(16, 10, 16, 10)
                     row.setSpacing(10)
@@ -920,11 +1034,11 @@ def _run_manager_gui(store_file: str | None = None) -> int:
                     when.setObjectName("itemMeta")
                     row.addWidget(when)
                     rep = QtWidgets.QPushButton(f"Again ({item.duration_minutes}m)")
-                    rep.setObjectName("subtle")
+                    rep.setObjectName("pillBtn")
                     rep.clicked.connect(lambda _c=False, r=item: self._repeat_item(r))
                     row.addWidget(rep)
                     rm = QtWidgets.QPushButton("×")
-                    rm.setObjectName("danger")
+                    rm.setObjectName("dangerBtn")
                     rm.setFixedWidth(32)
                     rm.clicked.connect(lambda _c=False, rid=item.id: self._delete_item(rid))
                     row.addWidget(rm)
@@ -934,22 +1048,26 @@ def _run_manager_gui(store_file: str | None = None) -> int:
 
     win = RemindersWindow()
 
-    def _on_ipc():
-        client = server.nextPendingConnection()
-        if client is not None:
-            client.readAll()
-            client.disconnectFromServer()
-        win.showNormal()
-        win.raise_()
-        win.activateWindow()
+    if server is not None:
+        def _on_ipc():
+            client = server.nextPendingConnection()
+            if client is not None:
+                client.readAll()
+                client.disconnectFromServer()
+            win.showNormal()
+            win.raise_()
+            win.activateWindow()
 
-    server.newConnection.connect(_on_ipc)
+        server.newConnection.connect(_on_ipc)
+
     try:
         from app_identity import show_window
         show_window(win, "devos-reminders")
     except Exception:
         win.show()
-    return app.exec_()
+        win.raise_()
+        win.activateWindow()
+    return app.exec() if qt_ver == 6 else app.exec_()
 
 
 def main(argv=None) -> int:
@@ -974,38 +1092,48 @@ def main(argv=None) -> int:
 
     args = parser.parse_args(argv)
 
-    if args.daemon:
-        return daemon.run_daemon(path=args.store)
-    if args.alert:
-        return _run_alert_popup(args.alert, store_file=args.store)
-    if args.cmd == "add":
-        prefs = store.load_prefs()
-        item = store.add_reminder(
-            " ".join(args.title),
-            minutes=args.minutes,
-            sound=args.sound or prefs["sound"],
-            speak=(not args.no_voice) and prefs["speak"],
-            path=args.store,
-        )
-        _ensure_background_service()
-        print(f"Reminder set: \"{item.title}\" at {_format_clock(item.due_at)} (in {item.duration_minutes} min)")
-        return 0
-    if args.cmd == "list":
-        items = [i for i in store.list_reminders(path=args.store) if i.status == "pending"]
-        if not items:
-            print("No active reminders.")
+    try:
+        if args.daemon:
+            return daemon.run_daemon(path=args.store)
+        if args.alert:
+            return _run_alert_popup(args.alert, store_file=args.store)
+        if args.cmd == "add":
+            prefs = store.load_prefs()
+            item = store.add_reminder(
+                " ".join(args.title),
+                minutes=args.minutes,
+                sound=args.sound or prefs["sound"],
+                speak=(not args.no_voice) and prefs["speak"],
+                path=args.store,
+            )
+            _ensure_background_service()
+            print(f'Reminder set: "{item.title}" at {_format_clock(item.due_at)} (in {item.duration_minutes} min)')
             return 0
-        now = time.time()
-        for item in items:
-            rem = store.format_remaining(max(0.0, item.due_at - now))
-            print(f"  [{item.id}] {_format_clock(item.due_at)} ({rem} left) — {item.title}")
-        return 0
-    if args.cmd == "test":
-        prefs = store.load_prefs()
-        title = " ".join(args.title).strip() or "This is your DevOS reminder"
-        audio.play_alert(title, sound=args.sound or prefs["sound"], speak=not args.no_voice)
-        return 0
-    return _run_manager_gui(store_file=args.store)
+        if args.cmd == "list":
+            items = [i for i in store.list_reminders(path=args.store) if i.status == "pending"]
+            if not items:
+                print("No active reminders.")
+                return 0
+            now = time.time()
+            for item in items:
+                rem = store.format_remaining(max(0.0, item.due_at - now))
+                print(f"  [{item.id}] {_format_clock(item.due_at)} ({rem} left) — {item.title}")
+            return 0
+        if args.cmd == "test":
+            prefs = store.load_prefs()
+            title = " ".join(args.title).strip() or "This is your DevOS reminder"
+            audio.play_alert(title, sound=args.sound or prefs["sound"], speak=not args.no_voice)
+            return 0
+        return _run_manager_gui(store_file=args.store)
+    except Exception as exc:
+        log_file = _log_error("devos-reminders", exc)
+        msg = f"Reminders failed to start: {exc}\nLog: {log_file}"
+        print(msg, file=sys.stderr)
+        if shutil.which("kdialog"):
+            subprocess.Popen(["kdialog", "--title", "Reminders", "--error", msg], start_new_session=True)
+        elif shutil.which("notify-send"):
+            subprocess.Popen(["notify-send", "-u", "critical", "Reminders", msg], start_new_session=True)
+        return 1
 
 
 if __name__ == "__main__":

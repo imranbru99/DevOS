@@ -20,7 +20,7 @@ except ImportError:  # pragma: no cover - Windows test host
 
 MAX_TITLE_LEN = 180
 DEFAULT_SOUND = "aurora"
-SOUNDS = ("aurora", "crystal", "soft")
+SOUNDS = ("aurora", "crystal", "soft", "focus")
 
 
 @dataclass
