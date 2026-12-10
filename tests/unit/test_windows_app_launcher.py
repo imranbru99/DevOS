@@ -34,10 +34,10 @@ def test_menu_entry_stays_launchable_after_update():
     assert "NoDisplay=true" not in text
 
 
-def test_pwa_installer_does_not_call_windows_app_back():
+def test_generic_pwa_helper_routes_windows_app_to_dedicated_launcher():
     text = (ROOT / "build/includes.chroot/usr/local/bin/devos-pwa").read_text(encoding="utf-8")
-    assert "exec /usr/local/bin/devos-windows-app" not in text
-    assert "DEVOS_WINDOWS_APP_PARENT" in text
+    assert "exec /usr/local/bin/devos-windows-app" in text
+    assert "devos-pwa" not in _load_wrapper_text()
 
 
 def test_wrapper_defaults_to_browser_launch_not_flatpak_client():

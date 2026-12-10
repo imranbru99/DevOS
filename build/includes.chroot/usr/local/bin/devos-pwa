@@ -13,6 +13,11 @@
 # can send Cloud PC to a Chrome tab — never leave the user on that path.
 unset LD_PRELOAD
 url="${1:?usage: devos-pwa URL [NAMES] [DESKTOP]}"
+case "$url" in
+    https://windows.cloud.microsoft|https://windows.cloud.microsoft/*)
+        exec /usr/local/bin/devos-windows-app
+        ;;
+esac
 names="${2:-}"
 ours="${3:-}"
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"

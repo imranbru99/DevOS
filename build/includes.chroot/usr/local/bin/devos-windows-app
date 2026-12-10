@@ -1,9 +1,7 @@
 #!/bin/bash
-# Prefer an explicitly configured or local development component directory.
+# Use the installed component unless a development directory is requested.
 if [ -n "${DEVOS_COMPONENTS_DIR:-}" ] && [ -f "$DEVOS_COMPONENTS_DIR/cloudpc/cloudpc.py" ]; then
     component="$DEVOS_COMPONENTS_DIR/cloudpc/cloudpc.py"
-elif [ -f "$HOME/project/dev-os/components/cloudpc/cloudpc.py" ]; then
-    component="$HOME/project/dev-os/components/cloudpc/cloudpc.py"
 else
     component=/usr/local/share/devos/components/cloudpc/cloudpc.py
 fi
