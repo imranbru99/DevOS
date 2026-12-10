@@ -1,0 +1,10 @@
+#!/bin/bash
+# DevOS Reminders — smart timed alerts with studio chime and neural voice.
+if [ -n "${DEVOS_COMPONENTS_DIR:-}" ] && [ -f "$DEVOS_COMPONENTS_DIR/reminders/app.py" ]; then
+    component="$DEVOS_COMPONENTS_DIR/reminders/app.py"
+elif [ -f "$HOME/project/dev-os/components/reminders/app.py" ]; then
+    component="$HOME/project/dev-os/components/reminders/app.py"
+else
+    component=/usr/local/share/devos/components/reminders/app.py
+fi
+exec -a devos-reminders /usr/bin/python3 "$component" "$@"

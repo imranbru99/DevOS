@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f2544"/>
+      <stop offset="55%" stop-color="#0a3a66"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="bell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#bae6fd"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#bg)"/>
+  <rect x="9.5" y="9.5" width="109" height="109" rx="26.5" fill="none" stroke="#7dd3fc" stroke-opacity="0.35" stroke-width="3"/>
+  <path d="M32 45 C26 53 26 65 32 73" fill="none" stroke="#7dd3fc" stroke-width="5" stroke-linecap="round" stroke-opacity="0.8"/>
+  <path d="M96 45 C102 53 102 65 96 73" fill="none" stroke="#7dd3fc" stroke-width="5" stroke-linecap="round" stroke-opacity="0.8"/>
+  <path d="M64 28 C50 28 40 39 40 53 L40 69 L33 79 C31.5 81 33 84 35.5 84 L92.5 84 C95 84 96.5 81 95 79 L88 69 L88 53 C88 39 78 28 64 28 Z" fill="url(#bell)"/>
+  <circle cx="64" cy="24" r="5" fill="#e0f2fe"/>
+  <path d="M55 88 C56.5 94 60 98 64 98 C68 98 71.5 94 73 88 Z" fill="#38bdf8"/>
+  <circle cx="90" cy="34" r="10" fill="#22d3ee" stroke="#0f2544" stroke-width="3"/>
+</svg>
