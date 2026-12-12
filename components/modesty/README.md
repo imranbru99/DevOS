@@ -63,8 +63,10 @@ scrolling/lazy-loaded images are rescanned, but no classifier can promise to
 recognize every person or body in every image. Browser pages can also draw
 media into canvas or other surfaces that extensions cannot reliably inspect.
 
-Re-enabling repacks the installed extension and refreshes browser policy. Fully quit and
-reopen Chrome so the new extension loads. A signing key is created per device in
+On Linux Chrome, enabling registers the signed CRX through Chrome's documented
+system-wide external extension file (`/usr/share/google-chrome/extensions/`)
+and applies managed filter settings separately. Fully quit and reopen Chrome so
+the extension loads. A signing key is created per device in
 `/var/lib/devos-modesty/key.pem`, preserved across disable/re-enable. An existing
 local legacy key is reused so its extension ID does not change.
 
@@ -88,7 +90,7 @@ checked separately in Chrome with only local resources.
 
 See `THIRD_PARTY.txt` for the pinned runtimes, model provenance and licenses.
 
-## Video coverage in 1.3.5
+## Video coverage
 
 The bounded multi-scale scan now checks small corner/inset clips even when a
 large face was already found elsewhere. The tiny-face fallback also runs when
