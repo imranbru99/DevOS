@@ -65,6 +65,28 @@ class ChromeGraphicsTests(unittest.TestCase):
         self.assertTrue(json.loads(other.read_text())['HardwareAccelerationModeEnabled'])
         self.assertTrue(json.loads(self.policy.read_text())['HighEfficiencyModeEnabled'])
 
+    def test_boot_tuning_reserves_desktop_memory_and_preserves_cloud_pc_tabs(self):
+        memory = self.root/'meminfo'
+        memory.write_text('MemTotal: 32617932 kB\n')
+        script = (ROOT/'build/includes.chroot/usr/local/sbin/devos-chrome-tune').read_text()
+        script = script.replace('/etc/', str(self.root/'etc')+'/').replace('/proc/meminfo', str(memory))
+        subprocess.run(['bash'], input=script, text=True, check=True)
+        policy = json.loads(self.policy.read_text())
+        self.assertEqual(policy['TotalMemoryLimitMb'], 3072)
+        self.assertIn('windows.cloud.microsoft', policy['TabDiscardingExceptions'])
+        self.assertIn('login.microsoftonline.com', policy['TabDiscardingExceptions'])
+        for browser in ('chromium', 'chromium-browser', 'brave'):
+            other = self.root/f'etc/{browser}/policies/managed/devos-performance.json'
+            self.assertEqual(json.loads(other.read_text())['TotalMemoryLimitMb'], 3072)
+
+    def test_low_memory_boot_retains_minimum_chrome_budget(self):
+        memory = self.root/'meminfo'
+        memory.write_text('MemTotal: 3145728 kB\n')
+        script = (ROOT/'build/includes.chroot/usr/local/sbin/devos-chrome-tune').read_text()
+        script = script.replace('/etc/', str(self.root/'etc')+'/').replace('/proc/meminfo', str(memory))
+        subprocess.run(['bash'], input=script, text=True, check=True)
+        self.assertEqual(json.loads(self.policy.read_text())['TotalMemoryLimitMb'], 1075)
+
     def test_shell_syntax(self):
         for path in ['tools/update-chrome-graphics.sh', 'build/includes.chroot/usr/local/bin/devos-chrome-graphics',
                      'build/includes.chroot/usr/local/sbin/devos-chrome-tune']:
