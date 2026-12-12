@@ -49,7 +49,21 @@ sudo devos-modesty status
 sudo devos-modesty disable
 ```
 
-Re-enabling repacks version 1.3.5 and refreshes browser policy. Fully quit and
+For a stricter setup that stays enabled and blurs every video (including when
+face detection is uncertain), use:
+
+```sh
+sudo devos-modesty enable --mode women --locked --shield-videos
+sudo devos-modesty status
+```
+
+This is intentionally strict for video and may blur men, scenery, captions,
+and video calls. Women-mode still uses on-device estimates for still images;
+scrolling/lazy-loaded images are rescanned, but no classifier can promise to
+recognize every person or body in every image. Browser pages can also draw
+media into canvas or other surfaces that extensions cannot reliably inspect.
+
+Re-enabling repacks the installed extension and refreshes browser policy. Fully quit and
 reopen Chrome so the new extension loads. A signing key is created per device in
 `/var/lib/devos-modesty/key.pem`, preserved across disable/re-enable. An existing
 local legacy key is reused so its extension ID does not change.

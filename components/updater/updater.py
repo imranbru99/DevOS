@@ -367,6 +367,8 @@ def refresh_enabled_features():
             command = ["/usr/local/bin/devos-modesty", "enable", "--mode", mode]
             if settings.get("locked", False):
                 command.append("--locked")
+            if settings.get("shield_videos", False):
+                command.append("--shield-videos")
             if not settings.get("lock_private_modes", True):
                 command.append("--keep-incognito")
             subprocess.run(command, check=True)

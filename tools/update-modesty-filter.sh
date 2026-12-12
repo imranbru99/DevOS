@@ -31,7 +31,7 @@ expected = {
     "extension/popup.html": "1e53854757125903f4d665d51dde32e224d47bad0cc55be4ce4561d8ec460c99",
     "extension/popup.js": "9c864b458d8594594b604d75960a119962ed1c0287a552a25f7411fdf0e00bd8",
     "extension/rules.js": "dc16e3d93bca6dae71bfcd2987109adb31ac5b5176fb2bbe11004a2c868949dd",
-    "extension/schema.json": "2ad0a0a8931f7110190ea17fefe77cb44b481e04963337ba26e339b43b3a046e",
+    "extension/schema.json": "35a0b8da6d3d977fa7e4ce4c580b0c1fd7a486e7d10b34fbb748b8d7061085e3",
     "extension/tests.html": "f78fe85394690e7ace75890324767f041ca9275e7320b0f514df9b07174eb587",
     "extension/tests.js": "0942a6f0bd983f906e5ca048d5e1f9770c9cd780bec667c6e81ee3b19bfe5b81",
     "extension/vendor/face-api/LICENSE": "9a3442b79acaf4fbc7c2e07b7e2d8f84af9bb3871bf08a69d80304ab00640e9a",
@@ -41,7 +41,7 @@ expected = {
     "extension/vendor/mediapipe/wasm/vision_wasm_internal.js": "33a4125f825b343d2d9773951a73692f40bee368c9b591af8ff652fd501af90b",
     "extension/vendor/mediapipe/wasm/vision_wasm_internal.wasm": "c88cf472dd5cab0a3954b071e5f442102ded3701dcccc987a7a02ee8f54aae85",
     "extension/vision-host.html": "8d9fa8af767b9dffed7c533654f3d6281767a6c7cdff109ab479118b2a2cd08c",
-    "modesty.py": "3f73893dbf710a6cfc55939bcdc4e3e5524f293466aacf125604c5131fca7367"
+    "modesty.py": "7bc2eb98be7ec3cb8c19e7a3e7297e5deb59d08953f3c91782b8cccd8c443d3f"
 }
 for relative, digest in expected.items():
     dest = work / relative
@@ -83,9 +83,10 @@ import modesty
 if state.get('enabled'):
     result = modesty.enable(mode=state.get('mode') or 'women',
         locked=bool(state.get('locked', False)),
-        lock_private_modes=bool(state.get('lock_private_modes', True)))
+        lock_private_modes=bool(state.get('lock_private_modes', True)),
+        shield_videos=bool(state.get('shield_videos', False)))
     print('Repacked installed filter:', result['version'], result['extension_id'])
 else:
     print('Filter remains off. Enable it in DevOS Islamic mode when wanted.')
 PY_INSTALL
-printf '\nSave your work, fully quit Chrome, then reopen it. No browser was closed.\nCheck chrome://extensions for Modesty Filter 1.3.7.\nFor stronger video protection: extension popup > Blur all videos (strict).\n'
+printf '\nSave your work, fully quit Chrome, then reopen it. No browser was closed.\nCheck chrome://extensions for Modesty Filter 1.3.7.\n'

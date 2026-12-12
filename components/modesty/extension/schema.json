@@ -23,7 +23,7 @@
     },
     "shieldVideos": {
       "type": "boolean",
-      "description": "Blur every video without relying on detection. Local settings may enable this stricter protection."
+      "description": "Blur every video without relying on detection. Local settings or a managed DevOS policy may enable this stricter protection."
     }
   }
 }
