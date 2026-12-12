@@ -31,7 +31,7 @@ expected = {
     "extension/popup.html": "1e53854757125903f4d665d51dde32e224d47bad0cc55be4ce4561d8ec460c99",
     "extension/popup.js": "9c864b458d8594594b604d75960a119962ed1c0287a552a25f7411fdf0e00bd8",
     "extension/rules.js": "dc16e3d93bca6dae71bfcd2987109adb31ac5b5176fb2bbe11004a2c868949dd",
-    "extension/schema.json": "35a0b8da6d3d977fa7e4ce4c580b0c1fd7a486e7d10b34fbb748b8d7061085e3",
+    "extension/schema.json": "06cdc82b70a68f5dc436b37657a99eb6a165eac77a448356440fe595d69398cb",
     "extension/tests.html": "f78fe85394690e7ace75890324767f041ca9275e7320b0f514df9b07174eb587",
     "extension/tests.js": "0942a6f0bd983f906e5ca048d5e1f9770c9cd780bec667c6e81ee3b19bfe5b81",
     "extension/vendor/face-api/LICENSE": "9a3442b79acaf4fbc7c2e07b7e2d8f84af9bb3871bf08a69d80304ab00640e9a",
