@@ -97,7 +97,13 @@
     const age = Number(face.age);
     const adult = Number.isFinite(age) && age >= s.adultAge;
     const p = femaleProbability(face);
-    const threshold = Math.max(0.68, s.femaleThreshold);
+    // Video frames are sampled and often low-resolution/compressed, so a
+    // slightly lower female probability improves recall without making a
+    // confident male classification match. Keep the still-image threshold.
+    const videoFrame = s.videoFrame === true;
+    const threshold = videoFrame
+      ? Math.max(0.52, Number(s.femaleThreshold) - 0.16)
+      : Math.max(0.68, s.femaleThreshold);
     if (adult && p >= threshold) return true;
     // A hijab can make the gender net uncertain (near 50/50), but must never
     // override a confident male classification (which would blur adult men).
@@ -110,7 +116,8 @@
     const scene = frameH >= 160 && frac > 0 && frac < 0.20;
     if (scene) {
       if (face.headCovered === true && p >= 0.45 && score >= Math.max(0.60, s.faceScore)) return true;
-      if (p >= Math.max(0.72, threshold) && score >= Math.max(0.62, s.faceScore)) return true;
+      const sceneThreshold = videoFrame ? threshold : Math.max(0.72, threshold);
+      if (p >= sceneThreshold && score >= Math.max(0.62, s.faceScore)) return true;
       if (face.clothedAdult === true && p >= threshold && score >= Math.max(0.60, s.faceScore)) return true;
     }
     // On a face under ~48px the age net can underestimate age too; require
@@ -178,7 +185,7 @@
    * any real face is present.
    */
   function decide(result, settings) {
-    const s = Object.assign({}, DEFAULTS, settings || {});
+    const s = Object.assign({}, DEFAULTS, settings || {}, { videoFrame: !!(result && result.videoFrame) });
     if (!s.enabled) return { blur: false, reason: 'disabled', regions: [] };
     if (!result || !result.ok) return { blur: false, reason: 'not-checked', regions: [] };
     const faces = result.faces || [];

@@ -15,10 +15,12 @@ beard still counts as a girl when the gender net says male, which is common
 with a hijab or hair that hides the face. A face smaller than about 48 pixels
 cannot support an age reading, so a long dark garment under a female-leaning
 score still counts; a close-up child, whose face is large enough for the age
-net, stays clear, and so does the whole photo. The default threshold is 0.68
-female probability and estimated age 18 or older. A photo of a man, a group of
-men, scenery, or text stays clear. Older threshold settings cannot expand
-matching below 0.65.
+net, stays clear, and so does the whole photo. The still-image threshold is
+0.68 female probability and estimated age 18 or older. Video frames use a
+0.52 probability floor because compression lowers confidence. A photo of a man,
+a group of men, scenery, or text normally stays clear. A less confident face
+can still be classified incorrectly; the filter cannot promise perfect gender
+recognition.
 
 The blur is on that image or video itself, edge to edge. Names, buttons, and
 other HTML stay sharp. A parent card is never blurred. Original page filters

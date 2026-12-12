@@ -13,12 +13,12 @@ expected = {
     "crx3.py": "4ca4a9c8751e08795ea3c495a3b365b379133ebf9aa753fcfdcf252bc38683a5",
     "extension/background.js": "25f0738ae40b5b8ccdabcf8591b9f9d819307bf54ee62e33129cf4b515f4449d",
     "extension/content.css": "b8c4d360d3208889a6e3979538f0f1187f785a2b2e274e3820f2e92fc12cc91e",
-    "extension/content.js": "a778ffe26667ea75414af3c05da4273019d5df17c89079dc6f26e418674acfc2",
+    "extension/content.js": "c8ed9dfcf1b33a2e6fff215406de5210d9402438d20bf1aa5ee2e124d385d242",
     "extension/icons/icon128.png": "554555261583c9eccc0eed4289477764befa0afa739e829385c06569650d2e33",
     "extension/icons/icon16.png": "c430897129a24b4d8138ebc9a514af2d4919f5341bd7f8f0e1c8cfecc2f6a609",
     "extension/icons/icon32.png": "4647a01c25f8595be1c3bd48e2dd008d123bd9ebee8d4d8123ea70b6256674f5",
     "extension/icons/icon48.png": "fe98469064413ecfac9ea5a2a069bced22844041d3a1b9c97e902da82068de83",
-    "extension/manifest.json": "3526afcca20466e00a9bf76d8e987746a9be22eb722fb245fd92f0b7b3cad593",
+    "extension/manifest.json": "583def421404adec66911e085dda821eb8311541e8f914d7ad36a03409a0c8ce",
     "extension/models/age_gender_model-weights_manifest.json": "74b60bf3ebf981bf4e661e9cca3a185614e10b25d797118b62e2a68d3ff2569f",
     "extension/models/age_gender_model.bin": "49f92bbc0afef2342c4385e4a2b0acb6d7a727c6f0aa539499719a81acf9abaa",
     "extension/models/blaze_face_short_range.tflite": "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f",
@@ -26,12 +26,12 @@ expected = {
     "extension/models/tiny_face_detector_model-weights_manifest.json": "5d1af4849ac48d5b985f4a9b16010c512353ddd6fcc63d50fd0bc9e9e64296e5",
     "extension/models/tiny_face_detector_model.bin": "b7503ce7df31039b1c43316a9b865cab6a70dd748cc602d3fa28b551503c3871",
     "extension/offscreen.html": "a90410f2f024d84288da8245bff19f5e2f0508b026d6e6e5cfb4b1086cc1ec4c",
-    "extension/offscreen.js": "40745ee470f6645656205a25bc59e39ffc0902bccf7995640e9a4f367738c835",
+    "extension/offscreen.js": "fbfc9d69b01e397cedf03eff838afeea4a8e962a0cca8ad3095bf0759355764a",
     "extension/popup.css": "8cdb57d11e6bbd6c10cfb937825b66cfd7daa7e6ae590e05e33a7bcb9084bad4",
     "extension/popup.html": "1e53854757125903f4d665d51dde32e224d47bad0cc55be4ce4561d8ec460c99",
     "extension/popup.js": "9c864b458d8594594b604d75960a119962ed1c0287a552a25f7411fdf0e00bd8",
-    "extension/rules.js": "dc16e3d93bca6dae71bfcd2987109adb31ac5b5176fb2bbe11004a2c868949dd",
-    "extension/schema.json": "06cdc82b70a68f5dc436b37657a99eb6a165eac77a448356440fe595d69398cb",
+    "extension/rules.js": "15232ad365ab9cb5d5298de4871d95d157d63fa9faea2e7aa03590c39df7c174",
+    "extension/schema.json": "41a92cfc0c2aec20feb055c5b21d75904479c8009df2d003b4b3c7b2bb2aeca1",
     "extension/tests.html": "f78fe85394690e7ace75890324767f041ca9275e7320b0f514df9b07174eb587",
     "extension/tests.js": "0942a6f0bd983f906e5ca048d5e1f9770c9cd780bec667c6e81ee3b19bfe5b81",
     "extension/vendor/face-api/LICENSE": "9a3442b79acaf4fbc7c2e07b7e2d8f84af9bb3871bf08a69d80304ab00640e9a",
@@ -56,7 +56,7 @@ for relative, digest in expected.items():
     if hashlib.sha256(dest.read_bytes()).hexdigest() != digest:
         raise SystemExit(f'Bundle verification failed: {relative}; nothing installed.')
 manifest = json.loads((work / 'extension/manifest.json').read_text())
-assert manifest['version'] == '1.3.8'
+assert manifest['version'] == '1.3.9'
 subprocess.run([sys.executable, '-m', 'py_compile', str(work/'modesty.py'), str(work/'crx3.py')], check=True)
 print('Verified complete Modesty Filter', manifest['version'], 'bundle.')
 PY_STAGE
@@ -89,4 +89,4 @@ if state.get('enabled'):
 else:
     print('Filter remains off. Enable it in DevOS Islamic mode when wanted.')
 PY_INSTALL
-printf '\nSave your work, fully quit Chrome, then reopen it. No browser was closed.\nCheck chrome://extensions for Modesty Filter 1.3.8.\n'
+printf '\nSave your work, fully quit Chrome, then reopen it. No browser was closed.\nCheck chrome://extensions for Modesty Filter 1.3.9.\n'

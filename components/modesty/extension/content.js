@@ -372,6 +372,7 @@
       setBlurred(el, true);
       return;
     }
+    if (el.tagName === 'VIDEO' && result && typeof result === 'object') result.videoFrame = true;
     st.result = result;
     if (!result || !result.ok) {
       st.generation = (st.generation || 0) + 1;
