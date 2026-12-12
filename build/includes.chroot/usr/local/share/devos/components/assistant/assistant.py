@@ -2115,12 +2115,13 @@ class ChatListDelegate(QtWidgets.QStyledItemDelegate):
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         r = QtCore.QRectF(option.rect)
         text = index.data(Qt.DisplayRole) or ""
+        light_mode = option.palette.color(QtGui.QPalette.Window).lightness() > 127
         f = QtGui.QFont(option.font)
         if index.data(self.HEADER):
             f.setPixelSize(12)
             f.setWeight(QtGui.QFont.DemiBold)
             p.setFont(f)
-            p.setPen(qcolor(FAINT))
+            p.setPen(option.palette.color(QtGui.QPalette.PlaceholderText))
             p.drawText(r.adjusted(10, 0, -8, -6), Qt.AlignLeft | Qt.AlignBottom, text)
             p.restore()
             return
@@ -2128,11 +2129,16 @@ class ChatListDelegate(QtWidgets.QStyledItemDelegate):
         hover = bool(option.state & QtWidgets.QStyle.State_MouseOver)
         if sel or hover:
             p.setPen(Qt.NoPen)
-            p.setBrush(qcolor(SURFACE_HI) if sel else QtGui.QColor(255, 255, 255, 9))
+            selected = QtGui.QColor("#e1edfc" if light_mode else SURFACE_HI)
+            p.setBrush(selected if sel else QtGui.QColor(15, 23, 42, 12) if light_mode
+                       else QtGui.QColor(255, 255, 255, 9))
             p.drawRoundedRect(r.adjusted(0, 1, 0, -1), 8, 8)
         f.setPixelSize(14)
         p.setFont(f)
-        p.setPen(qcolor(TEXT_STRONG if sel else "#c3cbd8"))
+        if light_mode:
+            p.setPen(option.palette.color(QtGui.QPalette.WindowText))
+        else:
+            p.setPen(qcolor(TEXT_STRONG if sel else "#c3cbd8"))
         fm = QtGui.QFontMetrics(f)
         inset = 10
         checked = index.data(Qt.CheckStateRole)
@@ -2641,8 +2647,9 @@ class Sidebar(QtWidgets.QWidget):
 
     def paintEvent(self, _e):
         p = QtGui.QPainter(self)
-        p.fillRect(self.rect(), qcolor(SIDEBAR_BG))
-        p.fillRect(QtCore.QRect(self.width() - 1, 0, 1, self.height()), qcolor(DIVIDER))
+        p.fillRect(self.rect(), self.palette().color(QtGui.QPalette.Window))
+        p.fillRect(QtCore.QRect(self.width() - 1, 0, 1, self.height()),
+                   self.palette().color(QtGui.QPalette.Mid))
         p.end()
 
     def populate(self, groups, current=None, query=""):
@@ -2851,9 +2858,12 @@ class BottomFade(QtWidgets.QWidget):
 
     def paintEvent(self, _e):
         p = QtGui.QPainter(self)
+        bg = self.parentWidget().palette().color(QtGui.QPalette.Window)
         g = QtGui.QLinearGradient(0, 0, 0, self.height())
-        g.setColorAt(0.0, qcolor(BG, 0))
-        g.setColorAt(1.0, qcolor(BG, 255))
+        transparent = QtGui.QColor(bg)
+        transparent.setAlpha(0)
+        g.setColorAt(0.0, transparent)
+        g.setColorAt(1.0, bg)
         p.fillRect(self.rect(), g)
         p.end()
 
@@ -2882,15 +2892,18 @@ class ChatHost(QtWidgets.QWidget):
 
 
 class MainArea(QtWidgets.QWidget):
-    """Very dark background with a faint cyan / violet glow at the top."""
+    """Theme-aware background with a faint cyan / violet glow at the top."""
 
     def paintEvent(self, _e):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         w, h = self.width(), self.height()
-        p.fillRect(self.rect(), qcolor(BG))
+        bg = self.palette().color(QtGui.QPalette.Window)
+        p.fillRect(self.rect(), bg)
         r = max(380.0, w * 0.55)
-        for cx, color, a in ((w * 0.38, ACCENT, 17), (w * 0.66, ACCENT_2, 20)):
+        light_mode = bg.lightness() > 127
+        glow_alpha = 11 if light_mode else 20
+        for cx, color, a in ((w * 0.38, ACCENT, glow_alpha), (w * 0.66, ACCENT_2, glow_alpha)):
             g = QtGui.QRadialGradient(QtCore.QPointF(cx, -r * 0.30), r)
             g.setColorAt(0.0, qcolor(color, a))
             g.setColorAt(0.6, qcolor(color, a * 0.35))
