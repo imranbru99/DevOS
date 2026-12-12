@@ -126,9 +126,11 @@ QToolTip {{ background: #1a2031; color: {TEXT}; border: 1px solid {BORDER}; bord
 QScrollArea#chatScroll, QWidget#chatHost, QWidget#column, QWidget#heroPage {{ background: transparent; border: none; }}
 QScrollArea#codeScroll {{ background: transparent; border: none; }}
 QScrollArea#codeScroll > QWidget > QWidget {{ background: transparent; }}
-QScrollBar:vertical {{ background: transparent; width: 8px; margin: 4px 2px 4px 0; }}
-QScrollBar::handle:vertical {{ background: rgba(255,255,255,0.08); border-radius: 3px; min-height: 36px; }}
-QScrollBar::handle:vertical:hover {{ background: rgba(255,255,255,0.18); }}
+QScrollBar:vertical {{ background: rgba(148,163,184,0.12); width: 14px; margin: 6px 3px 6px 0;
+    border: 1px solid rgba(148,163,184,0.24); border-radius: 7px; }}
+QScrollBar::handle:vertical {{ background: rgba(148,163,184,0.62); border: 1px solid rgba(226,232,240,0.42);
+    border-radius: 6px; min-height: 48px; }}
+QScrollBar::handle:vertical:hover {{ background: {ACCENT}; border-color: rgba(34,211,238,0.9); }}
 QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 0 4px 2px 4px; }}
 QScrollBar::handle:horizontal {{ background: rgba(255,255,255,0.10); border-radius: 3px; min-width: 36px; }}
 QScrollBar::handle:horizontal:hover {{ background: rgba(255,255,255,0.20); }}
@@ -214,7 +216,7 @@ def accent_gradient(x1, y1, x2, y2, alpha=255):
 
 ICON_KINDS = ("plus", "mic", "stop", "send", "copy", "refresh", "sidebar", "search", "trash", "new", "image",
               "file", "check", "close", "edit", "chip", "grid", "globe", "drive", "spark", "download", "warn",
-              "info", "arrow_down", "lock", "clip")
+              "info", "arrow_down", "arrow_up", "lock", "clip")
 
 
 def _star(path_cx, path_cy, r, k):
@@ -421,6 +423,9 @@ def draw_icon(p, kind, rect, color, stroke=1.7):
     elif kind == "arrow_down":
         line(12, 5, 12, 19)
         poly((6, 13), (12, 19), (18, 13))
+    elif kind == "arrow_up":
+        line(12, 19, 12, 5)
+        poly((6, 11), (12, 5), (18, 11))
     elif kind == "lock":
         p.drawRoundedRect(R(5, 11, 14, 10), 2.5, 2.5)
         path = QtGui.QPainterPath()
@@ -2995,6 +3000,7 @@ class AssistantWindow(QtWidgets.QWidget):
         self.scroll.setObjectName("chatScroll")
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.scroll.viewport().setAutoFillBackground(False)
         host = ChatHost()
@@ -3096,6 +3102,11 @@ class AssistantWindow(QtWidgets.QWidget):
         self.jump_btn.setStyleSheet("")
         self.jump_btn.clicked.connect(lambda: self.scroll_to_bottom(True))
         self.jump_btn.hide()
+        self.top_btn = IconButton("arrow_up", "Go to the top of this chat", size=38, icon_size=18,
+                                  parent=self.main)
+        self.top_btn.setStyleSheet("")
+        self.top_btn.clicked.connect(lambda: self.scroll_to_top(True))
+        self.top_btn.hide()
         self.scrim = Scrim(self)
         self.scrim.hide()
         self.scrim.clicked.connect(lambda: self._animate_sidebar(0.0))
@@ -3141,7 +3152,10 @@ class AssistantWindow(QtWidgets.QWidget):
         g = self.pages.geometry()
         self.fade.setGeometry(g.left(), g.bottom() - 28, g.width() - 10, 30)
         self.fade.raise_()
-        self.jump_btn.move(g.left() + (g.width() - self.jump_btn.width()) // 2, g.bottom() - 46)
+        right = g.right() - 18
+        self.top_btn.move(right - self.top_btn.width(), g.bottom() - 98)
+        self.jump_btn.move(right - self.jump_btn.width(), g.bottom() - 52)
+        self.top_btn.raise_()
         self.jump_btn.raise_()
         if getattr(self, "toast", None) is not None and self.toast.isVisible():
             self.toast.place()
@@ -3378,10 +3392,34 @@ class AssistantWindow(QtWidgets.QWidget):
         sb = self.scroll.verticalScrollBar()
         self._stick_bottom = v >= sb.maximum() - 24
         self.jump_btn.setVisible(not self._stick_bottom and self.pages.currentWidget() is self.scroll)
+        self.top_btn.setVisible(v > max(80, self.scroll.viewport().height() // 3)
+                                and self.pages.currentWidget() is self.scroll)
 
     def _on_range(self, _lo, hi):
         if self._stick_bottom:
             self.scroll_to_bottom(True)
+        else:
+            self._on_scroll(self.scroll.verticalScrollBar().value())
+
+    def scroll_to_top(self, animated=True):
+        sb = self.scroll.verticalScrollBar()
+        self._stick_bottom = False
+        if self._scroll_anim is not None and self._scroll_anim.state() == QtCore.QAbstractAnimation.Running:
+            self._scroll_anim.stop()
+        if not animated or not self.isVisible():
+            sb.setValue(sb.minimum())
+            self._on_scroll(sb.value())
+            return
+        if sb.value() == sb.minimum():
+            return
+        a = QtCore.QPropertyAnimation(sb, b"value", self)
+        a.setDuration(300)
+        a.setEasingCurve(QtCore.QEasingCurve.OutCubic)
+        a.setStartValue(sb.value())
+        a.setEndValue(sb.minimum())
+        a.finished.connect(lambda: self._on_scroll(sb.value()))
+        a.start()
+        self._scroll_anim = a
 
     def scroll_to_bottom(self, animated=True):
         sb = self.scroll.verticalScrollBar()
