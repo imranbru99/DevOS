@@ -6,10 +6,9 @@ DevOS Modesty filter - system switch (run as root).
     modesty.py disable
     modesty.py status [--json]
 
-`enable` packs the extension into a signed CRX3, puts it with its update
-manifest in /usr/share/devos/modesty/ and writes a managed browser policy that
-force-installs it from there (file:// update URL, no web store, no server) and
-locks it on through chrome.storage.managed ({"locked": true, "mode": ...}).
+`enable` packs the extension into a signed CRX3 and registers it with Chrome's
+Linux external-CRX mechanism. Managed browser policy locks the filter and its
+strict-video option through chrome.storage.managed.
 `disable` removes the policies and files again; Chrome then uninstalls the
 extension by itself.
 
@@ -35,6 +34,7 @@ DEVICE_KEY = "var/lib/devos-modesty/key.pem"
 INSTALL_DIR = "usr/share/devos/modesty"
 FLATPAK_DIR = "etc/devos/modesty"              # visible inside Flatpak browsers as /run/host/etc/...
 STATE_FILE = "etc/devos/modesty.json"
+CHROME_EXTERNAL_EXTENSIONS_DIR = "usr/share/google-chrome/extensions"
 CRX_NAME = "devos-modesty.crx"
 UPDATE_XML = "update.xml"
 FLATPAK_UPDATE_XML = "update-flatpak.xml"
@@ -93,27 +93,29 @@ def file_url(path):
     return "file://" + path
 
 
-def build_policy(ext_id, update_url, mode, lock_private_modes=True, locked=False):
+def build_policy(ext_id, update_url, mode, lock_private_modes=True, locked=False,
+                 shield_videos=False, external_crx=False):
     """Managed policy JSON for Chromium-based browsers on Linux."""
     if mode not in MODES:
         raise ValueError("mode must be one of %s" % ", ".join(MODES))
     policy = {
         "ExtensionSettings": {
-            ext_id: {
-                "installation_mode": "force_installed",
-                "update_url": update_url,
+            ext_id: dict({
+                "installation_mode": "allowed" if external_crx else "force_installed",
                 "toolbar_pin": "force_pinned",
                 "runtime_blocked_hosts": list(WINDOWS_APP_EXCLUDED_HOSTS),
-            }
+            }, **({} if external_crx else {"update_url": update_url}))
         },
         # chrome.storage.managed for the extension (Linux JSON policy "3rdparty" key).
-        "3rdparty": {"extensions": {ext_id: {"locked": locked, "mode": mode}}},
+        "3rdparty": {"extensions": {ext_id: {
+            "locked": locked, "mode": mode, "shieldVideos": shield_videos,
+        }}},
     }
     if lock_private_modes:
         # Extensions do not run in Incognito/Guest windows unless the user
         # allows it, so a locked filter closes those two side doors.
         policy["IncognitoModeAvailability"] = 1
-        policy["BrowserGuestModeEnabled"] = True
+        policy["BrowserGuestModeEnabled"] = False
     return policy
 
 
@@ -156,7 +158,8 @@ def pack(out_dir, codebase_dir, key_path=KEY_PATH, update_name=UPDATE_XML):
     return ext_id, version
 
 
-def enable(root="/", mode="women", lock_private_modes=True, locked=False):
+def enable(root="/", mode="women", lock_private_modes=True, locked=False,
+           shield_videos=False):
     _require_root(root)
     if mode not in MODES:
         raise ValueError("mode must be one of %s" % ", ".join(MODES))
@@ -170,6 +173,17 @@ def enable(root="/", mode="women", lock_private_modes=True, locked=False):
         else:
             crx3.generate_key(key_path)
     ext_id, version = pack(install, "/" + INSTALL_DIR, key_path=key_path)
+    # Chrome on Linux supports installing a local signed CRX via its external
+    # extension preferences file. A file:// update manifest in ExtensionSettings
+    # is not a reliable install source, so register the CRX using the documented
+    # external_crx mechanism and keep managed settings separate from installation.
+    chrome_ext_dir = _p(root, CHROME_EXTERNAL_EXTENSIONS_DIR)
+    os.makedirs(chrome_ext_dir, mode=0o755, exist_ok=True)
+    os.chmod(chrome_ext_dir, 0o755)
+    _write(os.path.join(chrome_ext_dir, ext_id + ".json"), json.dumps({
+        "external_crx": os.path.abspath(_p(root, os.path.join(INSTALL_DIR, CRX_NAME))),
+        "external_version": version,
+    }, indent=2) + "\n")
     browsers = detect_browsers(root)
     written = []
     if any(kind == "flatpak" for _, kind in browsers):
@@ -180,14 +194,17 @@ def enable(root="/", mode="women", lock_private_modes=True, locked=False):
             url = file_url("/run/host/" + FLATPAK_DIR + "/" + FLATPAK_UPDATE_XML)
         else:
             url = file_url("/" + INSTALL_DIR + "/" + UPDATE_XML)
-        policy = build_policy(ext_id, url, mode, lock_private_modes, locked=locked)
+        policy = build_policy(ext_id, url, mode, lock_private_modes,
+                              locked=locked, shield_videos=shield_videos,
+                              external_crx=b["name"] == "chrome")
         for d in b["policy_dirs"]:
             path = _p(root, os.path.join(d, POLICY_FILE))
             _write(path, json.dumps(policy, indent=2) + "\n")
             written.append(path)
     state = {"enabled": True, "mode": mode, "extension_id": ext_id, "version": version,
              "browsers": [b["name"] + ("" if kind == "native" else " (flatpak)") for b, kind in browsers],
-             "lock_private_modes": lock_private_modes, "locked": locked}
+             "lock_private_modes": lock_private_modes, "locked": locked,
+             "shield_videos": shield_videos}
     _write(_p(root, STATE_FILE), json.dumps(state, indent=2) + "\n")
     return dict(state, policies=written)
 
@@ -205,6 +222,11 @@ def disable(root="/"):
         if os.path.isdir(_p(root, d)):
             shutil.rmtree(_p(root, d))
             removed.append(_p(root, d))
+    external_file = _p(root, os.path.join(CHROME_EXTERNAL_EXTENSIONS_DIR,
+                                          (status(root).get("extension_id") or "") + ".json"))
+    if os.path.basename(external_file) != ".json" and os.path.isfile(external_file):
+        os.remove(external_file)
+        removed.append(external_file)
     state_path = _p(root, STATE_FILE)
     if os.path.exists(state_path):
         os.remove(state_path)
@@ -225,10 +247,17 @@ def status(root="/"):
             if os.path.exists(path):
                 policies.append(path)
     crx = _p(root, os.path.join(INSTALL_DIR, CRX_NAME))
+    ext_id = state.get("extension_id") or (extension_id(_p(root, DEVICE_KEY))
+                                           if os.path.isfile(_p(root, DEVICE_KEY)) else None)
+    external_registration = _p(root, os.path.join(
+        CHROME_EXTERNAL_EXTENSIONS_DIR, (ext_id or "") + ".json"))
     return {
         "enabled": bool(policies) and os.path.exists(crx),
         "mode": state.get("mode"),
-        "extension_id": state.get("extension_id") or (extension_id(_p(root, DEVICE_KEY)) if os.path.isfile(_p(root, DEVICE_KEY)) else None),
+        "shield_videos": bool(state.get("shield_videos", False)),
+        "locked": bool(state.get("locked", False)),
+        "extension_id": ext_id,
+        "chrome_external_registered": bool(ext_id and os.path.isfile(external_registration)),
         "version": state.get("version"),
         "browsers": state.get("browsers", []),
         "policies": policies,
@@ -246,7 +275,9 @@ def main(argv=None):
     en.add_argument("--keep-incognito", action="store_true",
                     help="do not disable Incognito and Guest windows (they would not be filtered)")
     en.add_argument("--locked", action="store_true",
-                    help="lock filter without an off switch in browser (not recommended)")
+                    help="keep the filter enabled and prevent loosening it in browser settings")
+    en.add_argument("--shield-videos", action="store_true",
+                    help="blur every video, including when detection is uncertain; enforced by browser policy")
     sub.add_parser("disable", help="turn the filter off and remove it from the browsers")
     st = sub.add_parser("status", help="show whether the filter is on")
     st.add_argument("--json", action="store_true")
@@ -254,7 +285,8 @@ def main(argv=None):
 
     try:
         if args.cmd == "enable":
-            r = enable(args.root, args.mode, not args.keep_incognito, locked=args.locked)
+            r = enable(args.root, args.mode, not args.keep_incognito,
+                       locked=args.locked, shield_videos=args.shield_videos)
             print("Modesty filter enabled (mode: %s)." % r["mode"])
             print("Extension %s %s, browsers: %s" % (r["extension_id"], r["version"], ", ".join(r["browsers"])))
             print("Restart the browser (or wait a few minutes) for it to appear.")
@@ -266,10 +298,17 @@ def main(argv=None):
             if args.json:
                 print(json.dumps(s, indent=2))
             else:
-                print("Modesty filter: %s" % ("on (mode: %s)" % s["mode"] if s["enabled"] else "off"))
+                if s["enabled"]:
+                    extra = "; all videos blurred" if s["shield_videos"] else ""
+                    extra += "; locked" if s["locked"] else ""
+                    print("Modesty filter: on (mode: %s%s)" % (s["mode"], extra))
+                else:
+                    print("Modesty filter: off")
                 print("Extension ID: %s" % s["extension_id"])
                 if s["browsers"]:
                     print("Browsers: %s" % ", ".join(s["browsers"]))
+                if s["chrome_external_registered"]:
+                    print("Chrome local CRX registration: present")
     except PermissionError as e:
         print(str(e), file=sys.stderr)
         return 1

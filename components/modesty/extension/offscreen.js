@@ -449,6 +449,8 @@ async function detectWithPose(img, dataUrl) {
       gender: gender.gender,
       genderProbability: +(Number(gender.genderProbability) || 0).toFixed(3),
       age: gender.age,
+      frameW: frame.w,
+      frameH: frame.h,
       x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h),
       headCovered: look.headCovered,
       bearded: look.bearded,

@@ -604,6 +604,7 @@ class App:
     icon: str = ""
     desktop_files: List[str] = field(default_factory=list)
     desktop_ids: List[str] = field(default_factory=list)
+    install_paths: List[str] = field(default_factory=list)
     entries: List[str] = field(default_factory=list)   # names of included launchers
     exec: str = ""
     terminal: bool = False
@@ -710,6 +711,35 @@ class AppDiscovery:
     def is_android_entry(self, did: str, entry: Dict[str, str]) -> bool:
         return did.startswith("waydroid.") or entry.get("Exec", "").strip().startswith("waydroid app launch")
 
+    def standalone_install_root(self, entry: Dict[str, str]) -> Optional[Tuple[str, str]]:
+        """Find a self-contained, unowned system app bundle under /opt or /usr/local/lib."""
+        target = (entry.get("TryExec") or "").strip()
+        if not target:
+            argv = exec_to_argv(entry.get("Exec", ""))
+            target = argv[0] if argv else ""
+        if not target:
+            return None
+        if not os.path.isabs(target):
+            target = self.which(target) or ""
+        if not target or not os.path.exists(target):
+            return None
+        target = os.path.realpath(target)
+        for base in ("/opt", "/usr/local/lib"):
+            base_real = os.path.realpath(base)
+            try:
+                relative = os.path.relpath(target, base_real)
+            except ValueError:
+                continue
+            if relative == "." or relative.startswith(".." + os.sep) or relative == "..":
+                continue
+            parts = relative.split(os.sep)
+            if len(parts) < 2 or parts[0] in ("", "."):
+                continue
+            root = os.path.join(base_real, parts[0])
+            if os.path.isdir(root) and os.path.commonpath((root, target)) == root:
+                return root, target
+        return None
+
     def discover_linux(self, desktop_files=None) -> List[App]:
         files = desktop_files if desktop_files is not None else self.iter_desktop_files()
         visible = []
@@ -726,6 +756,7 @@ class AppDiscovery:
         info = self.dpkg_info(list(set(owners.values())))
 
         groups: Dict[str, App] = {}
+        install_candidates: Dict[str, set] = {}
         for did, path, entry in visible:
             pkg = owners.get(path, "")
             if pkg:
@@ -765,9 +796,19 @@ class AppDiscovery:
             app.desktop_files.append(path)
             app.desktop_ids.append(did)
             app.entries.append(name)
+            if not pkg and kind == "desktop":
+                candidate = self.standalone_install_root(entry)
+                if candidate:
+                    install_candidates.setdefault(app_id, set()).add(candidate)
 
         # Collect any associated hidden profile desktop files for PWAs so uninstall cleans all
         for app in groups.values():
+            candidates = install_candidates.get(app.id, set())
+            if candidates:
+                candidate_paths = [p for pair in candidates for p in pair]
+                owned_paths = self.dpkg_owners(candidate_paths)
+                app.install_paths = sorted({root for root, target in candidates
+                                            if root not in owned_paths and target not in owned_paths})
             if app.id.startswith("pwa:"):
                 pwa_hash = app.id[4:]
                 for did_all, path_all, _ in files:
@@ -790,8 +831,22 @@ class AppDiscovery:
                 in_user = all(p.startswith(self.user_app_dir + os.sep) for p in app.desktop_files)
                 if not in_user:
                     app.system = True
-                    app.uninstallable = False
-                    app.lock_reason = "This app came with DevOS and can't be uninstalled."
+                    system_dirs = [os.path.realpath(p) for p in SYSTEM_APP_DIRS]
+                    in_system_apps = bool(app.desktop_files) and all(
+                        any(os.path.commonpath((base, os.path.realpath(p))) == base
+                            for base in system_dirs)
+                        for p in app.desktop_files
+                    )
+                    # Unowned launchers are removable from Apps, even when they live
+                    # in a system menu directory. If their binary is a self-contained
+                    # bundle, remove that bundle too. Package-owned/core apps remain
+                    # protected by the checks above.
+                    if in_system_apps and self.which("dpkg-query"):
+                        app.uninstallable = True
+                        app.lock_reason = ""
+                    else:
+                        app.uninstallable = False
+                        app.lock_reason = "This app is part of DevOS and can't be uninstalled."
             app.location = self.friendly_location(app)
         return list(groups.values())
 
@@ -1130,10 +1185,25 @@ class AppActions:
                 plan["post"] = [["update-desktop-database", self.d.user_app_dir]]
         elif app.kind == "desktop":
             plan["kind"] = "delete"
-            plan["roots"] = [self.d.user_app_dir]
-            plan["paths"] = [p for p in app.desktop_files if os.path.lexists(p)]
-            if self.which("update-desktop-database"):
-                plan["post"] = [["update-desktop-database", self.d.user_app_dir]]
+            system_desktop = any(
+                not p.startswith(self.d.user_app_dir + os.sep) for p in app.desktop_files
+            )
+            if system_desktop:
+                plan["kind"] = "system_delete"
+                owned = self.d.dpkg_owners(app.install_paths)
+                plan["paths"] = ([p for p in app.desktop_files
+                                  if not p.startswith(self.d.user_app_dir + os.sep)
+                                  and os.path.lexists(p)]
+                                 + [p for p in app.install_paths
+                                    if p not in owned and os.path.lexists(p)])
+                plan["user_paths"] = [p for p in app.desktop_files
+                                       if p.startswith(self.d.user_app_dir + os.sep)
+                                       and os.path.lexists(p)]
+            else:
+                plan["roots"] = [self.d.user_app_dir]
+                plan["paths"] = [p for p in app.desktop_files if os.path.lexists(p)]
+                if self.which("update-desktop-database"):
+                    plan["post"] = [["update-desktop-database", self.d.user_app_dir]]
         else:
             plan.update(kind="refuse", message=f"{app.name} can't be uninstalled here.")
         return plan
@@ -1290,6 +1360,22 @@ class AppActions:
             if rc != 0:
                 result["message"] = self.friendly_failure(rc, out)
                 return result
+            result["ok"] = True
+        elif plan["kind"] == "system_delete":
+            helper = os.path.abspath(__file__)
+            argv = ["pkexec", sys.executable, helper, "--remove-system-app-files",
+                    json.dumps(plan.get("paths", []))]
+            rc, out = self.runner(argv, timeout=3600)
+            if rc != 0:
+                result["message"] = self.friendly_failure(rc, out)
+                return result
+            user_paths = plan.get("user_paths", [])
+            if user_paths:
+                _freed, errors = self.delete_paths(user_paths, [self.d.user_app_dir])
+                if errors:
+                    result["errors"] = errors
+                    result["message"] = errors[0]
+                    return result
             result["ok"] = True
         elif plan["kind"] == "delete":
             freed, errors = self.delete_paths(plan["paths"], plan["roots"])
@@ -2013,6 +2099,9 @@ def run_gui(focus: Optional[str] = None, discovery: Optional[AppDiscovery] = Non
             text = f"{app.name} and its files will be removed from this computer."
             if app.kind == "windows":
                 text = f"{app.name}, its Windows folder and its menu entries will be removed."
+            elif app.kind == "desktop" and app.system and not app.install_paths:
+                text = (f"{app.name}'s system menu entry will be removed. Its app files may remain "
+                        "if they are stored outside its known app folder.")
             dlg = ConfirmDialog(self, f"Uninstall {app.name}?", text, "Uninstall", extra=extra)
             if dlg.exec_() != QtWidgets.QDialog.Accepted:
                 return
@@ -2077,13 +2166,83 @@ def run_gui(focus: Optional[str] = None, discovery: Optional[AppDiscovery] = Non
 # ---------------------------------------------------------------------------
 
 
+def remove_system_app_files(raw_paths: str) -> int:
+    """Privileged removal for unowned launchers and app bundles only."""
+    if os.geteuid() != 0:
+        print("Administrator permission is required.", file=sys.stderr)
+        return 1
+    try:
+        paths = json.loads(raw_paths)
+    except (TypeError, ValueError):
+        print("Invalid app removal request.", file=sys.stderr)
+        return 1
+    if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
+        print("Invalid app removal request.", file=sys.stderr)
+        return 1
+    if not shutil.which("dpkg-query"):
+        print("Cannot safely check package ownership.", file=sys.stderr)
+        return 1
+
+    checked = []
+    system_apps = [os.path.realpath(p) for p in SYSTEM_APP_DIRS]
+    bundle_bases = [os.path.realpath("/opt"), os.path.realpath("/usr/local/lib")]
+    blocked_names = {"devos", "dev-os", "python", "python3", "systemd", "firmware"}
+    for raw in paths:
+        path = os.path.abspath(raw)
+        parent = os.path.realpath(os.path.dirname(path))
+        is_launcher = (path.lower().endswith(".desktop") and
+                       any(os.path.commonpath((base, parent)) == base for base in system_apps))
+        real = os.path.realpath(path)
+        is_bundle = (not os.path.islink(path) and os.path.isdir(path) and
+                     any(os.path.dirname(real) == base and os.path.basename(real).lower() not in blocked_names
+                         for base in bundle_bases))
+        if not (is_launcher or is_bundle):
+            print("Refused to remove a path outside app folders.", file=sys.stderr)
+            return 1
+        if path not in checked:
+            checked.append(path)
+
+    # Recheck package ownership at elevated execution time, including every file
+    # beneath a bundle, so a stale UI plan cannot delete package-managed files.
+    owned_paths = []
+    ownership_check = [p for p in checked]
+    for path in checked:
+        if os.path.isdir(path) and not os.path.islink(path):
+            for root, dirs, files in os.walk(path, followlinks=False):
+                ownership_check.extend(os.path.join(root, name) for name in dirs + files)
+    for offset in range(0, len(ownership_check), 200):
+        _rc, output = default_runner(["dpkg-query", "-S"] + ownership_check[offset:offset + 200])
+        owned_paths.extend(parse_dpkg_search(output))
+    if owned_paths:
+        print("Refused to remove files managed by DevOS packages.", file=sys.stderr)
+        return 1
+
+    try:
+        for path in checked:
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            elif os.path.lexists(path):
+                os.unlink(path)
+    except OSError as exc:
+        print(f"Could not remove the app files: {exc}", file=sys.stderr)
+        return 1
+    for directory in SYSTEM_APP_DIRS:
+        default_runner(["update-desktop-database", directory], timeout=60)
+    print("App files removed.")
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(description="DevOS Apps - installed apps manager")
     p.add_argument("--list", action="store_true", help="print discovered apps as JSON")
     p.add_argument("--no-sizes", action="store_true", help="with --list: skip folder sizes")
     p.add_argument("--dry-run-uninstall", metavar="ID", help="print the uninstall plan as JSON")
     p.add_argument("--uninstall", metavar="ID", help="open the window and ask to uninstall ID")
+    p.add_argument("--remove-system-app-files", metavar="JSON", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+
+    if args.remove_system_app_files is not None:
+        return remove_system_app_files(args.remove_system_app_files)
 
     if args.list or args.dry_run_uninstall:
         disc = AppDiscovery()

@@ -19,11 +19,11 @@
     },
     "femaleThreshold": {
       "type": "number",
-      "description": "Female classification threshold (default 0.75; values below 0.65 are ignored to avoid broad uncertain matches)."
+      "description": "Female threshold for still images (default 0.68; the still-image floor is 0.68). Video frames use a lower 0.52 floor to account for compression."
     },
     "shieldVideos": {
       "type": "boolean",
-      "description": "Blur every video without relying on detection. Local settings may enable this stricter protection."
+      "description": "Blur every video without relying on detection. Local settings or a managed DevOS policy may enable this stricter protection."
     }
   }
 }
