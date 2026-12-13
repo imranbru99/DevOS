@@ -64,7 +64,7 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7070
 SERVICE_NAME = "devos-dashboard"
 APP_ID = "dashboard"
-APP_TITLE = "Dashboard"
+APP_TITLE = "DevOS Dashboard"
 APP_ICON = "preferences-system"
 APPWINDOW_SCRIPT = os.path.join(COMPONENTS_DIR, "appwindow", "devos_webapp.py")
 SECURE_BOOT_VAR = "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
@@ -638,7 +638,7 @@ def dashboard_state(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, timeout:
     if not tcp_open(port, host):
         return None
     try:
-        req = urllib.request.Request(f"http://{host}:{port}/api/ping")
+        req = urllib.request.Request(dashboard_url(host, port) + "api/ping")
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8")).get("app") == SERVICE_NAME
     except Exception:
@@ -646,7 +646,8 @@ def dashboard_state(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, timeout:
 
 
 def dashboard_url(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, tab: Optional[str] = None) -> str:
-    url = f"http://{host}:{port}/"
+    authority = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    url = f"http://{authority}:{port}/"
     if tab and tab in TABS and tab != "overview":
         url += f"#{tab}"
     return url

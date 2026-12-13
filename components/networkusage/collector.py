@@ -113,7 +113,24 @@ def load_store(path: Optional[str] = None) -> dict:
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
-        if isinstance(data, dict) and "ifaces" in data:
+        if isinstance(data, dict) and isinstance(data.get("ifaces"), dict):
+            def counter(value):
+                try:
+                    return max(0, int(value or 0))
+                except (TypeError, ValueError, OverflowError):
+                    return 0
+            valid = {}
+            for name, slot in data["ifaces"].items():
+                if not isinstance(slot, dict):
+                    continue
+                slot = dict(slot)
+                slot["last_rx"], slot["last_tx"] = counter(slot.get("last_rx")), counter(slot.get("last_tx"))
+                days = slot.get("days")
+                slot["days"] = {day: {"rx": counter(row.get("rx")), "tx": counter(row.get("tx"))}
+                                for day, row in (days.items() if isinstance(days, dict) else [])
+                                if isinstance(row, dict)}
+                valid[name] = slot
+            data["ifaces"] = valid
             return data
     except (OSError, ValueError):
         pass
@@ -169,6 +186,8 @@ def sample_once(path: Optional[str] = None, now: Optional[datetime] = None) -> d
         slot["updated"] = now.isoformat(timespec="seconds")
     # Drop ifaces that disappeared and have no recent days
     for name in list(ifaces.keys()):
+        if name not in counters:
+            ifaces[name]["days"] = prune_old_days(ifaces[name].get("days") or {}, now.date())
         if name not in counters and not ifaces[name].get("days"):
             del ifaces[name]
     store["sampled_at"] = now.isoformat(timespec="seconds")
@@ -193,7 +212,7 @@ def day_range(n: int = 30, end: Optional[date] = None) -> List[date]:
 def daily_totals(store: dict, iface: Optional[str] = None, days: int = 30) -> List[Dict]:
     """Per-day rx/tx for the last `days` (zeros when missing)."""
     ifaces = store.get("ifaces") or {}
-    names = [iface] if iface and iface in ifaces else list(ifaces.keys())
+    names = [iface] if iface else list(ifaces.keys())
     out = []
     for d in day_range(days):
         key = d.isoformat()
@@ -221,7 +240,7 @@ def weekly_totals(store: dict, iface: Optional[str] = None) -> List[Dict]:
 def current_month_days(store: dict, iface: Optional[str] = None) -> List[Dict]:
     """Per-day rows for the current calendar month only (1 … today)."""
     ifaces = store.get("ifaces") or {}
-    names = [iface] if iface and iface in ifaces else list(ifaces.keys())
+    names = [iface] if iface else list(ifaces.keys())
     today = date.today()
     out = []
     for day_n in range(1, today.day + 1):
@@ -274,7 +293,7 @@ def month_focus_summary(store: dict, iface: Optional[str] = None) -> List[Dict]:
 def monthly_totals(store: dict, iface: Optional[str] = None, months: int = 12) -> List[Dict]:
     """Last `months` calendar months of usage (oldest first) — Yearly panel content."""
     ifaces = store.get("ifaces") or {}
-    names = [iface] if iface and iface in ifaces else list(ifaces.keys())
+    names = [iface] if iface else list(ifaces.keys())
     today = date.today()
     out = []
     for i in range(months - 1, -1, -1):

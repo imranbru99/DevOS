@@ -129,7 +129,12 @@ def parse_partition_parent(device_path: str) -> Tuple[str, str]:
     text = (device_path or "").strip()
     if text and not text.startswith("/dev/") and not text.startswith("/"):
         text = "/dev/" + text
-    m = re.match(r"^(/dev/(?:nvme\d+n\d+|mmcblk\d+|[a-zA-Z]+))p?(\d+)$", text)
+    numbered = r"(?:nvme\d+n\d+|mmcblk\d+|loop\d+|md\d+|nbd\d+)"
+    if re.fullmatch(r"/dev/" + numbered, text):
+        return "", ""
+    m = re.match(r"^(/dev/" + numbered + r")p(\d+)$", text)
+    if not m:
+        m = re.match(r"^(/dev/[a-zA-Z]+)(\d+)$", text)
     if m:
         return m.group(1), m.group(2)
     return "", ""
@@ -791,7 +796,7 @@ class DiskManager:
         """Prints guide for converting between MBR and GPT partition tables."""
         print("""
 ================================================================================
-          DevOS Storage Conversion Guide: MBR <-> GPT & Formatting             
+          DevOS Storage Conversion Guide: MBR <-> GPT & Formatting
 ================================================================================
 
 1. HOW TO DETECT PARTITION TABLE TYPE:

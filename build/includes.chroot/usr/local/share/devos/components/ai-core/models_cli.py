@@ -25,6 +25,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import tempfile
 import sys
 import time
 import urllib.request
@@ -274,13 +275,19 @@ def read_api_conf(path: str = API_CONF) -> dict:
 
 
 def write_api_conf(conf: dict, path: str = API_CONF) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write("# DevOS AI API. listen=local (this PC only) or lan (phones/PCs on this network).\n")
-        handle.write(f"listen={conf['listen']}\nkey={conf['key']}\n")
-    # The key is a secret: only root and the AI service read it; people see it
-    # through "devos-ai-models api" (pkexec) or the copy in their home folder.
-    os.chmod(path, 0o600)
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".ai-api-", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("# DevOS AI API. listen=local (this PC only) or lan (phones/PCs on this network).\n")
+            handle.write(f"listen={conf['listen']}\nkey={conf['key']}\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def lan_ip() -> str:

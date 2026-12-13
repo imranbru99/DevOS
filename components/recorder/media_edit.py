@@ -23,12 +23,25 @@ def probe(path):
         ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", os.path.abspath(path)],
         capture_output=True, text=True, check=True, timeout=30)
     info = json.loads(result.stdout)
-    if not any(s.get("codec_type") == "video" for s in info["streams"]):
+    streams = info.get("streams", []) if isinstance(info, dict) else []
+    streams = [stream for stream in streams if isinstance(stream, dict)] if isinstance(streams, list) else []
+    videos = [stream for stream in streams if stream.get("codec_type") == "video"]
+    if not videos:
         raise ValueError("Choose a file containing video.")
-    duration = float(info["format"]["duration"])
-    if not math.isfinite(duration) or duration <= 0:
+    format_info = info.get("format") or {}
+    values = ([format_info.get("duration")] if isinstance(format_info, dict) else []) + [stream.get("duration") for stream in videos]
+    duration = None
+    for value in values:
+        try:
+            candidate = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(candidate) and candidate > 0:
+            duration = candidate
+            break
+    if duration is None:
         raise ValueError("This video's duration could not be read.")
-    return duration, any(s.get("codec_type") == "audio" for s in info["streams"])
+    return duration, any(stream.get("codec_type") == "audio" for stream in streams)
 
 
 def export_command(source, clips, duration, has_audio, audio_mode, voice, target):

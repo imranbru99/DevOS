@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import subprocess
 import sys
@@ -429,6 +430,14 @@ QLineEdit#findInput {{
 """
 
 
+def _is_ip_host(host):
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
 def address_url(text):
     text = text.strip()
     if not text:
@@ -436,7 +445,8 @@ def address_url(text):
     candidate = QUrl.fromUserInput(text)
     if candidate.isLocalFile() or (
         candidate.scheme() in ("http", "https") and candidate.host()
-        and ("://" in text or "." in candidate.host() or candidate.host() == "localhost")
+        and ("://" in text or "." in candidate.host() or candidate.host() == "localhost"
+             or _is_ip_host(candidate.host()))
     ):
         return candidate
     return QUrl("https://duckduckgo.com/?" + urlencode({"q": text}))
@@ -871,8 +881,9 @@ class BrowserWindow(QMainWindow):
             return list(DEFAULT_BOOKMARKS)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, list) and data:
-                return data
+            if isinstance(data, list):
+                return [item for item in data if isinstance(item, dict)
+                        and isinstance(item.get("url"), str) and item["url"].strip()]
         except (OSError, ValueError, TypeError):
             pass
         return list(DEFAULT_BOOKMARKS)
@@ -892,7 +903,8 @@ class BrowserWindow(QMainWindow):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, list):
-                return data
+                return [item for item in data if isinstance(item, dict)
+                        and isinstance(item.get("url"), str) and item["url"].strip()]
         except (OSError, ValueError, TypeError):
             pass
         return []
@@ -1164,7 +1176,20 @@ class BrowserWindow(QMainWindow):
                 dlg = QPrintDialog(printer, self)
                 accepted = run_dialog(dlg) == QPrintDialog.Accepted
             if accepted:
-                view.page().print(printer, lambda _ok: None)
+                if QT_MAJOR == 6:
+                    def finished(_ok, _printer=printer):
+                        try:
+                            view.printFinished.disconnect(finished)
+                        except (RuntimeError, TypeError):
+                            pass
+                    view.printFinished.connect(finished)
+                    try:
+                        view.print(printer)
+                    except BaseException:
+                        view.printFinished.disconnect(finished)
+                        raise
+                else:
+                    view.page().print(printer, lambda _ok, _printer=printer: None)
         except Exception:
             QMessageBox.information(self, "Print", "Printing is not available on this PC.")
 

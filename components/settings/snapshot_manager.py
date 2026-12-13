@@ -150,12 +150,16 @@ class SnapshotManager:
             return self._needs_root(description, "create")
         if self._has("snapper"):
             code, out, err = self.runner(
-                ["snapper", "-c", "root", "create", "--description", description,
+                ["snapper", "-c", "root", "create", "--print-number", "--description", description,
                  "--cleanup-algorithm", "number"])
             if code == 0:
-                _lc, listing, _le = self.runner(["snapper", "-c", "root", "list"])
-                points = parse_snapper_list(listing)
-                snap_id = points[-1]["id"] if points else 0
+                number = (out or "").strip()
+                if number.isdigit() and int(number) > 0:
+                    snap_id = int(number)
+                else:
+                    _lc, listing, _le = self.runner(["snapper", "-c", "root", "list"])
+                    points = parse_snapper_list(listing)
+                    snap_id = points[-1]["id"] if points else 0
                 return {
                     "status": "CREATED",
                     "id": snap_id,

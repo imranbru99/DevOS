@@ -178,7 +178,7 @@ def clean_device_name(name):
     """Device names become a folder in the cloud, so drop path separators and
     characters Drive/OneDrive reject, and never allow '.' or '..'."""
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", str(name or "")).strip(" .")
-    return name[:64]
+    return name[:64].rstrip(" .")
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +213,7 @@ def normalize_settings(data):
             if key in data:
                 cfg[key] = data[key]
     cfg["enabled"] = cfg["enabled"] is True
-    if cfg["provider"] not in PROVIDERS:
+    if not isinstance(cfg["provider"], str) or cfg["provider"] not in PROVIDERS:
         cfg["provider"] = DEFAULT_PROVIDER
     # The remote name always follows the provider so a hand-edited file can
     # never point DevOS at some other rclone remote the user set up.

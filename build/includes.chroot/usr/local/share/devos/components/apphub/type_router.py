@@ -32,8 +32,13 @@ class AppTypeRouter:
         if os.path.isdir(abs_path):
             return {"error": f"'{abs_path}' is a folder, not a file."}
 
-        with open(abs_path, "rb") as f:
-            header = f.read(512)
+        if not os.path.isfile(abs_path):
+            return {"error": f"'{abs_path}' is not a regular file."}
+        try:
+            with open(abs_path, "rb") as f:
+                header = f.read(512)
+        except OSError as exc:
+            return {"error": f"Cannot read '{abs_path}': {exc}"}
 
         # 1. Check for Windows PE Executable (Magic: MZ)
         if len(header) >= 2 and header[:2] == b"MZ":
@@ -61,7 +66,8 @@ class AppTypeRouter:
             }
 
         # 3. Check for Debian Package Archive (Magic: !<arch>\ndebian-binary)
-        if len(header) >= 8 and header[:7] == b"!<arch>":
+        if (len(header) >= 24 and header[:8] == b"!<arch>\n"
+                and header[8:24].strip().rstrip(b"/") == b"debian-binary"):
             return {
                 "file": abs_path,
                 "detected_runtime": cls.TARGET_DEB,

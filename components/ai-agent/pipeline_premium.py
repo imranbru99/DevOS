@@ -184,7 +184,8 @@ def expand_blueprint(blueprint_id: str, project_dir: str = "{project_dir}") -> L
 
 def previous_step_summary(queue: List[Dict[str, Any]], task: Dict[str, Any]) -> Optional[str]:
     """Find the latest completed sibling step in the same project for handoff memory."""
-    project = str(Path(task.get("project") or "").expanduser())
+    raw_project = str(task.get("project") or "").strip()
+    project = str(Path(raw_project).expanduser()) if raw_project else ""
     slug = task.get("project_slug")
     best = None
     for other in queue:
@@ -423,14 +424,26 @@ def import_recipe(recipe: Dict[str, Any]) -> Tuple[str, str, List[Tuple[str, str
     title = str(recipe.get("project_title") or recipe.get("project_slug") or "Imported Project")
     slug = str(recipe.get("project_slug") or title)
     steps_out: List[Tuple[str, str, bool]] = []
-    for step in recipe.get("steps") or []:
+    steps = recipe.get("steps")
+    if not isinstance(steps, list):
+        raise ValueError("Recipe steps must be a list")
+    for step in steps:
         if not isinstance(step, dict):
             continue
-        prompt = (step.get("prompt") or "").strip()
+        raw_prompt = step.get("prompt") or ""
+        if not isinstance(raw_prompt, str):
+            raise ValueError("Each recipe prompt must be text")
+        prompt = raw_prompt.strip()
         if not prompt:
             continue
-        agent = (step.get("agent") or "antigravity").lower()
-        steps_out.append((prompt, agent, bool(step.get("create_repo"))))
+        raw_agent = step.get("agent") or "antigravity"
+        if not isinstance(raw_agent, str):
+            raise ValueError("Each recipe agent must be text")
+        create_repo = step.get("create_repo", False)
+        if not isinstance(create_repo, bool):
+            raise ValueError("create_repo must be a boolean")
+        agent = raw_agent.lower().strip()
+        steps_out.append((prompt, agent, create_repo))
     if not steps_out:
         raise ValueError("Recipe has no steps")
     return title, slug, steps_out

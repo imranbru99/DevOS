@@ -802,6 +802,7 @@ def uninstall_main(name: str, feature: str = "", flatpak: str = "") -> int:
 
 
 def download_file(url: str, dest_path: str, progress_cb: Optional[Callable[[int, str], None]] = None) -> bool:
+    temporary = None
     try:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=60) as resp:
@@ -810,7 +811,8 @@ def download_file(url: str, dest_path: str, progress_cb: Optional[Callable[[int,
             downloaded = 0
             chunk_size = 64 * 1024
             os.makedirs(os.path.dirname(os.path.abspath(dest_path)), exist_ok=True)
-            with open(dest_path, "wb") as fh:
+            fd, temporary = tempfile.mkstemp(prefix=".devos-download-", dir=os.path.dirname(os.path.abspath(dest_path)))
+            with os.fdopen(fd, "wb") as fh:
                 while True:
                     chunk = resp.read(chunk_size)
                     if not chunk:
@@ -826,12 +828,18 @@ def download_file(url: str, dest_path: str, progress_cb: Optional[Callable[[int,
                         else:
                             mb_down = round(downloaded / 1048576, 1)
                             progress_cb(50, f"Downloading… {mb_down} MB")
+                if total and downloaded != total:
+                    raise OSError("Download ended before the declared content length was received.")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(temporary, dest_path)
+            temporary = None
             return True
     except Exception as exc:
         sys.stderr.write(f"[app_resolver] download failed: {exc}\n")
-        if os.path.exists(dest_path):
+        if temporary and os.path.exists(temporary):
             try:
-                os.remove(dest_path)
+                os.remove(temporary)
             except OSError:
                 pass
         return False

@@ -19,6 +19,7 @@ update through the normal updater (Discover / apt), not this file.
 """
 
 import os
+import re
 import sys
 import json
 import shutil
@@ -68,11 +69,9 @@ Unattended-Upgrade::InstallOnShutdown "false";
 
 
 def parse_enabled(text):
-    for line in (text or "").splitlines():
-        line = line.strip()
-        if line.startswith('APT::Periodic::Unattended-Upgrade'):
-            return '"1"' in line
-    return None
+    active = re.sub(r"/\*.*?\*/", "", text or "", flags=re.S)
+    values = list(re.finditer(r'^\s*APT::Periodic::Unattended-Upgrade\s+"([01])"\s*;', active, re.M))
+    return values[-1].group(1) == "1" if values else None
 
 
 def repair_origins(root="/"):

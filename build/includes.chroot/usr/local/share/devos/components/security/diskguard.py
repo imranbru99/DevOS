@@ -36,6 +36,7 @@ import argparse
 import collections
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -90,7 +91,9 @@ def parse_mounts(text):
         parts = line.split()
         if len(parts) < 3:
             continue
-        dev, mount, fstype = parts[0], parts[1].replace("\\040", " "), parts[2]
+        escapes = {"040": " ", "011": "\t", "012": "\n", "134": "\\"}
+        mount = re.sub(r"\\(040|011|012|134)", lambda match: escapes[match.group(1)], parts[1])
+        dev, fstype = parts[0], parts[2]
         if fstype not in REAL_FS or mount.startswith(SKIP_MOUNT_PREFIXES):
             continue
         if dev in seen_dev:  # btrfs subvolumes: one entry per device is enough
