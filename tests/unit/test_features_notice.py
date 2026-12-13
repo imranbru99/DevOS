@@ -19,6 +19,19 @@ import first_boot_notice as notice
 
 
 class TestFeaturesAndNotice(unittest.TestCase):
+    def test_feature_purge_stops_when_apt_cannot_check_removals(self):
+        feature = {"id": "test-app", "name": "Test app", "remove": ["example"]}
+        simulation = SimpleNamespace(returncode=100, stdout="", stderr="package database unavailable")
+        with (
+            patch.object(cli, "deb_installed", return_value=True),
+            patch.object(cli.subprocess, "run", return_value=simulation) as simulate,
+            patch.object(cli, "run") as purge,
+            patch.object(cli, "log"),
+        ):
+            self.assertFalse(cli.remove_feature(feature))
+        self.assertEqual(simulate.call_args.args[0], ["apt-get", "-s", "purge", "example"])
+        purge.assert_not_called()
+
     def test_hidden_system_emoji_launcher_can_be_enabled_and_disabled(self):
         emoji = catalog.feature("emoji")
         with tempfile.TemporaryDirectory() as temporary:
