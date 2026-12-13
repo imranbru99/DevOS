@@ -14,6 +14,38 @@ ROOT = Path(__file__).resolve().parents[2]
 MODULE = runpy.run_path(str(ROOT / 'build/includes.chroot/usr/local/bin/devos-files'))
 
 class ExplorerStateTests(unittest.TestCase):
+    def test_context_quick_actions_support_mouse_and_keyboard(self):
+        from PyQt5.QtCore import QPoint, Qt
+        from PyQt5.QtTest import QTest
+
+        menu = MODULE["make_menu"]()
+        calls = []
+
+        def command(name):
+            return lambda: calls.append((name, menu.isVisible()))
+
+        actions = MODULE["ExplorerQuickActions"](menu, *(command(name) for name in (
+            "cut", "copy", "rename", "delete"
+        )))
+        menu.addSeparator()
+        open_action = menu.addAction("Open")
+        menu.popup(QPoint(40, 40))
+        self.app.processEvents()
+        QTest.keyClick(menu, Qt.Key_Tab)
+        self.assertTrue(actions.buttons[0].hasFocus())
+        QTest.keyClick(actions.buttons[0], Qt.Key_Right)
+        self.assertTrue(actions.buttons[1].hasFocus())
+        QTest.keyClick(actions.buttons[1], Qt.Key_Return)
+        self.assertEqual(calls, [("copy", False)])
+
+        menu.popup(QPoint(40, 40))
+        self.app.processEvents()
+        QTest.keyClick(menu, Qt.Key_Tab)
+        QTest.keyClick(actions.buttons[0], Qt.Key_Down)
+        self.assertIs(menu.activeAction(), open_action)
+        QTest.mouseClick(actions.buttons[-1], Qt.LeftButton)
+        self.assertEqual(calls, [("copy", False), ("delete", False)])
+
     def test_icon_labels_follow_theme_even_when_palette_is_stale(self):
         from PyQt5.QtCore import QRect, QSize
         from PyQt5.QtGui import QImage, QPainter, QColor, QPalette

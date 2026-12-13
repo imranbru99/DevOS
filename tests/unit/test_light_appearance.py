@@ -194,3 +194,28 @@ def test_shared_control_styles_do_not_accumulate_on_refresh():
         manager.sync_app()
         assert app.styleSheet().count('/* DevOS semantic control affordances */') == 1
         assert app.styleSheet().count('QMenuBar { padding: 2px; }') == 1
+
+
+def test_popups_retheme_without_changing_confirmation_defaults(monkeypatch):
+    import devos_appearance
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    mode = "light"
+    monkeypatch.setattr(devos_appearance, "current_mode", lambda: mode)
+    manager = devos_appearance.install(app)
+    menu = QtWidgets.QMenu()
+    menu.addAction("Open")
+    box = QtWidgets.QMessageBox(
+        QtWidgets.QMessageBox.Warning, "Remove item?", "Move this item to the Recycle Bin?",
+        QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+    )
+    box.setDefaultButton(QtWidgets.QMessageBox.No)
+    try:
+        for mode, surface in (("light", "#fbfcff"), ("dark", "#182236"), ("light", "#fbfcff")):
+            manager.refresh()
+            assert surface in menu.styleSheet()
+            assert box.defaultButton() is box.button(QtWidgets.QMessageBox.No)
+            assert box.styleSheet().count("QMessageBox QLabel#qt_msgbox_label") == 1
+    finally:
+        menu.close()
+        box.close()
