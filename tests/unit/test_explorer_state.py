@@ -92,6 +92,58 @@ class ExplorerStateTests(unittest.TestCase):
         self.windows.append(w)
         return w
 
+    def test_nontext_preview_uses_existing_file_icon_resolver(self):
+        w = self.window(self.temp.name)
+        for suffix in ('.zip', '.pdf', '.docx', '.bin', '.png'):
+            with self.subTest(suffix=suffix):
+                file = Path(self.temp.name) / ('preview' + suffix)
+                file.write_bytes(b'not an image; test the fallback icon')
+                w._render_preview([str(file)])
+                pixmap = w.preview_image.pixmap()
+                self.assertIsNotNone(pixmap)
+                self.assertFalse(pixmap.isNull())
+                self.assertEqual(w.preview_name.text(), file.name)
+
+    def test_icon_label_wraps_before_eliding(self):
+        from PyQt5.QtGui import QFont, QFontMetrics
+        metrics = QFontMetrics(QFont('Sans', 10))
+        label = 'Annual sales report 2026.xlsx'
+        lines = MODULE['icon_label_lines'](label, metrics, 110, 3)
+        self.assertGreater(len(lines), 1)
+        self.assertEqual(' '.join(lines), label)
+        self.assertTrue(all(metrics.horizontalAdvance(line) <= 110 for line in lines))
+        long_lines = MODULE['icon_label_lines']('a' * 300, metrics, 110, 3)
+        self.assertEqual(len(long_lines), 3)
+        self.assertTrue(long_lines[-1].endswith('\u2026'))
+
+    def test_tab_close_button_tracks_tab_after_another_closes(self):
+        w = self.window(self.temp.name)
+        w._new_tab(self.temp.name)
+        w._new_tab(self.temp.name)
+        last = w.folder_tabs.tabButton(2, MODULE['QTabBar'].RightSide)
+        w._close_tab(0)
+        self.assertEqual(w.folder_tabs.count(), 2)
+        last.click()
+        self.assertEqual(w.folder_tabs.count(), 1)
+
+    def test_details_header_and_preview_have_clear_controls(self):
+        w = self.window(self.temp.name)
+        header = w.table_view.horizontalHeader()
+        self.assertTrue(header.defaultAlignment() & MODULE['Qt'].AlignLeft)
+        self.assertEqual(header.height(), 34)
+        w.show()
+        w.preview.show()
+        self.app.processEvents()
+        w.preview_button.setChecked(True)
+        w.preview_close_button.click()
+        self.assertTrue(w.preview.isHidden())
+        self.assertFalse(w.preview_button.isChecked())
+
+    def test_root_has_a_readable_caption(self):
+        self.assertEqual(MODULE['folder_caption']('/'), 'DevOS (C:)')
+        self.assertEqual(MODULE['folder_caption'](''), 'This PC')
+        self.assertEqual(MODULE['folder_caption']('/home/dev/Downloads/'), 'Downloads')
+
     def test_drive_properties_distinguish_reserved_space_from_usage(self):
         drive = dict(title="Data (D:)", letter="D", label="Data", path="/dev/sdb1",
                      mount=self.temp.name, fstype="ext4", total=916 * 2**30,
