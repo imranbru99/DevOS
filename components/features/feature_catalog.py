@@ -453,8 +453,6 @@ FEATURES += [
       2, win="WinMerge", apt=["meld"]),
     F("nextcloud", "utilities", "Nextcloud Desktop", "Sync folders with an existing Nextcloud server.",
       5, win="OneDrive / Dropbox", apt=["nextcloud-desktop"]),
-    F("keepassxc", "security", "Password Manager", "Store passwords in an encrypted database on this PC.",
-      12, win="KeePass", apt=["keepassxc"]),
     F("stellarium", "utilities", "Stellarium", "Explore an interactive night sky and plan stargazing sessions.",
       356, win="WorldWide Telescope", apt=["stellarium"], min_ram_gb=4),
 ]
@@ -599,6 +597,8 @@ USER_TYPE_PRESETS = {
 
 
 def feature(fid: str) -> Optional[Dict]:
+    if fid == "keepassxc":
+        fid = "passwords"
     return next((f for f in FEATURES if f["id"] == fid), None)
 
 
@@ -717,6 +717,9 @@ def user_type_ids(kind: str, ram_gb: Optional[float] = None, disk_gb: Optional[f
 def parse_selection(text: str) -> List[str]:
     """"onlyoffice,chrome,…" -> known ids in catalog order (unknown ids dropped)."""
     wanted = {p.strip() for p in (text or "").replace("\n", ",").split(",") if p.strip()}
+    # Older installations could select either entry for the same package.
+    if "keepassxc" in wanted:
+        wanted.add("passwords")
     return [f["id"] for f in FEATURES if f["id"] in wanted]
 
 
