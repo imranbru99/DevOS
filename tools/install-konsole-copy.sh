@@ -131,7 +131,7 @@ if [[ -f "$entry" ]] && ! grep -q '^X-DevOS-Copy=true' "$entry"; then
     cp "$entry" "$dir/original.desktop"
 fi
 if [[ -f "$dir/original.desktop" ]]; then base="$dir/original.desktop"; fi
-sed -E -e "s|^Exec=(/usr/bin/)?konsole( |$)|Exec=\"$dir/launch\"\\2|" \
+sed -E -e "s#^Exec=(/usr/bin/)?konsole( |$)#Exec=\"$dir/launch\"\\2#" \
     -e '/^\[Desktop Entry\]$/a X-DevOS-Copy=true' \
     -e 's/^DBusActivatable=true/DBusActivatable=false/' "$base" > "$dir/new.desktop"
 grep -Fq "Exec=\"$dir/launch\"" "$dir/new.desktop"
