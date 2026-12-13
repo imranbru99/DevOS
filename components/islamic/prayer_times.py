@@ -213,6 +213,69 @@ def find_city(name):
     return None
 
 
+def _km(lat1, lon1, lat2, lon2):
+    """Great-circle distance in kilometres."""
+    radius = 6371.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lon2 - lon1)
+    hav = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+    return 2 * radius * math.asin(min(1.0, math.sqrt(hav)))
+
+
+def nearest_city(lat, lon):
+    """(name, kilometres) of the closest listed city."""
+    best_name, best_km = None, None
+    for name, (clat, clon, _tz, _off) in CITIES.items():
+        km = _km(float(lat), float(lon), clat, clon)
+        if best_km is None or km < best_km:
+            best_name, best_km = name, km
+    return best_name, best_km
+
+
+def choose_detected_place(lat, lon, city_name="", tz="", within_km=80):
+    """Turn a detected point into a listed city, or manual coordinates.
+
+    A named city we already list is used as-is. Otherwise the nearest listed
+    city is used when it is within `within_km`. Further away, the coordinates
+    themselves are kept, with a time zone from the detection or that city.
+    """
+    found = find_city(city_name) if city_name else None
+    if found:
+        return {"kind": "city", "name": found[0]}
+    name, km = nearest_city(lat, lon)
+    if name and km <= float(within_km):
+        return {"kind": "city", "name": name, "km": km}
+    tzname = (tz or "").strip() or (CITIES[name][2] if name else "")
+    return {"kind": "manual", "lat": float(lat), "lon": float(lon), "tz": tzname,
+            "km": km, "near": name}
+
+
+def parse_public_place(data):
+    """Pull lat, lon, city and time zone out of an IP-location JSON object."""
+    if not isinstance(data, dict) or data.get("success") is False:
+        raise ValueError("The location service did not answer.")
+    lat = data.get("latitude", data.get("lat"))
+    lon = data.get("longitude", data.get("lon"))
+    if lat is None or lon is None:
+        raise ValueError("The location service did not answer.")
+    lat, lon = float(lat), float(lon)
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        raise ValueError("The location service did not answer.")
+    zone = data.get("timezone")
+    if isinstance(zone, dict):
+        tzname = zone.get("id") or ""
+    else:
+        tzname = zone or ""
+    return {
+        "lat": lat,
+        "lon": lon,
+        "city": (data.get("city") or "").strip(),
+        "tz": str(tzname).strip(),
+        "country": (data.get("country_name") or data.get("country") or "").strip(),
+    }
+
+
 def search_cities(query, limit=20):
     """Cities whose name (or alias) starts with / contains the query; prefix hits first."""
     try:
