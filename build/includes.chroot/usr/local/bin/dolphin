@@ -1,4 +1,0 @@
-#!/bin/bash
-# DevOS File Explorer (Windows Explorer Behavior)
-# Opens This PC or any specified folder in Windows File Explorer.
-exec python3 /usr/local/bin/devos-files "$@"

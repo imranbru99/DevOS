@@ -25,7 +25,7 @@ bash -n "$work/devos-stable-graphics"
 /usr/bin/python3 -m py_compile "$work/devos-freeze-check"
 
 sudo install -D -m 0644 "$work/99-devos-anti-freeze.conf" /etc/sysctl.d/99-devos-anti-freeze.conf
-sudo install -D -m 0644 "$work/oomd.conf" /etc/systemd/oomd.conf
+sudo install -D -m 0644 "$work/oomd.conf" /etc/systemd/oomd.conf.d/60-devos-anti-freeze.conf
 sudo install -D -m 0644 "$work/60-devos-anti-freeze.conf" /etc/systemd/journald.conf.d/60-devos-anti-freeze.conf
 sudo install -D -m 0644 "$work/60-devos-watchdog.conf" /etc/systemd/system.conf.d/60-devos-watchdog.conf
 sudo install -D -m 0644 "$work/session-anti-freeze.conf" /etc/systemd/user/session.slice.d/30-devos-anti-freeze.conf
@@ -34,32 +34,45 @@ sudo install -D -m 0755 "$work/devos-freeze-check" /usr/local/bin/devos-freeze-c
 sudo ln -sfn /usr/local/bin/devos-freeze-check /usr/bin/devos-freeze-check
 sudo install -D -m 0755 "$work/devos-stable-graphics" /usr/local/bin/devos-stable-graphics
 
-# Apply Intel i915 display-lock fix + iTCO_wdt hardware watchdog if Intel graphics is present.
-if lspci -nn 2>/dev/null | grep -qiE 'VGA.*Intel|Display.*Intel|3D.*Intel' || lsmod 2>/dev/null | grep -q '^i915\b'; then
-    printf 'Detected Intel graphics — applying i915 anti-freeze protection & hardware watchdog...\n'
-    sudo /usr/local/bin/devos-stable-graphics || true
+failed=0
+run_step() {
+    local label="$1"
+    shift
+    if ! "$@"; then
+        printf 'Incomplete: %s\n' "$label" >&2
+        failed=1
+    fi
+}
+
+# Intel PCI hardware can also be using xe or an unbound GPU.
+if compgen -G '/sys/bus/pci/drivers/i915/*:*:*.*' >/dev/null; then
+    run_step 'Stage the i915 workaround and reload watchdog configuration' sudo /usr/local/bin/devos-stable-graphics
+else
+    run_step 'Reload PID 1 watchdog configuration' sudo systemctl daemon-reexec
 fi
 
 # Apply kernel anti-freeze parameters immediately without rebooting.
-sudo sysctl --load=/etc/sysctl.d/99-devos-anti-freeze.conf >/dev/null 2>&1 || true
+run_step 'Apply kernel settings' sudo sysctl --load=/etc/sysctl.d/99-devos-anti-freeze.conf
 
 # Ensure persistent journald directory and fast 5-second flush.
 sudo mkdir -p /var/log/journal
-sudo systemd-tmpfiles --create --prefix /var/log/journal >/dev/null 2>&1 || true
-sudo systemctl restart systemd-journald.service || true
-sudo journalctl --flush >/dev/null 2>&1 || true
+run_step 'Prepare the persistent journal directory' sudo systemd-tmpfiles --create --prefix /var/log/journal
+run_step 'Reload journald configuration' sudo systemctl restart systemd-journald.service
+run_step 'Flush journal to persistent storage' sudo journalctl --flush
 
 # Activate fast OOM protection, zram compressed swap, and thermal protection.
-sudo systemctl daemon-reload || true
-sudo systemctl enable --now systemd-oomd.service >/dev/null 2>&1 || true
-sudo systemctl restart systemd-oomd.service >/dev/null 2>&1 || true
-sudo systemctl enable --now zramswap.service >/dev/null 2>&1 || true
-sudo systemctl enable --now thermald.service >/dev/null 2>&1 || true
-systemctl --user daemon-reload >/dev/null 2>&1 || true
+run_step 'Enable systemd-oomd' sudo systemctl enable --now systemd-oomd.service
+run_step 'Apply the oomd settings' sudo systemctl restart systemd-oomd.service
+for optional_unit in zramswap.service thermald.service; do
+    if [ "$(systemctl show "$optional_unit" --property=LoadState --value)" = loaded ]; then
+        run_step "Enable $optional_unit" sudo systemctl enable --now "$optional_unit"
+    fi
+done
+run_step 'Reload desktop slice configuration' systemctl --user daemon-reload
+run_step 'Verify current boot' sudo /usr/bin/devos-freeze-check --boot=0
 
-printf '\nDevOS Anti-Freeze Protection Shield is now ACTIVE.\n'
-printf '  • Intel i915 display-lock protection + iTCO_wdt 30s hardware watchdog applied (reboot once for GRUB flags).\n'
-printf '  • Fast systemd-oomd (15s), zram swap, 128 MB kernel RAM reserve, and KWin/Plasma RAM floor active now.\n'
-printf '  • Emergency safe reboot (never cut electricity): hold Alt+PrtSc and slowly press R E I S U B.\n\n'
-
-sudo /usr/bin/devos-freeze-check || /usr/bin/devos-freeze-check || true
+if (( failed )); then
+    printf '\nDevOS Freeze Shield configuration installed with incomplete activation. See messages above.\n' >&2
+    exit 1
+fi
+printf '\nDevOS Freeze Shield configuration applied. See the watchdog device and kernel status above.\n'

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "components" / "taskman"))
@@ -36,6 +37,30 @@ def test_pss_prefers_shared_aware_memory_like_windows():
     # PSS splits shared pages — closer to Windows Task Manager (~1 GB).
     assert tm.parse_pss_kb("Pss:                 51200 kB\n") == 51200
     assert tm.parse_pss_kb("Rss:                200000 kB\n") is None
+
+
+def test_disk_capacity_uses_df_accounting_for_reserved_space(monkeypatch):
+    stats = SimpleNamespace(f_frsize=4096, f_blocks=457, f_bfree=412, f_bavail=408)
+    monkeypatch.setattr(tm.os, "statvfs", lambda _mount: stats, raising=False)
+    assert tm.volume_usage("/") == {
+        "total": 457 * 4096,
+        "used": 45 * 4096,
+        "available": 408 * 4096,
+        "percent": 10,
+    }
+
+
+def test_disk_prefers_root_over_boot_and_decodes_mount_paths():
+    mounts = tm.parse_mounts(
+        "/dev/nvme0n1p1 /boot/efi vfat rw 0 0\n"
+        "/dev/nvme0n1p2 / ext4 rw 0 0\n"
+        "/dev/sda1 /media/Work\\040Files ext4 rw 0 0\n"
+        "server:/srv/share /remote nfs rw 0 0\n"
+    )
+    assert mounts == {"nvme0n1p1": "/boot/efi", "nvme0n1p2": "/", "sda1": "/media/Work Files"}
+    stats = {"nvme0n1": {}, "sda": {}}
+    disks = tm._disk_rows(stats, {}, 1, mounts, "/unused-sys-block")
+    assert [disk["mount"] for disk in disks] == ["/", "/media/Work Files"]
 
 
 def test_pretty_names_for_kde_noise():

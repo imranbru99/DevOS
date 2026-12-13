@@ -1,5 +1,0 @@
----
-type: job
-name: devospreserve
-interface: python
-script: main.py

@@ -1,3 +1,0 @@
-[D-BUS Service]
-Name=org.kde.kwalletd6
-Exec=/usr/local/bin/devos-kwallet-compat

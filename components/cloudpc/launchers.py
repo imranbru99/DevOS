@@ -54,7 +54,9 @@ def integrate(directory, command='/usr/local/bin/devos-windows-app'):
         return 0
     changed = 0
     for path in directory.glob('chrome-*.desktop'):
-        match = re.fullmatch(r'chrome-([a-p]{32})-(?:Default|Profile_\d+)\.desktop', path.name)
+        # Chrome permits arbitrary profile names (e.g. DevOS-Recovery), so
+        # handle all profile-specific launchers for the known PWA app ID.
+        match = re.fullmatch(r'chrome-([a-p]{32})-(.+)\.desktop', path.name)
         if not match or path.is_symlink():
             continue
         try:

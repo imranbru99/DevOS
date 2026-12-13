@@ -1,7 +1,0 @@
-[Common]
-ShadowSize=Large
-ShadowStrength=64
-
-[Style]
-MenuOpacity=97
-TabBarAltStyle=false

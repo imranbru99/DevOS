@@ -135,6 +135,39 @@ def test_hides_windows_app_pwa_by_exec(tmp_path, monkeypatch):
     assert "NoDisplay=true" in win_desk.read_text(encoding="utf-8")
 
 
+def test_hides_windows_app_copies_for_named_chrome_profiles_and_user_override(tmp_path, monkeypatch):
+    apps = tmp_path / "applications"
+    apps.mkdir()
+    sys_apps = tmp_path / "system"
+    sys_apps.mkdir()
+    (sys_apps / "devos-web-winapp.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Windows App\n"
+        "Exec=/usr/local/bin/devos-windows-app\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("browser.chrome_start_menu._SYSTEM_APP_DIRS", (sys_apps,))
+    for profile in ("Default", "DevOS-Recovery", "DevOS_Windows_App", "Profile_8"):
+        desktop = apps / ("chrome-" + ("i" * 32) + f"-{profile}.desktop")
+        desktop.write_text(
+            "[Desktop Entry]\nType=Application\nName=Windows App\n"
+            "Exec=/usr/bin/google-chrome-stable --app=https://windows.cloud.microsoft/\n",
+            encoding="utf-8",
+        )
+    user_override = apps / "devos-web-winapp.desktop"
+    user_override.write_text(
+        "[Desktop Entry]\nType=Application\nName=Windows App\n"
+        "Exec=/usr/local/bin/devos-windows-app\nX-DevOS-WebApp=true\n",
+        encoding="utf-8",
+    )
+
+    clean_chrome_start_menu(apps)
+
+    for profile in ("Default", "DevOS-Recovery", "DevOS_Windows_App", "Profile_8"):
+        desktop = apps / ("chrome-" + ("i" * 32) + f"-{profile}.desktop")
+        assert "NoDisplay=true" in desktop.read_text(encoding="utf-8")
+    assert not user_override.exists()
+
+
 def test_debrand_hides_calamares_htop_ibus():
     script = (
         ROOT / "build/includes.chroot/usr/local/sbin/devos-debrand-desktop"

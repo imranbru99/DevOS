@@ -6,6 +6,7 @@ Verifies memory pressure monitoring, cache audit, and btrfs optimization handler
 import sys
 import os
 import unittest
+from unittest.mock import MagicMock, patch
 
 SYS_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../components/ai-agent"))
 sys.path.insert(0, SYS_PATH)
@@ -43,8 +44,8 @@ class TestSystemWatchdog(unittest.TestCase):
 
     def test_05_btrfs_fix_cache_interface(self):
         # Verify fix_btrfs_cache callable returns a dict with status
-        with unittest.mock.patch("subprocess.run") as mock_sub:
-            mock_sub.return_value = unittest.mock.MagicMock(returncode=0)
+        with patch("subprocess.run") as mock_sub, patch.object(os, "geteuid", return_value=1000, create=True):
+            mock_sub.return_value = MagicMock(returncode=0)
             res = SystemWatchdog.fix_btrfs_cache()
             self.assertEqual(res["status"], "SUCCESS")
             self.assertIn("successfully cleared", res["message"])

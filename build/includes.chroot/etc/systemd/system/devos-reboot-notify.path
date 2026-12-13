@@ -1,8 +1,0 @@
-[Unit]
-Description=DevOS Security: notice when security updates need a restart
-
-[Path]
-PathExists=/run/reboot-required
-
-[Install]
-WantedBy=multi-user.target

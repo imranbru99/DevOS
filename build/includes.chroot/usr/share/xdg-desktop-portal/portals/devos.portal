@@ -1,4 +1,0 @@
-[portal]
-DBusName=org.freedesktop.impl.portal.desktop.devos
-Interfaces=org.freedesktop.impl.portal.FileChooser;
-UseIn=KDE;plasma;DevOS;

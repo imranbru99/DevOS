@@ -25,11 +25,21 @@ class LoginThemeRuntimeTests(unittest.TestCase):
     Timer {
         interval: 200; running: true
         onTriggered: {
+            if (bootIntro.finished || password.enabled)
+                throw new Error("Login form appeared before the motion intro")
             if (users.count > 0 && (!root.userName || !root.displayName))
                 throw new Error("Account model did not resolve")
             if (sessions.count > 0 && sessions.currentIndex < 0)
                 throw new Error("No desktop session selected")
             console.log("DEVOS_THEME_READY")
+        }
+    }
+    Timer {
+        interval: 1800; running: true
+        onTriggered: {
+            if (!bootIntro.finished || !password.enabled)
+                throw new Error("Motion intro did not release the login form")
+            console.log("DEVOS_INTRO_RELEASED")
         }
     }
 ''' + source[end:]
@@ -43,11 +53,12 @@ class LoginThemeRuntimeTests(unittest.TestCase):
                 env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True)
             try:
-                output, _ = process.communicate(timeout=2)
+                output, _ = process.communicate(timeout=3)
             except subprocess.TimeoutExpired:
                 process.terminate()
                 output, _ = process.communicate(timeout=5)
             self.assertIn("DEVOS_THEME_READY", output, output)
+            self.assertIn("DEVOS_INTRO_RELEASED", output, output)
             for error in ("ReferenceError", "TypeError", "Error:",
                           "is not installed", "Cannot assign", "failed to load"):
                 self.assertNotIn(error, output, output)

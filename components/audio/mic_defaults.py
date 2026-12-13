@@ -371,6 +371,12 @@ def set_default_sink(name: str) -> bool:
     return ok or (get_default_sink() == name)
 
 
+def _is_hdmi_sink(name: str) -> bool:
+    return name.startswith("alsa_output.") and bool(
+        re.search(r"[._-](?:hdmi|displayport)\d*(?:[._-]|$)", name, re.I)
+    )
+
+
 def prefer_sink(name: str, make_system_default: bool = True) -> Dict[str, Any]:
     """Remember this speaker/headset and optionally make it the PipeWire default."""
     match = next((s for s in list_output_sinks() if s["name"] == name), None)
@@ -385,7 +391,8 @@ def prefer_sink(name: str, make_system_default: bool = True) -> Dict[str, Any]:
     applied = False
     if make_system_default:
         applied = set_default_sink(name)
-        ensure_sink_ready(name)
+        if not _is_hdmi_sink(name):
+            ensure_sink_ready(name)
     return {"ok": True, "prefs": path, "applied": applied, "sink": name}
 
 
@@ -404,6 +411,10 @@ def find_preferred_sink(sinks: Optional[List[Dict[str, Any]]] = None, *,
         for s in sinks:
             if s["name"] == name:
                 return s
+        if _is_hdmi_sink(name):
+            # Several HDMI profiles can share the same card serial and product.
+            # Leave temporary fallback to WirePlumber until this exact sink returns.
+            return None
     if serial:
         for s in sinks:
             if (s.get("serial") or "") == serial:
@@ -433,7 +444,7 @@ def apply_preferred_sink(auto_pick_usb: bool = True) -> Dict[str, Any]:
         return {"ok": False, "error": "no_output_sinks"}
     prefs = load_preferences()
     chosen = find_preferred_sink(sinks)
-    if chosen is None and auto_pick_usb:
+    if chosen is None and auto_pick_usb and not _is_hdmi_sink(prefs.get("preferred_sink_name") or ""):
         chosen = sinks[0]
     if chosen is None:
         return {"ok": False, "error": "no_match"}

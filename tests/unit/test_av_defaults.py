@@ -61,6 +61,37 @@ class TestSpeakerScoring(unittest.TestCase):
             select.assert_called_once_with("usb-speaker")
             unmute.assert_not_called()
 
+    def test_hdmi_preference_waits_for_exact_port_even_on_the_same_card(self):
+        first = "alsa_output.pci-0000_00_1f.3.hdmi-stereo"
+        second = first + "-extra1"
+        shared = {"serial": "PCH", "product": "Built-in Audio", "description": "HDMI"}
+        sinks = [{**shared, "name": first}]
+        prefs = {"preferred_sink_name": second, "preferred_sink_serial": "PCH",
+                 "preferred_sink_product": "Built-in Audio", "preferred_sink_description": "HDMI"}
+        with patch.object(mic_defaults, "list_output_sinks", return_value=sinks), \
+             patch.object(mic_defaults, "load_preferences", return_value=prefs), \
+             patch.object(mic_defaults, "get_default_sink", return_value=first), \
+             patch.object(mic_defaults, "set_default_sink") as select:
+            mic_defaults.restore_output()
+            self.assertEqual(mic_defaults.apply_preferred_sink()["error"], "no_match")
+            select.assert_not_called()
+
+            sinks.append({**shared, "name": second})
+            mic_defaults.restore_output()
+            select.assert_called_once_with(second)
+
+    def test_saving_hdmi_preference_keeps_the_current_gain(self):
+        sink = "alsa_output.pci-0000_00_1f.3.hdmi-stereo-extra1"
+        with patch.object(mic_defaults, "list_output_sinks", return_value=[]), \
+             patch.object(mic_defaults, "load_preferences", return_value={}), \
+             patch.object(mic_defaults, "save_preferences") as save, \
+             patch.object(mic_defaults, "set_default_sink", return_value=True) as select, \
+             patch.object(mic_defaults, "ensure_sink_ready") as increase_gain:
+            self.assertTrue(mic_defaults.prefer_sink(sink)["applied"])
+            self.assertEqual(save.call_args.args[0]["preferred_sink_name"], sink)
+            select.assert_called_once_with(sink)
+            increase_gain.assert_not_called()
+
     def test_usb_speaker_ranks_above_hdmi(self):
         text = """
 Sink #0

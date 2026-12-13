@@ -1,5 +1,0 @@
----
-type: job
-name: devosstorage
-interface: python
-script: main.py

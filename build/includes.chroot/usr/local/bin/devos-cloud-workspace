@@ -1,2 +1,0 @@
-#!/bin/sh
-exec /usr/bin/python3 /usr/local/share/devos/components/cloudpc/workspace.py "$@"

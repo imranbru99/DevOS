@@ -17,7 +17,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 _CHROME_DESKTOP = re.compile(
-    r"^chrome-([a-p]{32})-(Default|Profile_\d+)\.desktop$"
+    # Chrome's profile names are user-defined: newer installations may write
+    # DevOS-Recovery or DevOS_Windows_App suffixes instead of Profile_N.
+    r"^chrome-([a-p]{32})-(.+)\.desktop$"
 )
 
 # Start-URL fragments → Start-menu Name people recognize.
@@ -156,6 +158,30 @@ def dedupe_system_windows_app() -> int:
     return 0
 
 
+def dedupe_user_windows_app(directory: Path) -> int:
+    """Remove a user override of our system Windows App launcher.
+
+    XDG gives ~/.local/share/applications precedence over /usr/share, so a
+    stale generated copy can shadow the canonical launcher even though it is
+    not a second visible row. Only remove our own marked launcher, and only
+    when the system copy is visible.
+    """
+    path = Path(directory) / "devos-web-winapp.desktop"
+    if not _companion_visible("windows app") or path.is_symlink() or not path.is_file():
+        return 0
+    try:
+        info = path.stat()
+        if info.st_uid != os.getuid() or info.st_size > 65536:
+            return 0
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if "X-DevOS-WebApp=true" not in text and "Exec=/usr/local/bin/devos-windows-app" not in text:
+            return 0
+        path.unlink()
+        return 1
+    except OSError:
+        return 0
+
+
 _CHROME_ALIAS_HIDE = (
     "[Desktop Entry]\nType=Application\nName=Google Chrome\n"
     "NoDisplay=true\nHidden=true\nX-DevOS-Hidden=true\n"
@@ -227,11 +253,11 @@ def hide_chrome_menu_aliases(directory: Path | None = None) -> int:
 
 def clean_chrome_start_menu(directory: Path | None = None) -> int:
     """Rewrite user Chrome .desktop files. Returns number of files changed."""
-    changed = dedupe_system_windows_app()
     directory = Path(
         directory
         or Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
     )
+    changed = dedupe_system_windows_app() + dedupe_user_windows_app(directory)
     changed += hide_chrome_menu_aliases(directory)
     if not directory.is_dir():
         return changed

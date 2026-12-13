@@ -608,9 +608,37 @@ def run_once(dry_run: bool = False, argv=None) -> int:
     return rc
 
 
+def listener_requested():
+    """The kernel releases the shared locks even if an app crashes."""
+    import fcntl
+    with open(os.path.join(runtime_dir(), "devos-voice-users.lock"), "a") as probe:
+        try:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+def request_listener():
+    """An opted-in app holds this handle only while using hands-free."""
+    if live_session() or not hands_free_enabled():
+        return None
+    import fcntl
+    lease = open(os.path.join(runtime_dir(), "devos-voice-users.lock"), "a")
+    try:
+        fcntl.flock(lease, fcntl.LOCK_SH)
+        if tools.popen_detached([tools.PYTHON, os.path.abspath(__file__), "--daemon"]):
+            return lease
+    except Exception:
+        lease.close()
+        raise
+    lease.close()
+    return None
+
+
 def run_daemon(dry_run: bool = False, argv=None, config_path: str = CONFIG_PATH) -> int:
     """Wake-name listener with a tray icon. Exits at once unless turned on."""
-    if live_session() or not hands_free_enabled(config_path):
+    if live_session() or not hands_free_enabled(config_path) or not listener_requested():
         return 0
     lock = take_lock("devos-voice-daemon.lock")
     if lock is None:
@@ -661,7 +689,11 @@ def run_daemon(dry_run: bool = False, argv=None, config_path: str = CONFIG_PATH)
     # the sidebar toggle edits the config file: follow it
     def follow_config():
         cfg = load_config(config_path)
-        if not cfg.get("hands_free", False):
+        if not cfg.get("hands_free", False) or not listener_requested():
+            # A client may have arrived during shutdown. Allow it to take over.
+            lock.close()
+            if cfg.get("hands_free") and listener_requested():
+                tools.popen_detached([tools.PYTHON, os.path.abspath(__file__), "--daemon"])
             stop.set()
             app.quit()
             return
@@ -671,7 +703,7 @@ def run_daemon(dry_run: bool = False, argv=None, config_path: str = CONFIG_PATH)
             tray.set_paused(p)
     watch = QtCore.QTimer()
     watch.timeout.connect(follow_config)
-    watch.start(2000)
+    watch.start(1000)
 
     stop = threading.Event()
     import queue

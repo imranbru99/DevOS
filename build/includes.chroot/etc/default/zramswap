@@ -1,6 +1,0 @@
-# Compressed RAM swap (Windows Memory Compression analogue).
-# Swap capacity is allocated on demand. Leave room to absorb browser
-# memory spikes before the lower-priority disk swap is needed.
-ALGO=zstd
-PERCENT=50
-PRIORITY=100

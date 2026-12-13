@@ -36,7 +36,9 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import Future
 
 APP_NAME = "Task Manager"
 HISTORY_NAME = "taskman-history.json"
@@ -597,10 +599,33 @@ def parse_mounts(text):
         parts = line.split()
         if len(parts) < 3 or parts[2] in skip:
             continue
-        name = os.path.basename(parts[0])
-        if name and parts[1] not in found.values():
-            found[name] = parts[1]
+        if not parts[0].startswith("/dev/"):
+            continue
+        source = parts[0]
+        if os.path.dirname(source) != "/dev" or source == "/dev/root":
+            source = os.path.realpath(source)
+        name = os.path.basename(source)
+        mount = re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), parts[1])
+        if name and (name not in found or mount == "/"):
+            found[name] = mount
     return found
+
+
+def volume_usage(mount):
+    try:
+        stats = os.statvfs(mount)
+    except OSError:
+        return None
+    block_size = stats.f_frsize or stats.f_bsize
+    used = stats.f_blocks - stats.f_bfree
+    available = stats.f_bavail
+    usable = used + available
+    return {
+        "total": stats.f_blocks * block_size,
+        "used": used * block_size,
+        "available": available * block_size,
+        "percent": (100 * used + usable - 1) // usable if usable > 0 else None,
+    }
 
 
 def disk_kind(name, rotational):
@@ -1156,12 +1181,8 @@ def _disk_rows(stats, prev, seconds, mounts, sys_block):
         seen.append(name)
         curr = stats[name]
         old = (prev or {}).get(name)
-        mount = mounts.get(name) or ""
-        if not mount:
-            for dev, point in mounts.items():
-                if disk_parent(dev) == name:
-                    mount = point
-                    break
+        volumes = [point for dev, point in mounts.items() if disk_parent(dev) == name]
+        mount = min(volumes, key=lambda point: (point != "/", point.startswith("/boot"))) if volumes else ""
         active = None
         read_bps = write_bps = None
         if old and seconds > 0:
@@ -1500,7 +1521,7 @@ def run_gui():
     def fmt_disk(bps):
         if bps is None:
             return ""
-        return "%.1f MB/s" % (bps / (1024.0 * 1024.0))
+        return "%.1f MiB/s" % (bps / (1024.0 * 1024.0))
 
     def fmt_net(bps):
         if bps is None:
@@ -1516,46 +1537,50 @@ def run_gui():
         minutes, secs = divmod(rest, 60)
         return "%d:%02d:%02d" % (hours, minutes, secs)
 
-    class Graph(QtWidgets.QWidget):
-        def __init__(self, auto=False):
-            super().__init__()
-            self.auto = auto
-            self.points = []
-            self.setMinimumHeight(240)
+    def binary_size(value):
+        if value is None:
+            return "—"
+        if value < 1024:
+            return f"{value:,.0f} MiB"
+        return f"{value / 1024:,.2f} GiB"
 
-        def push(self, value):
-            self.points.append(0.0 if value is None else float(value))
-            self.points = self.points[-60:]
-            self.update()
+    def metric_label(name, value=""):
+        label = QtWidgets.QLabel(value)
+        label.setObjectName(name)
+        label.setTextFormat(QtCore.Qt.PlainText)
+        return label
+
+    class Graph(QtWidgets.QWidget):
+        def __init__(self, colors):
+            super().__init__()
+            self.colors = colors
+            self.auto = False
+            self.accent = colors["accent"]
+            self.points = []
+            self.setMinimumHeight(168)
 
         def paintEvent(self, _event):
             painter = QtGui.QPainter(self)
             painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
             w = self.width()
             h = self.height()
-            rect = QtCore.QRectF(12, 12, w - 24, h - 36)
-            light = True
-            try:
-                from devos_appearance import current_mode
-                light = current_mode() in ("light", "mac-light")
-            except Exception:
-                pass
-            face = "#ffffff" if light else "#0f172a"
-            stroke = "#e2e8f0" if light else "#1e293b"
-            grid = "#f1f5f9" if light else "#1e293b"
-            line = "#0284c7" if light else "#38bdf8"
-            label = "#64748b" if light else "#94a3b8"
+            rect = QtCore.QRectF(18, 22, w - 70, h - 52)
+            face = self.colors["surface"]
+            stroke = self.colors["border"]
+            grid = self.colors["border"]
+            line = self.accent
+            label = self.colors["muted"]
 
             # Background card
             bg_path = QtGui.QPainterPath()
-            bg_path.addRoundedRect(QtCore.QRectF(0, 0, w, h), 8, 8)
+            bg_path.addRoundedRect(QtCore.QRectF(0.5, 0.5, w - 1, h - 1), 14, 14)
             painter.fillPath(bg_path, QtGui.QColor(face))
             painter.setPen(QtGui.QColor(stroke))
             painter.drawPath(bg_path)
 
             # Subtle Grid lines
             painter.setPen(QtGui.QColor(grid))
-            for step in range(1, 4):
+            for step in range(5):
                 y = rect.top() + rect.height() * step / 4.0
                 painter.drawLine(QtCore.QPointF(rect.left(), y), QtCore.QPointF(rect.right(), y))
 
@@ -1591,7 +1616,7 @@ def run_gui():
                 # Gradient fill under the curve
                 gradient = QtGui.QLinearGradient(0, rect.top(), 0, rect.bottom())
                 c = QtGui.QColor(line)
-                c.setAlpha(70)
+                c.setAlpha(55)
                 gradient.setColorAt(0, c)
                 c2 = QtGui.QColor(line)
                 c2.setAlpha(5)
@@ -1604,16 +1629,24 @@ def run_gui():
                 pen.setJoinStyle(QtCore.Qt.RoundJoin)
                 painter.setPen(pen)
                 painter.drawPath(line_path)
+                painter.setPen(QtCore.Qt.NoPen)
+                painter.setBrush(QtGui.QColor(line))
+                painter.drawEllipse(QtCore.QPointF(last_x, line_path.currentPosition().y()), 3.5, 3.5)
 
             # Footer & axis labels
             painter.setPen(QtGui.QColor(label))
             font = painter.font()
             font.setPointSize(9)
             painter.setFont(font)
-            painter.drawText(QtCore.QRectF(14, h - 22, 100, 16), QtCore.Qt.AlignLeft, "60 seconds")
-            if not self.auto:
-                painter.drawText(QtCore.QRectF(w - 114, 14, 100, 16), QtCore.Qt.AlignRight, "100%")
-                painter.drawText(QtCore.QRectF(w - 114, h - 22, 100, 16), QtCore.Qt.AlignRight, "0%")
+            painter.drawText(QtCore.QRectF(18, h - 23, 125, 16), QtCore.Qt.AlignLeft, "60 seconds ago")
+            painter.drawText(QtCore.QRectF(w - 105, h - 23, 52, 16), QtCore.Qt.AlignRight, "Now")
+            if self.auto:
+                painter.drawText(QtCore.QRectF(w - 100, 4, 83, 16), QtCore.Qt.AlignRight, fmt_net(peak))
+            else:
+                for level in (100, 50, 0):
+                    y = rect.bottom() - rect.height() * level / 100
+                    painter.drawText(QtCore.QRectF(w - 48, y - 8, 35, 16),
+                                     QtCore.Qt.AlignRight, f"{level}%")
             painter.end()
 
     class Window(QtWidgets.QMainWindow):
@@ -1700,16 +1733,6 @@ def run_gui():
                 QFrame#actionBar {
                     background: #ffffff; border-top: 1px solid #e5e7eb;
                 }
-                QListWidget#perfDevices { background: transparent; border: none; outline: none; }
-                QListWidget#perfDevices::item {
-                    background: #ffffff; border: 1px solid #e5e7eb; border-radius: 6px;
-                    padding: 8px 10px; margin-bottom: 6px; font-weight: 500; color: #111827;
-                }
-                QListWidget#perfDevices::item:hover { background: #f8fafc; border-color: #cbd5e1; }
-                QListWidget#perfDevices::item:selected {
-                    background: #eff6ff; border: 1px solid #0067c0; border-left: 4px solid #0067c0;
-                    color: #0067c0; font-weight: 600;
-                }
                 QLabel#muted { color: #6b7280; font-size: 12px; }
                 QLabel#big { font-size: 20px; font-weight: 700; color: #111827; }
             """)
@@ -1767,7 +1790,7 @@ def run_gui():
             right_layout.addWidget(self.stack, 1)
 
             # Windows-style bottom bar so End task is always obvious.
-            action_bar = QtWidgets.QFrame()
+            action_bar = self.action_bar = QtWidgets.QFrame()
             action_bar.setObjectName("actionBar")
             bar = QtWidgets.QHBoxLayout(action_bar)
             bar.setContentsMargins(12, 10, 12, 10)
@@ -1884,31 +1907,134 @@ def run_gui():
             return table
 
         def _performance(self):
+            try:
+                from devos_appearance import current_mode
+                dark = current_mode() not in ("light", "mac-light")
+            except Exception:
+                dark = self.palette().color(QtGui.QPalette.Window).lightness() < 128
+            colors = self.perf_colors = {
+                "canvas": "#131a27" if dark else "#f3f6fb",
+                "surface": "#1c2638" if dark else "#ffffff",
+                "ink": "#edf3fd" if dark else "#172640",
+                "muted": "#b1c0d6" if dark else "#53647c",
+                "border": "#34435a" if dark else "#dce5f0",
+                "selection": "#293e60" if dark else "#e9f1ff",
+                "accent": "#8db8ff" if dark else "#225eb9",
+                "memory": "#c2a6ff" if dark else "#6b43c6",
+                "disk": "#63d9c4" if dark else "#08796c",
+            }
             page = QtWidgets.QWidget()
+            page.setObjectName("performancePage")
+            page.setStyleSheet("""
+                QWidget#performancePage {{ background: {canvas}; border-radius: 14px; }}
+                QLabel {{ color: {ink}; }}
+                QLabel#perfTitle {{ font-size: 26px; font-weight: 700; }}
+                QLabel#perfHeadline {{ font-size: 31px; font-weight: 700; }}
+                QLabel#perfSection {{ font-size: 14px; font-weight: 700; }}
+                QLabel#perfCaption {{ font-size: 12px; color: {muted}; }}
+                QLabel#perfValue {{ font-size: 17px; font-weight: 700; }}
+                QFrame#perfCard {{
+                    background: {surface}; border: 1px solid {border}; border-radius: 12px;
+                }}
+                QListWidget#perfDevices {{ border: 0; background: transparent; }}
+                QListWidget#perfDevices::item {{
+                    background: {surface}; color: {ink}; border: 1px solid {border};
+                    border-radius: 10px; padding: 8px 10px;
+                }}
+                QListWidget#perfDevices::item:hover {{ background: {selection}; }}
+                QListWidget#perfDevices::item:selected {{
+                    background: {selection}; color: {ink}; border-color: {accent};
+                    border-left: 3px solid {accent}; font-weight: 700;
+                }}
+                QProgressBar#perfCapacity {{
+                    background: {border}; border: 0; border-radius: 4px; max-height: 8px;
+                }}
+                QProgressBar#perfCapacity::chunk {{ background: {disk}; border-radius: 4px; }}
+            """.format(**colors))
             layout = QtWidgets.QHBoxLayout(page)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(14)
+            layout.setContentsMargins(14, 14, 14, 14)
+            layout.setSpacing(18)
+            devices_panel = QtWidgets.QVBoxLayout()
+            devices_panel.addWidget(metric_label("perfSection", "Resources"))
             self.devices = QtWidgets.QListWidget()
             self.devices.setObjectName("perfDevices")
-            self.devices.setFixedWidth(210)
+            self.devices.setAccessibleName("Performance devices")
+            self.devices.setFixedWidth(174)
+            self.devices.setSpacing(3)
+            self.devices.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+            self.devices.setTextElideMode(QtCore.Qt.ElideRight)
             self.devices.currentRowChanged.connect(self._show_device)
-            layout.addWidget(self.devices)
+            devices_panel.addWidget(self.devices)
+            layout.addLayout(devices_panel)
             panel = QtWidgets.QWidget()
             form = QtWidgets.QVBoxLayout(panel)
             form.setContentsMargins(0, 0, 0, 0)
-            form.setSpacing(12)
-            self.perf_title = QtWidgets.QLabel("CPU")
-            self.perf_title.setObjectName("big")
-            self.perf_graph = Graph(auto=False)
-            self.perf_facts = QtWidgets.QLabel("")
-            self.perf_facts.setTextFormat(QtCore.Qt.RichText)
-            self.perf_facts.setWordWrap(True)
-            form.addWidget(self.perf_title)
+            form.setSpacing(10)
+            header = QtWidgets.QHBoxLayout()
+            title = QtWidgets.QVBoxLayout()
+            title.setSpacing(2)
+            self.perf_title = metric_label("perfTitle")
+            self.perf_description = metric_label("perfCaption")
+            self.perf_description.setWordWrap(True)
+            title.addWidget(self.perf_title)
+            title.addWidget(self.perf_description)
+            header.addLayout(title, 1)
+            self.perf_headline = metric_label("perfHeadline")
+            header.addWidget(self.perf_headline)
+            form.addLayout(header)
+            self.perf_graph = Graph(colors)
             form.addWidget(self.perf_graph, 1)
-            form.addWidget(self.perf_facts)
+            cards = QtWidgets.QHBoxLayout()
+            cards.setSpacing(8)
+            self.perf_cards = []
+            for _ in range(4):
+                frame = QtWidgets.QFrame()
+                frame.setObjectName("perfCard")
+                box = QtWidgets.QVBoxLayout(frame)
+                box.setContentsMargins(10, 9, 10, 9)
+                box.setSpacing(3)
+                caption = metric_label("perfCaption")
+                value = metric_label("perfValue")
+                value.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+                box.addWidget(caption)
+                box.addWidget(value)
+                cards.addWidget(frame, 1)
+                self.perf_cards.append((frame, caption, value))
+            form.addLayout(cards)
+
+            self.perf_detail = QtWidgets.QFrame()
+            self.perf_detail.setObjectName("perfCard")
+            details = QtWidgets.QVBoxLayout(self.perf_detail)
+            details.setContentsMargins(14, 10, 14, 10)
+            details.setSpacing(4)
+            self.perf_detail_title = metric_label("perfSection")
+            self.perf_detail_title.setWordWrap(True)
+            details.addWidget(self.perf_detail_title)
+            self.perf_detail_note = metric_label("perfCaption")
+            self.perf_detail_note.setWordWrap(True)
+            details.addWidget(self.perf_detail_note)
+            self.capacity_bar = QtWidgets.QProgressBar()
+            self.capacity_bar.setObjectName("perfCapacity")
+            self.capacity_bar.setAccessibleName("Mounted volume space used")
+            self.capacity_bar.setTextVisible(False)
+            details.addWidget(self.capacity_bar)
+            self.memory_rows = []
+            for _ in range(5):
+                row = QtWidgets.QWidget()
+                cells = QtWidgets.QHBoxLayout(row)
+                cells.setContentsMargins(0, 0, 0, 0)
+                name = metric_label("perfCaption")
+                amount = metric_label("perfCaption")
+                cells.addWidget(name, 1)
+                cells.addWidget(amount)
+                details.addWidget(row)
+                self.memory_rows.append((row, name, amount))
+            form.addWidget(self.perf_detail)
             layout.addWidget(panel, 1)
             self._device_meta = []
             self._series = {}
+            self._volume_cache = None
+            self._volume_request = None
             return page
 
         def _history_page(self):
@@ -1935,6 +2061,10 @@ def run_gui():
 
         def show_page(self, index):
             self.stack.setCurrentIndex(index)
+            for widget in (self.search, self.run_btn, self.end_btn, self.action_bar):
+                widget.setVisible(index != 1)
+            if index == 1:
+                self._show_device(self.devices.currentRow())
             for i, button in enumerate(self.nav):
                 button.setChecked(i == index)
             self._selection()
@@ -2065,247 +2195,162 @@ def run_gui():
                     meta.append(("GPU %d" % index, "gpu-%s" % gpu["card"], False, gpu["percent"]))
             else:
                 meta.append(("GPU", "gpu-none", False, None))
-            current = self.devices.currentRow()
+            previous = self.devices.currentItem()
+            selected_key = previous.data(QtCore.Qt.UserRole) if previous else None
+            previous_keys = [key for _label, key, _auto, _value in self._device_meta]
+            keys = [key for _label, key, _auto, _value in meta]
             self._device_meta = meta
             self.devices.blockSignals(True)
-            self.devices.clear()
-            for label, key, auto, value in meta:
-                series = self._series.setdefault(key, [])
-                series.append(0.0 if value is None else float(value))
-                self._series[key] = series[-60:]
-                stat_str = ""
-                if key == "cpu" and snap["cpu_percent"] is not None:
-                    stat_str = "   %s" % fmt_pct(snap["cpu_percent"])
-                elif key == "memory" and memory.get("percent") is not None:
-                    stat_str = "   %s" % fmt_pct(memory.get("percent"))
-                elif key.startswith("disk-") and value is not None:
-                    stat_str = "   %s" % fmt_pct(value)
-                elif key.startswith("net-") and value is not None:
-                    stat_str = "   %s" % fmt_net(value)
-                shown = "%s%s" % (label, stat_str)
-                self.devices.addItem(shown)
-            if current < 0 or current >= self.devices.count():
-                current = 0
+            if keys != previous_keys:
+                self.devices.clear()
+                for key in keys:
+                    item = QtWidgets.QListWidgetItem()
+                    item.setData(QtCore.Qt.UserRole, key)
+                    item.setSizeHint(QtCore.QSize(0, 58))
+                    self.devices.addItem(item)
+            for index, (label, key, auto, value) in enumerate(meta):
+                history = self._series.get(key, [])
+                self._series[key] = (history + [value])[-60:]
+                metric = fmt_net(value) if auto else fmt_pct(value) or "—"
+                if key.startswith("disk-") and value is not None:
+                    metric += " active"
+                if key == "memory":
+                    metric += " RAM used"
+                item = self.devices.item(index)
+                item.setText(f"{label}\n{metric}")
+                item.setToolTip(f"{label} · {metric}")
+            self._series = {key: self._series[key] for key in keys}
+            current = keys.index(selected_key) if selected_key in keys else 0
             self.devices.setCurrentRow(current)
             self.devices.blockSignals(False)
-            self._show_device(current)
+            if self.stack.currentIndex() == 1:
+                self._show_device(current)
+
+        def _selected_volume_usage(self, mount):
+            # An external drive may stall during statvfs. Keep the GUI responsive.
+            now = time.monotonic()
+            if self._volume_request:
+                requested_mount, pending = self._volume_request
+                if pending.done():
+                    self._volume_cache = (requested_mount, now + 10, pending.result())
+                    self._volume_request = None
+            cached_mount, expires, usage = self._volume_cache or (None, 0, None)
+            if (mount != cached_mount or now >= expires) and self._volume_request is None:
+                pending = Future()
+                self._volume_request = (mount, pending)
+                threading.Thread(target=lambda: pending.set_result(volume_usage(mount)), daemon=True).start()
+            return cached_mount == mount, usage if cached_mount == mount else None
 
         def _show_device(self, row):
             if row < 0 or row >= len(self._device_meta) or not self.snap:
                 return
-            label, key, auto, _value = self._device_meta[row]
-            self.perf_title.setText(label)
-            self.perf_graph.auto = auto
-            self.perf_graph.points = list(self._series.get(key, []))
-            self.perf_graph.update()
+            title, key, auto, value = self._device_meta[row]
             snap = self.snap
-
-            def card(title, value, sub=""):
-                light = True
-                try:
-                    from devos_appearance import current_mode
-                    light = current_mode() in ("light", "mac-light")
-                except Exception:
-                    pass
-                bg = "#ffffff" if light else "#111827"
-                border = "#e2e8f0" if light else "#1e293b"
-                muted = "#64748b" if light else "#94a3b8"
-                ink = "#0f172a" if light else "#f8fafc"
-                sub_c = "#6b7280" if light else "#94a3b8"
-                sub_html = "<div style='font-size:11px; color:%s; margin-top:2px;'>%s</div>" % (sub_c, sub) if sub else ""
-                return """
-                <td style='background:%s; border:1px solid %s; border-radius:6px; padding:10px 14px;'>
-                    <div style='font-size:10px; font-weight:700; color:%s; text-transform:uppercase; letter-spacing:0.5px;'>%s</div>
-                    <div style='font-size:18px; font-weight:700; color:%s; margin-top:2px;'>%s</div>
-                    %s
-                </td>
-                """ % (bg, border, muted, title, ink, value, sub_html)
-
+            accent = self.perf_colors["accent"]
+            headline = fmt_net(value) if auto else fmt_pct(value) or "—"
+            detail_title = note = ""
+            heavy = []
+            capacity = None
             if key == "cpu":
                 cpu = snap["cpu"]
-                speed = ("%d MHz" % cpu["mhz"]) if cpu.get("mhz") else "—"
-                model = cpu.get("model") or "CPU Processor"
-                html = """
-                <div style='font-family:"Segoe UI",sans-serif;'>
-                    <div style='font-size:12px; color:#64748b; margin-bottom:6px;'>%s</div>
-                    <table width='100%%' cellspacing='6' cellpadding='0'>
-                        <tr>
-                            %s
-                            %s
-                            %s
-                        </tr>
-                    </table>
-                </div>
-                """ % (
-                    model,
-                    card("Utilization", fmt_pct(cpu.get("percent")) or "—", "Live CPU load"),
-                    card("Clock Speed", speed, "Nominal frequency"),
-                    card("Topology", "%s Cores" % (cpu.get("cores") or "—"), "%s Logical processors" % (cpu.get("threads") or "—")),
+                description = cpu.get("model") or "Processor utilization"
+                speed = f'{cpu["mhz"]:,} MHz' if cpu.get("mhz") else "—"
+                facts = (
+                    ("Clock speed", speed),
+                    ("Cores", str(cpu.get("cores") or "—")),
+                    ("Logical processors", str(cpu.get("threads") or "—")),
                 )
-                self.perf_facts.setText(html)
             elif key == "memory":
+                accent = self.perf_colors["memory"]
                 memory = snap["memory"] or {}
-                used = fmt_mb(memory.get("used_mb")) or "—"
-                avail = fmt_mb(memory.get("available_mb")) or "—"
-                cached = fmt_mb(memory.get("cached_mb")) or "—"
-                total = fmt_mb(memory.get("total_mb")) or "—"
-                pct = fmt_pct(memory.get("percent")) or "—"
-                avail_pct = fmt_pct(memory.get("available_percent")) or "—"
-                zram_txt = "On (saves RAM)" if memory.get("zram") else "Off"
-                # Top RAM consumers — answers "why 50% with few apps?"
-                top = []
-                for section in ("apps", "background"):
-                    for row in (snap.get("processes") or {}).get(section) or []:
-                        top.append((row.get("label") or row.get("name") or "App",
-                                    float(row.get("memory_mb") or 0)))
-                top.sort(key=lambda item: item[1], reverse=True)
-                heavy = [(name, mb) for name, mb in top if mb >= 50][:5]
-
-                def _short_mem_label(raw):
-                    text = re.sub(r"\s+", " ", str(raw or "App")).strip()
-                    # Never show full Chrome/renderer argv in the summary list.
-                    if " --type=" in text or text.startswith("/") or len(text) > 48:
-                        low = text.lower()
-                        if "chrome" in low or "chromium" in low:
-                            return "Google Chrome"
-                        if "mariadb" in low or "mysqld" in low:
-                            return "MariaDB"
-                        if "devos" in low and "ai-core" in low:
-                            return "DevOS AI Core"
-                        if "assistant" in low:
-                            return "DevOS AI"
-                        base = os.path.basename(text.split(" ", 1)[0])
-                        return (base[:40] + "…") if len(base) > 40 else (base or "App")
-                    return text if len(text) <= 42 else (text[:40] + "…")
-
-                def _esc(s):
-                    return (str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                            .replace('"', "&quot;"))
-
-                top_html = "".join(
-                    "<tr><td style='padding:2px 8px 2px 0;color:#334155;'>%s</td>"
-                    "<td style='padding:2px 0;text-align:right;color:#0f172a;font-weight:600;'>%s</td></tr>"
-                    % (_esc(_short_mem_label(name)), fmt_mb(mb))
-                    for name, mb in heavy
-                ) or "<tr><td style='color:#64748b;'>No large apps right now</td></tr>"
-                html = """
-                <div style='font-family:"Segoe UI",sans-serif;'>
-                    <table width='100%%' cellspacing='6' cellpadding='0'>
-                        <tr>
-                            %s
-                            %s
-                            %s
-                            %s
-                        </tr>
-                    </table>
-                    <p style='color:#0f172a;font-size:13px;font-weight:650;margin:14px 2px 6px;'>
-                      Largest memory users
-                    </p>
-                    <table width='100%%' cellspacing='0' cellpadding='0'>%s</table>
-                    <p style='color:#6b7280;font-size:12px;margin:10px 2px 0;'>
-                      Compare current CPU use and available memory over time to investigate slowdowns.
-                      Cached memory is reused automatically; a single reading cannot identify a memory leak.
-                    </p>
-                </div>
-                """ % (
-                    card("In use", used, "%s of installed" % pct),
-                    card("Available", avail, "%s ready for apps" % avail_pct),
-                    card("Cached", cached, "Freed when apps need it"),
-                    card("Installed", total, "Physical RAM · %s" % zram_txt),
-                    top_html,
+                description = "Physical RAM in use"
+                if memory.get("zram"):
+                    description += " · Compressed swap enabled"
+                facts = tuple((caption, binary_size(memory.get(field))) for caption, field in (
+                    ("In use", "used_mb"), ("Available", "available_mb"),
+                    ("Cached", "cached_mb"), ("Total RAM", "total_mb"),
+                ))
+                detail_title = "Largest memory users"
+                groups = snap.get("processes") or {}
+                top = sorted(
+                    [app for section in ("apps", "background") for app in groups.get(section, [])
+                     if (app.get("memory_mb") or 0) >= 50],
+                    key=lambda app: app["memory_mb"], reverse=True,
                 )
-                self.perf_facts.setText(html)
+                for app in top[:5]:
+                    label = app.get("label") or app.get("name") or "App"
+                    label = " ".join(label.split())
+                    if " --type=" in label or label.startswith("/"):
+                        label = pretty_name(os.path.basename(label.split(" ", 1)[0]))
+                    heavy.append((label[:47] + "…" if len(label) > 48 else label, binary_size(app["memory_mb"])))
+                if not heavy:
+                    note = "No apps using 50 MiB or more"
             elif key.startswith("disk-"):
-                name = key.split("-", 1)[1]
-                disk = next((item for item in snap["disks"] if item["name"] == name), None)
-                if not disk:
-                    self.perf_facts.setText("")
-                    return
-                active = fmt_pct(disk["active"]) or "0.0%"
-                read_spd = fmt_disk(disk["read_bps"]) or "0.0 MB/s"
-                write_spd = fmt_disk(disk["write_bps"]) or "0.0 MB/s"
-                mount_pt = disk["mount"] or "Not mounted"
-                kind = disk["kind"] or "Storage Drive"
-                html = """
-                <div style='font-family:"Segoe UI",sans-serif;'>
-                    <div style='font-size:12px; color:#64748b; margin-bottom:6px;'>%s &bull; %s</div>
-                    <table width='100%%' cellspacing='6' cellpadding='0'>
-                        <tr>
-                            %s
-                            %s
-                            %s
-                        </tr>
-                    </table>
-                </div>
-                """ % (
-                    kind, mount_pt,
-                    card("Active Time", active, "Disk utilization"),
-                    card("Read Speed", read_spd, "Throughput"),
-                    card("Write Speed", write_spd, "Throughput"),
-                )
-                self.perf_facts.setText(html)
+                accent = self.perf_colors["disk"]
+                disk = next(item for item in snap["disks"] if f'disk-{item["name"]}' == key)
+                description = f'{disk["kind"]} · Drive active time'
+                facts = (("Read speed", fmt_disk(disk["read_bps"]) or "—"),
+                         ("Write speed", fmt_disk(disk["write_bps"]) or "—"))
+                mount = disk["mount"]
+                detail_title = "Storage capacity"
+                note = "No mounted volume found"
+                if mount:
+                    ready, usage = self._selected_volume_usage(mount)
+                    detail_title = f"Storage capacity · {mount}"
+                    note = "Volume usage unavailable" if ready else "Reading volume usage…"
+                    if usage:
+                        used, available, total = (
+                            binary_size(usage[field] / (1024 ** 2)) for field in ("used", "available", "total")
+                        )
+                        capacity = usage["percent"]
+                        note = f"{used} used · {available} available · {total} total"
+                        if capacity is not None:
+                            detail_title += f" · {capacity}% used"
             elif key.startswith("net-"):
-                name = key.split("-", 1)[1]
-                net = next((item for item in snap["nets"] if item["name"] == name), None)
-                if not net:
-                    self.perf_facts.setText("")
-                    return
-                send_spd = fmt_net(net["tx_bps"]) or "0.0 Kbps"
-                recv_spd = fmt_net(net["rx_bps"]) or "0.0 Kbps"
-                friendly = self.friendly_net_name(name)
-                html = """
-                <div style='font-family:"Segoe UI",sans-serif;'>
-                    <div style='font-size:12px; color:#64748b; margin-bottom:6px;'>%s &bull; %s</div>
-                    <table width='100%%' cellspacing='6' cellpadding='0'>
-                        <tr>
-                            %s
-                            %s
-                            %s
-                        </tr>
-                    </table>
-                </div>
-                """ % (
-                    friendly, name,
-                    card("Send (Tx)", send_spd, "Upload throughput"),
-                    card("Receive (Rx)", recv_spd, "Download throughput"),
-                    card("Adapter", friendly.split(" (")[0], name),
-                )
-                self.perf_facts.setText(html)
+                net = next(item for item in snap["nets"] if f'net-{item["name"]}' == key)
+                description = "Combined send and receive rate"
+                facts = (("Send", fmt_net(net["tx_bps"])), ("Receive", fmt_net(net["rx_bps"])))
             elif key == "gpu-none":
-                _light = True
-                try:
-                    from devos_appearance import current_mode
-                    _light = current_mode() in ("light", "mac-light")
-                except Exception:
-                    pass
-                _bg = "#ffffff" if _light else "#111827"
-                _bd = "#e2e8f0" if _light else "#1e293b"
-                _ink = "#64748b" if _light else "#94a3b8"
-                self.perf_facts.setText(
-                    "<div style='color:%s; font-size:13px; padding:12px; background:%s; border:1px solid %s; border-radius:6px;'>"
-                    "No dedicated graphics utilization sensor detected.</div>" % (_ink, _bg, _bd)
-                )
+                description = "Graphics utilization sensor unavailable"
+                facts = ()
             else:
-                card_name = key.split("-", 1)[1]
-                gpu = next((item for item in snap["gpus"] if item["card"] == card_name), None)
-                if not gpu:
-                    self.perf_facts.setText("")
-                    return
-                pct = fmt_pct(gpu["percent"]) if gpu["percent"] is not None else "Sensor unavailable"
-                html = """
-                <div style='font-family:"Segoe UI",sans-serif;'>
-                    <table width='100%%' cellspacing='6' cellpadding='0'>
-                        <tr>
-                            %s
-                            %s
-                        </tr>
-                    </table>
-                </div>
-                """ % (
-                    card("GPU Utilization", pct, gpu.get("vendor", "Graphics")),
-                    card("Adapter", gpu["name"], "Renderer"),
-                )
-                self.perf_facts.setText(html)
+                gpu = next(item for item in snap["gpus"] if f'gpu-{item["card"]}' == key)
+                description = gpu["name"]
+                facts = (("Vendor", gpu.get("vendor") or "—"),)
+
+            self.perf_title.setText(title)
+            self.perf_description.setText(description)
+            self.perf_headline.setText(headline)
+            if self.perf_graph.accent != accent or not self.perf_headline.styleSheet():
+                self.perf_headline.setStyleSheet(f"color: {accent};")
+            self.perf_graph.auto = auto
+            self.perf_graph.accent = accent
+            history = self._series.get(key, [])
+            start = max((index + 1 for index, sample in enumerate(history) if sample is None), default=0)
+            self.perf_graph.points = history[start:]
+            self.perf_graph.update()
+            for index, (frame, caption, amount) in enumerate(self.perf_cards):
+                visible = index < len(facts)
+                if visible:
+                    label, text = facts[index]
+                    caption.setText(label)
+                    amount.setText(text)
+                frame.setVisible(visible)
+            self.perf_detail.setVisible(bool(detail_title))
+            self.perf_detail_title.setText(detail_title)
+            self.perf_detail_title.setToolTip(detail_title)
+            self.perf_detail_note.setText(note)
+            self.perf_detail_note.setVisible(bool(note))
+            self.capacity_bar.setVisible(capacity is not None)
+            if capacity is not None:
+                self.capacity_bar.setValue(max(0, min(100, capacity)))
+            for index, (widget, name, amount) in enumerate(self.memory_rows):
+                visible = index < len(heavy)
+                if visible:
+                    label, text = heavy[index]
+                    name.setText(label)
+                    amount.setText(text)
+                widget.setVisible(visible)
 
         def _fill_history(self):
             history = self.snap["history"]

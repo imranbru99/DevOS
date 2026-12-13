@@ -1,2 +1,0 @@
-#!/usr/bin/env bash
-exec /usr/bin/python3 /usr/local/share/devos/components/devos_cli.py "$@"

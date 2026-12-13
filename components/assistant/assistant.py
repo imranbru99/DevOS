@@ -2411,7 +2411,7 @@ class HandsFreeRow(QtWidgets.QWidget):
         self.setAccessibleName(f"Hands-free: say “{name}”")
         self._tip = (
             f"Say “{name}” then your command — DevOS AI listens without tapping the mic. "
-            f"Listening stays on this PC.\nAny time: press Meta+H and speak. "
+            f"Listening stops when the last assistant window closes.\nAny time: press Meta+H and speak. "
             f"Change the name or voice in Voice settings."
         )
         self.setToolTip(self._tip)
@@ -3004,6 +3004,7 @@ class AssistantWindow(QtWidgets.QWidget):
         self.sidebar.delete_requested.connect(self.delete_chat)
         self.sidebar.delete_many_requested.connect(self.delete_chats)
         self.sidebar.smart.clicked.connect(self.smarter_ai)
+        self._voice_lease = None
         self.sidebar.hands_free.set_on(listen.hands_free_enabled())
         self.sidebar.hands_free.toggled.connect(self.set_hands_free)
         self.sidebar.hands_free.settings_clicked.connect(self.open_voice_settings)
@@ -3272,12 +3273,23 @@ class AssistantWindow(QtWidgets.QWidget):
         self._voice_reason = "" if ok else (reason or voice.VOICE_UNAVAILABLE_TEXT)
         self.mic_btn.set_unavailable(self._voice_reason)
         self.sidebar.hands_free.set_available(ok, self._voice_reason)
-        if ok:
-            # Warm neural TTS while the window is open so the first reply speaks ASAP.
+        if ok and not self._closing and listen.hands_free_enabled():
+            self._request_voice()
+        elif not ok:
+            self._release_voice()
+
+    def _request_voice(self):
+        if self._voice_lease is None and not self._closing:
             try:
-                voice.warm_tts(voice_prefs.tts_language_pref() if voice_prefs.tts_language_pref() in ("en", "bn") else "en")
-            except Exception:
-                voice.warm_tts("en")
+                self._voice_lease = listen.request_listener()
+            except OSError:
+                self._voice_lease = None
+        return self._voice_lease is not None
+
+    def _release_voice(self):
+        if self._voice_lease is not None:
+            self._voice_lease.close()
+            self._voice_lease = None
 
     def _voice_usable(self):
         # Re-check on click when previously unavailable so a just-plugged USB mic is seen.
@@ -4509,9 +4521,12 @@ class AssistantWindow(QtWidgets.QWidget):
         listen.save_config(hands_free=bool(on), paused=False)
         voice_prefs.save(hands_free=bool(on), paused=False)
         if not on:
+            self._release_voice()
             row.hint.hide()
         if on:
-            tools.popen_detached([tools.PYTHON, os.path.join(HERE, "listen.py"), "--daemon"])
+            if not self._request_voice():
+                row.show_hint("Unable to start the voice listener.")
+                return
             if not self._hands_free_told:   # explain once per session, not on every toggle
                 self._hands_free_told = True
                 self.add_bot(
@@ -4532,14 +4547,8 @@ class AssistantWindow(QtWidgets.QWidget):
         voice_prefs.save(**vals)
         listen.save_config(**vals)
         self.sidebar.hands_free.set_on(bool(vals.get("hands_free")))
-        # Restart listener if wake name / hands-free changed while on
+        # Wake matching reads the current preference for each command.
         if vals.get("hands_free"):
-            if was_on:
-                # bounce daemon so it reloads wake name
-                subprocess.run(
-                    ["pkill", "-f", "listen.py --daemon"],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                )
             self.set_hands_free(True)
         elif was_on:
             self.set_hands_free(False)
@@ -4608,6 +4617,7 @@ class AssistantWindow(QtWidgets.QWidget):
     def closeEvent(self, e):
         if not self._closing:
             self._closing = True
+            self._release_voice()
             self.status_timer.stop()
             self.end_call(say=False)
             if self._handle is not None:

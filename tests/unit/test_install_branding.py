@@ -7,6 +7,8 @@ Ubuntu base would otherwise leave named Ubuntu.
 
 import importlib.util
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -24,6 +26,43 @@ def read(rel):
 
 
 class TestInstalledSystemBoot(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("sh"), "requires Linux sh")
+    def test_normal_installed_boot_enables_the_devos_splash(self):
+        config = Path(ROOT) / "build/includes.chroot/etc/default/grub.d/devos.cfg"
+        cases = (
+            ("quiet mitigations=auto", "", True),
+            ("quiet splash plymouth.theme=custom", "plymouth.use-simpledrm", True),
+            ("quiet nosplash", "", False),
+            ("quiet", "plymouth.enable=0", False),
+            ("quiet nomodeset", "", False),
+        )
+        for defaults, common, show_splash in cases:
+            with self.subTest(defaults=defaults, common=common):
+                result = subprocess.run(
+                    ["sh", "-eu", "-c", '. "$1"; printf "%s %s" "$GRUB_CMDLINE_LINUX_DEFAULT" "$GRUB_CMDLINE_LINUX"',
+                     "sh", str(config)],
+                    env={**os.environ, "GRUB_CMDLINE_LINUX_DEFAULT": defaults, "GRUB_CMDLINE_LINUX": common},
+                    capture_output=True, text=True, check=True,
+                )
+                args = result.stdout.split()
+                self.assertEqual(args.count("splash"), int(show_splash))
+                self.assertEqual(args.count("plymouth.use-simpledrm"), 1)
+                self.assertTrue(set((defaults + " " + common).split()).issubset(args))
+                expected_theme = "plymouth.theme=custom" if "plymouth.theme=custom" in defaults else "plymouth.theme=devos"
+                self.assertEqual([arg for arg in args if arg.startswith("plymouth.theme=")], [expected_theme])
+
+    def test_pre_sign_in_theme_has_brand_motion_and_wait_message(self):
+        theme_dir = Path(ROOT) / "build/includes.chroot/usr/share/plymouth/themes/devos"
+        theme = (theme_dir / "devos.plymouth").read_text(encoding="utf-8")
+        boot_theme = theme.split("[boot-up]", 1)[1].split("[shutdown]", 1)[0]
+        self.assertIn("ModuleName=two-step", theme)
+        self.assertIn("UseAnimation=true", boot_theme)
+        self.assertIn("Title=DevOS", boot_theme.splitlines())
+        self.assertIn("SubTitle=Just a moment", boot_theme.splitlines())
+        for name in ("background.png", "watermark.png", *(f"throbber-{i:04d}.png" for i in range(30))):
+            with self.subTest(asset=name):
+                self.assertGreater((theme_dir / name).stat().st_size, 0)
+
     def load_bootloader(self):
         source = Path(ROOT) / (
             "build/includes.chroot/usr/lib/x86_64-linux-gnu/"
