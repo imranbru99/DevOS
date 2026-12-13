@@ -203,6 +203,12 @@ def qcolor(c, alpha=None):
     return col
 
 
+def light_appearance(widget=None):
+    app = QtWidgets.QApplication.instance()
+    palette = app.palette() if app is not None else (widget.palette() if widget is not None else None)
+    return bool(palette and palette.color(QtGui.QPalette.Window).lightness() > 127)
+
+
 def accent_gradient(x1, y1, x2, y2, alpha=255):
     g = QtGui.QLinearGradient(x1, y1, x2, y2)
     g.setColorAt(0.0, qcolor(ACCENT, alpha))
@@ -1901,20 +1907,30 @@ class SuggestionCard(QtWidgets.QWidget):
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         p.setRenderHint(QtGui.QPainter.TextAntialiasing)
         h = self.h
+        light_mode = light_appearance(self)
         r = QtCore.QRectF(self.rect()).adjusted(0.5, 3.5 - 3 * h, -0.5, -0.5 - 3 * h)
-        bg = QtGui.QColor(255, 255, 255, int(7 + 6 * h))
-        border = QtGui.QColor(
-            int(28 + (34 - 28) * h), int(34 + (211 - 34) * h * 0.55), int(50 + (238 - 50) * h * 0.55),
-            int(255 * (0.9 - 0.25 * h)))
+        if light_mode:
+            bg = QtGui.QColor(255, 255, 255, int(190 + 30 * h))
+            border = QtGui.QColor(190, 205, 224, int(230 - 35 * h))
+        else:
+            bg = QtGui.QColor(255, 255, 255, int(7 + 6 * h))
+            border = QtGui.QColor(
+                int(28 + (34 - 28) * h), int(34 + (211 - 34) * h * 0.55), int(50 + (238 - 50) * h * 0.55),
+                int(255 * (0.9 - 0.25 * h)))
         p.setPen(QtGui.QPen(border, 1))
         p.setBrush(bg)
         p.drawRoundedRect(r, 16, 16)
         tile = QtCore.QRectF(r.left() + 16, r.top() + (r.height() - 36) / 2, 36, 36)
         p.setPen(Qt.NoPen)
-        tg = accent_gradient(tile.left(), tile.top(), tile.right(), tile.bottom(), int(38 + 30 * h))
-        p.setBrush(tg)
+        if light_mode:
+            p.setBrush(qcolor("#e3edff" if h <= 0.5 else "#d7e6ff"))
+        else:
+            tg = accent_gradient(tile.left(), tile.top(), tile.right(), tile.bottom(), int(38 + 30 * h))
+            p.setBrush(tg)
         p.drawRoundedRect(tile, 10, 10)
-        draw_icon(p, self.icon, tile.adjusted(8, 8, -8, -8), QtGui.QColor("#cffafe") if h > 0.5 else qcolor("#a5f3fc"))
+        icon_color = qcolor("#245dcc") if light_mode else (
+            QtGui.QColor("#cffafe") if h > 0.5 else qcolor("#a5f3fc"))
+        draw_icon(p, self.icon, tile.adjusted(8, 8, -8, -8), icon_color)
         tx = tile.right() + 14
         tw = r.right() - 16 - tx
         f = QtGui.QFont(self.font())
@@ -1922,13 +1938,13 @@ class SuggestionCard(QtWidgets.QWidget):
         f.setWeight(QtGui.QFont.Medium)
         p.setFont(f)
         fm = QtGui.QFontMetrics(f)
-        p.setPen(qcolor(TEXT_STRONG))
+        p.setPen(qcolor("#17263b") if light_mode else qcolor(TEXT_STRONG))
         title = fm.elidedText(self.prompt, Qt.ElideRight, int(tw))
         p.drawText(QtCore.QRectF(tx, r.top() + 18, tw, 22), Qt.AlignLeft | Qt.AlignVCenter, title)
         f2 = QtGui.QFont(self.font())
         f2.setPixelSize(FS_SMALL)
         p.setFont(f2)
-        p.setPen(qcolor(FAINT))
+        p.setPen(qcolor("#52627a") if light_mode else qcolor(FAINT))
         fm2 = QtGui.QFontMetrics(f2)
         p.drawText(QtCore.QRectF(tx, r.top() + 42, tw, 20), Qt.AlignLeft | Qt.AlignVCenter,
                    fm2.elidedText(self.desc, Qt.ElideRight, int(tw)))
@@ -2056,9 +2072,10 @@ class StatusPill(QtWidgets.QWidget):
     def paintEvent(self, _e):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
+        light_mode = light_appearance(self)
         r = QtCore.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        p.setPen(QtGui.QPen(QtGui.QColor(255, 255, 255, 16), 1))
-        p.setBrush(QtGui.QColor(255, 255, 255, 10))
+        p.setPen(QtGui.QPen(QtGui.QColor(15, 23, 42, 22 if light_mode else 16), 1))
+        p.setBrush(QtGui.QColor(15, 23, 42, 7) if light_mode else QtGui.QColor(255, 255, 255, 10))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         c = QtCore.QPointF(14, r.center().y())
         p.setPen(Qt.NoPen)
@@ -2066,7 +2083,7 @@ class StatusPill(QtWidgets.QWidget):
         p.drawEllipse(c, 5, 5)
         p.setBrush(qcolor(self.color))
         p.drawEllipse(c, 3, 3)
-        p.setPen(qcolor(MUTED if self.state != "ready" else "#cbd5e1"))
+        p.setPen(qcolor("#52627a" if light_mode else (MUTED if self.state != "ready" else "#cbd5e1")))
         p.setFont(self.font())
         p.drawText(r.adjusted(24, 0, -8, 0), Qt.AlignVCenter | Qt.AlignLeft, self.text)
         p.end()
@@ -2115,12 +2132,13 @@ class ChatListDelegate(QtWidgets.QStyledItemDelegate):
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         r = QtCore.QRectF(option.rect)
         text = index.data(Qt.DisplayRole) or ""
+        light_mode = light_appearance(option.widget or self.parent())
         f = QtGui.QFont(option.font)
         if index.data(self.HEADER):
             f.setPixelSize(12)
             f.setWeight(QtGui.QFont.DemiBold)
             p.setFont(f)
-            p.setPen(qcolor(FAINT))
+            p.setPen(qcolor("#64748b") if light_mode else option.palette.color(QtGui.QPalette.PlaceholderText))
             p.drawText(r.adjusted(10, 0, -8, -6), Qt.AlignLeft | Qt.AlignBottom, text)
             p.restore()
             return
@@ -2128,11 +2146,16 @@ class ChatListDelegate(QtWidgets.QStyledItemDelegate):
         hover = bool(option.state & QtWidgets.QStyle.State_MouseOver)
         if sel or hover:
             p.setPen(Qt.NoPen)
-            p.setBrush(qcolor(SURFACE_HI) if sel else QtGui.QColor(255, 255, 255, 9))
+            selected = QtGui.QColor("#e1edfc" if light_mode else SURFACE_HI)
+            p.setBrush(selected if sel else QtGui.QColor(15, 23, 42, 12) if light_mode
+                       else QtGui.QColor(255, 255, 255, 9))
             p.drawRoundedRect(r.adjusted(0, 1, 0, -1), 8, 8)
         f.setPixelSize(14)
         p.setFont(f)
-        p.setPen(qcolor(TEXT_STRONG if sel else "#c3cbd8"))
+        if light_mode:
+            p.setPen(qcolor("#17263b" if sel else "#334155"))
+        else:
+            p.setPen(qcolor(TEXT_STRONG if sel else "#c3cbd8"))
         fm = QtGui.QFontMetrics(f)
         inset = 10
         checked = index.data(Qt.CheckStateRole)
@@ -2641,8 +2664,9 @@ class Sidebar(QtWidgets.QWidget):
 
     def paintEvent(self, _e):
         p = QtGui.QPainter(self)
-        p.fillRect(self.rect(), qcolor(SIDEBAR_BG))
-        p.fillRect(QtCore.QRect(self.width() - 1, 0, 1, self.height()), qcolor(DIVIDER))
+        p.fillRect(self.rect(), self.palette().color(QtGui.QPalette.Window))
+        p.fillRect(QtCore.QRect(self.width() - 1, 0, 1, self.height()),
+                   self.palette().color(QtGui.QPalette.Mid))
         p.end()
 
     def populate(self, groups, current=None, query=""):
@@ -2851,9 +2875,12 @@ class BottomFade(QtWidgets.QWidget):
 
     def paintEvent(self, _e):
         p = QtGui.QPainter(self)
+        bg = self.parentWidget().palette().color(QtGui.QPalette.Window)
         g = QtGui.QLinearGradient(0, 0, 0, self.height())
-        g.setColorAt(0.0, qcolor(BG, 0))
-        g.setColorAt(1.0, qcolor(BG, 255))
+        transparent = QtGui.QColor(bg)
+        transparent.setAlpha(0)
+        g.setColorAt(0.0, transparent)
+        g.setColorAt(1.0, bg)
         p.fillRect(self.rect(), g)
         p.end()
 
@@ -2882,15 +2909,18 @@ class ChatHost(QtWidgets.QWidget):
 
 
 class MainArea(QtWidgets.QWidget):
-    """Very dark background with a faint cyan / violet glow at the top."""
+    """Theme-aware background with a faint cyan / violet glow at the top."""
 
     def paintEvent(self, _e):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         w, h = self.width(), self.height()
-        p.fillRect(self.rect(), qcolor(BG))
+        bg = self.palette().color(QtGui.QPalette.Window)
+        p.fillRect(self.rect(), bg)
         r = max(380.0, w * 0.55)
-        for cx, color, a in ((w * 0.38, ACCENT, 17), (w * 0.66, ACCENT_2, 20)):
+        light_mode = bg.lightness() > 127
+        glow_alpha = 11 if light_mode else 20
+        for cx, color, a in ((w * 0.38, ACCENT, glow_alpha), (w * 0.66, ACCENT_2, glow_alpha)):
             g = QtGui.QRadialGradient(QtCore.QPointF(cx, -r * 0.30), r)
             g.setColorAt(0.0, qcolor(color, a))
             g.setColorAt(0.6, qcolor(color, a * 0.35))
