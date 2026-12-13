@@ -96,6 +96,7 @@ class ChoiceDialog(W.QDialog):
         root.addWidget(self.note)
         root.addStretch(1)
         footer_widget = W.QWidget()
+        footer_widget.setObjectName('choiceFooter')
         footer = W.QHBoxLayout(footer_widget)
         footer.setContentsMargins(24, 12, 24, 18)
         footer.addStretch()
