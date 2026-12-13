@@ -114,7 +114,7 @@ PRETTY_NAMES = {
     "libreoffice": "LibreOffice", "soffice.bin": "LibreOffice",
     "gimp": "GIMP", "gimp-2.10": "GIMP", "inkscape": "Inkscape",
     "vlc": "VLC", "telegram-desktop": "Telegram", "slack": "Slack",
-    "discord": "Discord", "spotify": "Spotify", "okular": "PDF Viewer", "btop": "Resource Monitor",
+    "discord": "Discord", "spotify": "Spotify", "okular": "DevOS PDF Reader", "btop": "Resource Monitor",
     "gwenview": "Photos", "dolphin": "File Explorer", "konsole": "Terminal", "kate": "Text Editor",
     "obs": "OBS Studio", "steam": "Steam", "zoom": "Zoom",
 }

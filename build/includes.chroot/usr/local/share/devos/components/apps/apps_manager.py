@@ -102,10 +102,10 @@ _BANNED = [
     (r"Allow Plasma to show", "Allow the desktop to show"),
     (r"kcalc", "Calculator"), (r"dolphin", "File Explorer"), (r"kate", "Code Editor"),
     (r"kwrite", "Text Editor"), (r"konsole", "Terminal"), (r"spectacle", "Snipping Tool"),
-    (r"gwenview", "Photos"), (r"okular", "PDF Viewer"), (r"ark", "Zip Folders"),
+    (r"gwenview", "Photos"), (r"okular", "DevOS PDF Reader"), (r"ark", "Zip Folders"),
     (r"kolourpaint", "Paint"), (r"skanlite", "Scanner"), (r"kcharselect", "Character Map"),
     (r"kmag", "Magnifier"), (r"keepassxc", "Password Manager"), (r"kvantum", "Theme Engine"),
-    (r"okular", "PDF Viewer"), (r"gwenview", "Photos"), (r"ark", "Zip Folders"),
+    (r"okular", "DevOS PDF Reader"), (r"gwenview", "Photos"), (r"ark", "Zip Folders"),
     (r"discover", "Store"), (r"elisa", "Music"), (r"klipper", "Clipboard"),
 ]
 _BANNED_RE = re.compile(r"\b(" + "|".join(p for p, _ in _BANNED) + r")\b", re.IGNORECASE)

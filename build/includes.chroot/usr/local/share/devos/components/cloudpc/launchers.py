@@ -5,6 +5,49 @@ import re
 import tempfile
 
 
+def ensure_crx_identity(directory, app_id, command='/usr/local/bin/devos-windows-app'):
+    """Keep a hidden crx_<app_id> desktop mapping pointing at Windows App's icon.
+
+    Chrome assigns WM_CLASS=crx_<app_id>.Google-chrome when opening a PWA inside
+    an already-running Chrome process. Mapping crx_<app_id> directly to
+    devos-web-winapp stops Plasma from falling back to google-chrome.desktop.
+    """
+    if not re.fullmatch(r'[a-p]{32}', app_id or ''):
+        return False
+    directory = Path(directory)
+    target = directory / f'devos-winapp-crx-{app_id}.desktop'
+    content = (
+        '[Desktop Entry]\n'
+        'Type=Application\n'
+        'Name=Windows App\n'
+        'GenericName=Microsoft Cloud PC\n'
+        'Comment=Windows 365, Azure Virtual Desktop and remote apps\n'
+        f'Exec={command}\n'
+        'Icon=devos-web-winapp\n'
+        f'StartupWMClass=crx_{app_id}\n'
+        'Terminal=false\n'
+        'NoDisplay=true\n'
+        'Categories=Network;Office;\n'
+        'X-DevOS-WebApp=true\n'
+        'X-DevOS-WindowsAppIdentity=true\n'
+    )
+    try:
+        if target.is_file() and target.read_text(encoding='utf-8', errors='replace') == content:
+            return False
+        fd, temporary = tempfile.mkstemp(prefix='.devos-winapp-id-', dir=directory)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                handle.write(content)
+            os.chmod(temporary, 0o644)
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return True
+    except OSError:
+        return False
+
+
 def integrate(directory, command='/usr/local/bin/devos-windows-app'):
     directory = Path(directory)
     if not directory.is_dir():
@@ -33,6 +76,7 @@ def integrate(directory, command='/usr/local/bin/devos-windows-app'):
             )
             if not is_windows_app:
                 continue
+            ensure_crx_identity(directory, match[1], command)
             if values.get('X-DevOS-Cloud-Companion') == 'true' and values.get('Exec') == command and 'StartupWMClass' not in values:
                 continue
             if values.get('X-DevOS-Cloud-Companion') != 'true' and '--app-id=' + match[1] not in values.get('Exec', '') and 'windows.cloud.microsoft' not in exec_line:
