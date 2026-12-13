@@ -52,10 +52,19 @@ void feedback(QToolButton *button) {
     timer->start(1600);
 }
 
+QAction *copyAction(QToolBar *bar) {
+    for (auto *a : bar->actions()) {
+        if (a->objectName()=="edit_copy") return a;
+        if (a->text().remove('&').trimmed()=="Copy" || a->shortcuts().contains(QKeySequence("Ctrl+Shift+C")))
+            return a;
+    }
+    return nullptr;
+}
+
 void setup(QToolBar *bar) {
     QAction *copy = nullptr;
     auto *extra = bar->findChild<QAction*>("devosCopyAll",Qt::FindDirectChildrenOnly);
-    for (auto *a : bar->actions()) if (a->objectName()=="edit_copy") copy=a;
+    copy=copyAction(bar);
     if (!copy) {
         if (extra && bar->actions().contains(extra)) bar->removeAction(extra);
         return;
@@ -67,8 +76,7 @@ void setup(QToolBar *bar) {
         extra->setObjectName("devosCopyAll");
         extra->setToolTip("Copy all available text in this tab, including scrollback");
         QObject::connect(extra,&QAction::triggered,bar,[bar,extra] {
-            QAction *current=nullptr;
-            for (auto *a:bar->actions()) if (a->objectName()=="edit_copy") current=a;
+            QAction *current=copyAction(bar);
             if (!current) return;
             auto *select=current->parent() ? current->parent()->findChild<QAction*>("select-all") : nullptr;
             if (!select) {
@@ -80,16 +88,23 @@ void setup(QToolBar *bar) {
                 return;
             }
             select->trigger();
-            if (!current->isEnabled()) return;
-            bar->setProperty("copyingAll",true);
-            current->trigger();
-            bar->setProperty("copyingAll",false);
+            QTimer::singleShot(0,bar,[bar,guard=QPointer<QAction>(current)] {
+                if (!guard || guard!=copyAction(bar) || !guard->isEnabled()) {
+                    QToolTip::showText(QCursor::pos(),"No text selected",bar);
+                    return;
+                }
+                bar->setProperty("copyingAll",true);
+                guard->trigger();
+                bar->setProperty("copyingAll",false);
+            });
         });
     }
     if (!bar->actions().contains(extra)) {
         auto list=bar->actions();
         bar->insertAction(list.value(list.indexOf(copy)+1),extra);
     }
+    if (auto *all=qobject_cast<QToolButton*>(bar->widgetForAction(extra)))
+        all->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     if (btn->property("devosBound").toBool()) return;
     btn->setProperty("devosBound",true);
     auto *clip=QGuiApplication::clipboard();
@@ -106,7 +121,7 @@ void setup(QToolBar *bar) {
 }
 class Watch : public QObject {
     bool eventFilter(QObject *obj,QEvent *event) override {
-        if (event->type()==QEvent::Show || event->type()==QEvent::ActionAdded || event->type()==QEvent::ActionRemoved)
+        if (event->type()==QEvent::Show || event->type()==QEvent::ActionAdded || event->type()==QEvent::ActionRemoved || event->type()==QEvent::Polish)
             if (auto *bar=qobject_cast<QToolBar*>(obj))
                 QTimer::singleShot(0,bar,[bar]{setup(bar);});
         return false;
@@ -114,9 +129,16 @@ class Watch : public QObject {
 };
 void start() {
     qunsetenv("LD_PRELOAD");
-    auto *watch=new Watch;
-    watch->setParent(QCoreApplication::instance());
-    QCoreApplication::instance()->installEventFilter(watch);
+    QTimer::singleShot(0,QCoreApplication::instance(),[] {
+        auto *watch=new Watch;
+        watch->setParent(qApp);
+        qApp->installEventFilter(watch);
+        for (int delay : {0,350,1500})
+            QTimer::singleShot(delay,watch,[] {
+                for (auto *win:QApplication::topLevelWidgets())
+                    for (auto *bar:win->findChildren<QToolBar*>()) setup(bar);
+            });
+    });
 }
 }
 Q_COREAPP_STARTUP_FUNCTION(start)
@@ -124,7 +146,7 @@ CPP
 mv "$dir/copy.new" "$dir/copy.so"
 cat > "$dir/launch" <<'SH'
 #!/bin/sh
-exec env LD_PRELOAD="$HOME/.local/lib/devos-konsole/copy.so" /usr/bin/konsole --separate "$@"
+exec env LD_PRELOAD="$HOME/.local/lib/devos-konsole/copy.so" /usr/bin/konsole --separate -p InvertSelectionColors=true "$@"
 SH
 chmod 755 "$dir/launch"
 if [[ -f "$entry" ]] && ! grep -q '^X-DevOS-Copy=true' "$entry"; then
@@ -137,4 +159,4 @@ sed -E -e "s#^Exec=(/usr/bin/)?konsole( |$)#Exec=\"$dir/launch\"\\2#" \
 grep -Fq "Exec=\"$dir/launch\"" "$dir/new.desktop"
 install -m644 "$dir/new.desktop" "$entry"
 kbuildsycoca6 --noincremental
-echo "Open Konsole from the application menu."
+echo "Launch with: $dir/launch"
