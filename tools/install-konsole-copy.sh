@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Run as the desktop user. Only the user's Konsole launcher is customized.
+set -euo pipefail
+dir="$HOME/.local/lib/devos-konsole"
+apps="$HOME/.local/share/applications"
+entry="$apps/org.kde.konsole.desktop"
+base=/usr/share/applications/org.kde.konsole.desktop
+[[ $EUID != 0 ]] || { echo "Run without sudo"; exit 1; }
+if [[ ${1:-} == --remove ]]; then
+    if grep -qs '^X-DevOS-Copy=true' "$entry"; then
+        rm -- "$entry"
+        if [[ -f "$dir/original.desktop" ]]; then mv "$dir/original.desktop" "$entry"; fi
+    fi
+    kbuildsycoca6 --noincremental
+    exit
+fi
+[[ -f "$base" && -x /usr/bin/konsole ]]
+ldd /usr/bin/konsole | grep 'libQt6Widgets' >/dev/null || { echo "Qt6 Konsole required"; exit 1; }
+if ! command -v g++ >/dev/null || ! pkg-config --exists Qt6Widgets; then
+    sudo apt-get install --no-install-recommends g++ pkg-config qt6-base-dev
+fi
+mkdir -p "$dir" "$apps"
+g++ -std=c++17 -O2 -fPIC -shared -x c++ - -o "$dir/copy.new" $(pkg-config --cflags --libs Qt6Widgets) <<'CPP'
+#include <QtWidgets>
+#include <QtGui/QClipboard>
+
+namespace {
+void feedback(QToolButton *button) {
+    auto *timer = button->findChild<QTimer*>("devosReset");
+    if (!timer) {
+        timer = new QTimer(button);
+        timer->setObjectName("devosReset");
+        timer->setSingleShot(true);
+        QObject::connect(timer, &QTimer::timeout, button, [button] {
+            button->setText(button->defaultAction()->iconText());
+            button->setToolButtonStyle(Qt::ToolButtonStyle(button->property("oldStyle").toInt()));
+            button->setGraphicsEffect(nullptr);
+        });
+    }
+    if (!timer->isActive()) button->setProperty("oldStyle", int(button->toolButtonStyle()));
+    button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    button->setText(QStringLiteral("✓ Copied"));
+    auto *fade = new QGraphicsOpacityEffect(button);
+    button->setGraphicsEffect(fade);
+    auto *anim = new QPropertyAnimation(fade,"opacity",fade);
+    anim->setDuration(1550);
+    anim->setStartValue(0.35);
+    anim->setKeyValueAt(0.12,1.0);
+    anim->setKeyValueAt(0.82,1.0);
+    anim->setEndValue(0.4);
+    anim->start();
+    timer->start(1600);
+}
+
+void setup(QToolBar *bar) {
+    QAction *copy = nullptr;
+    auto *extra = bar->findChild<QAction*>("devosCopyAll",Qt::FindDirectChildrenOnly);
+    for (auto *a : bar->actions()) if (a->objectName()=="edit_copy") copy=a;
+    if (!copy) {
+        if (extra && bar->actions().contains(extra)) bar->removeAction(extra);
+        return;
+    }
+    auto *btn = qobject_cast<QToolButton*>(bar->widgetForAction(copy));
+    if (!btn) return;
+    if (!extra) {
+        extra = new QAction(QIcon::fromTheme("edit-select-all"),"Copy All",bar);
+        extra->setObjectName("devosCopyAll");
+        extra->setToolTip("Copy all available text in this tab, including scrollback");
+        QObject::connect(extra,&QAction::triggered,bar,[bar,extra] {
+            QAction *current=nullptr;
+            for (auto *a:bar->actions()) if (a->objectName()=="edit_copy") current=a;
+            if (!current) return;
+            auto *select=current->parent() ? current->parent()->findChild<QAction*>("select-all") : nullptr;
+            if (!select) {
+                for (auto *menu:bar->window()->findChildren<QMenu*>())
+                    for (auto *a:menu->actions()) if (a->objectName()=="select-all") select=a;
+            }
+            if (!select || !select->isEnabled()) {
+                QToolTip::showText(QCursor::pos(),"Select All unavailable",bar);
+                return;
+            }
+            select->trigger();
+            if (!current->isEnabled()) return;
+            bar->setProperty("copyingAll",true);
+            current->trigger();
+            bar->setProperty("copyingAll",false);
+        });
+    }
+    if (!bar->actions().contains(extra)) {
+        auto list=bar->actions();
+        bar->insertAction(list.value(list.indexOf(copy)+1),extra);
+    }
+    if (btn->property("devosBound").toBool()) return;
+    btn->setProperty("devosBound",true);
+    auto *clip=QGuiApplication::clipboard();
+    QObject::connect(clip,&QClipboard::dataChanged,btn,[btn] {
+        btn->setProperty("clipChanged",true);
+        QTimer::singleShot(0,btn,[btn]{btn->setProperty("clipChanged",false);});
+    });
+    QObject::connect(copy,&QAction::triggered,btn,[=] {
+        if (!btn->property("clipChanged").toBool() || !clip->mimeData() || !clip->mimeData()->hasText()) return;
+        auto *target=bar->property("copyingAll").toBool()
+            ? qobject_cast<QToolButton*>(bar->widgetForAction(extra)) : btn;
+        if (target) feedback(target);
+    });
+}
+class Watch : public QObject {
+    bool eventFilter(QObject *obj,QEvent *event) override {
+        if (event->type()==QEvent::Show || event->type()==QEvent::ActionAdded || event->type()==QEvent::ActionRemoved)
+            if (auto *bar=qobject_cast<QToolBar*>(obj))
+                QTimer::singleShot(0,bar,[bar]{setup(bar);});
+        return false;
+    }
+};
+void start() {
+    qunsetenv("LD_PRELOAD");
+    auto *watch=new Watch;
+    watch->setParent(QCoreApplication::instance());
+    QCoreApplication::instance()->installEventFilter(watch);
+}
+}
+Q_COREAPP_STARTUP_FUNCTION(start)
+CPP
+mv "$dir/copy.new" "$dir/copy.so"
+cat > "$dir/launch" <<'SH'
+#!/bin/sh
+exec env LD_PRELOAD="$HOME/.local/lib/devos-konsole/copy.so" /usr/bin/konsole --separate "$@"
+SH
+chmod 755 "$dir/launch"
+if [[ -f "$entry" ]] && ! grep -q '^X-DevOS-Copy=true' "$entry"; then
+    cp "$entry" "$dir/original.desktop"
+fi
+if [[ -f "$dir/original.desktop" ]]; then base="$dir/original.desktop"; fi
+sed -E -e "s|^Exec=(/usr/bin/)?konsole( |$)|Exec=\"$dir/launch\"\\2|" \
+    -e '/^\[Desktop Entry\]$/a X-DevOS-Copy=true' \
+    -e 's/^DBusActivatable=true/DBusActivatable=false/' "$base" > "$dir/new.desktop"
+grep -Fq "Exec=\"$dir/launch\"" "$dir/new.desktop"
+install -m644 "$dir/new.desktop" "$entry"
+kbuildsycoca6 --noincremental
+echo "Open Konsole from the application menu."
