@@ -24,7 +24,7 @@ PWA_NAV = "PwaNavigationCapturing:aux_context_keep_same_container/true"
 BASE_FEATURES = f"{PWA_NAV},PointerLockOptions,KeyboardLock,OverlayScrollbar"
 
 
-def browser_binary():
+def browser_binary(*, pinned_chrome: bool = False):
     # Prefer Chrome (diverted wrapper injects PWA_NAV on every start). Edge is
     # second — it has no equivalent divert and often falls back to --app=URL.
     prefer = (os.environ.get("DEVOS_WINDOWS_APP_BROWSER") or "chrome").strip().lower()
@@ -50,6 +50,8 @@ def browser_binary():
     )
     candidates = edge_first if prefer in ("edge", "msedge", "microsoft-edge") else chrome_first
     for family, candidate in candidates:
+        if pinned_chrome and family != "chrome":
+            continue
         if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
             return family, str(candidate)
     raise OSError("Install Google Chrome or Microsoft Edge to open Windows App.")
@@ -171,14 +173,13 @@ def _app_id_from_preferences(profile: Path) -> str | None:
 
 def discover_app_id(profile: Path | None = None) -> str | None:
     """Find a Chromium/Edge PWA app id for windows.cloud.microsoft."""
-    pinned = os.environ.get("DEVOS_WINDOWS_APP_ID", "").strip()
-    if re.fullmatch(r"[a-z0-9]{32}", pinned):
-        return pinned
-
     if profile is None:
         pinned_id, _pinned_profile = pinned_pwa_registration()
         if pinned_id:
             return pinned_id
+    pinned = os.environ.get("DEVOS_WINDOWS_APP_ID", "").strip()
+    if re.fullmatch(r"[a-z0-9]{32}", pinned):
+        return pinned
 
     apps = applications_dir()
     if apps.is_dir():
@@ -218,7 +219,7 @@ def discover_app_id(profile: Path | None = None) -> str | None:
     return None
 
 
-def focus_existing_window(app_id: str | None = None) -> bool:
+def focus_existing_window(app_id: str | None = None, *, registered_only: bool = False) -> bool:
     """Raise an already-open Windows App window if one exists.
 
     A Chrome or installer process that merely mentions the portal is not a
@@ -231,7 +232,7 @@ def focus_existing_window(app_id: str | None = None) -> bool:
         listing = subprocess.check_output(["wmctrl", "-lx"], text=True, timeout=3)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         return False
-    expected_classes = [WM_CLASS.casefold()]
+    expected_classes = [] if registered_only else [WM_CLASS.casefold()]
     if app_id and re.fullmatch(r"[a-z0-9]{32}", app_id):
         expected_classes.append(f"crx_{app_id}".casefold())
     for line in listing.splitlines():
@@ -296,8 +297,9 @@ def _chrome_extra() -> list[str]:
 
 def launch_via_default_pwa(app_id: str, profile_directory: str | None = None) -> list[str]:
     """Installed Windows App in the everyday Chrome profile — Cloud PC stays in-window."""
-    _family, binary = browser_binary()
     pinned_id, pinned_profile = pinned_pwa_registration()
+    pinned = pinned_id == app_id and bool(pinned_profile)
+    _family, binary = browser_binary(pinned_chrome=True) if pinned else browser_binary()
     if profile_directory:
         profile_args = [f"--profile-directory={profile_directory}"]
     elif pinned_id == app_id and pinned_profile:
@@ -323,7 +325,7 @@ def launch_via_default_pwa(app_id: str, profile_directory: str | None = None) ->
                 break
     return [
         binary,
-        *_chrome_extra(),
+        *(["--no-first-run", "--no-default-browser-check"] if pinned else _chrome_extra()),
         *profile_args,
         f"--class={WM_CLASS}",
         f"--enable-features={BASE_FEATURES}",
@@ -534,25 +536,19 @@ def open_isolated():
     restore_menu_entry()
     force_isolated = os.environ.get("DEVOS_WINDOWS_APP_ISOLATED", "").strip() in ("1", "true", "yes")
     app_id = discover_app_id(None)
+    pinned_id, _ = pinned_pwa_registration()
+    if pinned_id:
+        force_isolated = False
     if app_id:
         ensure_pwa_icon_mapping(app_id)
-    if focus_existing_window(app_id):
+    if not pinned_id and focus_existing_window(app_id, registered_only=bool(app_id)):
         print("Windows App: activated an existing application window.")
         return None
 
-    # Installed Windows App PWA → its own app window, the way it ran before.
-    # A normal Chrome window (--new-window) puts Cloud PC in a browser tab.
-    # An existing Chrome process can acknowledge a launch for a stale app ID.
-    # Give KDE time to map a PWA before falling back to the portal window.
+    # Chrome hands this command to an existing browser process and exits
+    # before the PWA window maps. An early exit is not a reason to open a portal.
     if app_id and not force_isolated:
-        proc = _spawn(launch_via_default_pwa(app_id))
-        try:
-            status = proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            return proc
-        if focus_existing_window(app_id):
-            return proc
-        return _spawn(_portal_command())
+        return _spawn(launch_via_default_pwa(app_id))
 
     # No id yet. Still an app window (--app=), never a browser tab.
     if not force_isolated:

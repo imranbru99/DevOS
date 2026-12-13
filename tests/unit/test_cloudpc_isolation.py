@@ -101,32 +101,29 @@ def test_uninstalled_app_opens_once_without_parallel_installer():
     spawn.assert_called_once_with(['/browser', '--app='+b.URL])
 
 
-def test_pwa_that_maps_after_handoff_does_not_open_a_second_portal_window():
+def test_saved_registration_uses_original_profile_without_opening_portal(tmp_path, monkeypatch):
     import browser_launch as b
-    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'focus_existing_window', side_effect=[False, False, True]), \
-         patch.object(b, 'discover_app_id', return_value='b' * 32), \
-         patch.object(b, 'launch_via_default_pwa', return_value=['/browser', '--app-id=' + 'b' * 32]), \
-         patch.dict(b.os.environ, {'DISPLAY': ':0'}), patch.object(b.shutil, 'which', return_value='/usr/bin/wmctrl'), \
-         patch.object(b.time, 'sleep'), \
-         patch.object(b, '_portal_command') as portal, patch.object(b, '_spawn') as spawn:
-        spawn.return_value.wait.return_value = 0
-        assert b.open_isolated() is spawn.return_value
-    spawn.assert_called_once()
-    portal.assert_not_called()
 
-
-def test_pwa_handoff_without_a_window_still_opens_the_portal_as_an_app():
-    import browser_launch as b
-    with patch.object(b, 'restore_menu_entry'), patch.object(b, 'focus_existing_window', return_value=False), \
-         patch.object(b, 'discover_app_id', return_value='b' * 32), \
-         patch.object(b, 'launch_via_default_pwa', return_value=['/browser', '--app-id=' + 'b' * 32]), \
-         patch.object(b.time, 'monotonic', side_effect=[0, 2]), \
-         patch.object(b, '_portal_command', return_value=['/browser', '--app=' + b.URL]), \
-         patch.object(b, '_spawn') as spawn:
-        spawn.return_value.wait.return_value = 0
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("DEVOS_WINDOWS_APP_ISOLATED", "1")
+    monkeypatch.setenv("DEVOS_WINDOWS_APP_ID", "b" * 32)
+    monkeypatch.setenv("DEVOS_PWA_CHROME_FLAGS", "--disable-features=PwaNavigationCapturing")
+    cfg = tmp_path / "config/devos"
+    cfg.mkdir(parents=True)
+    app_id = "ikpngljipehikgkhoejokmkciamanopi"
+    (cfg / "windows-app-pwa").write_text(f"{app_id}\nDefault\n", encoding="utf-8")
+    with patch.object(b, "browser_binary", return_value=("chrome", "/chrome")) as browser, \
+         patch.object(b, "focus_existing_window", return_value=False) as focus, \
+         patch.object(b, "_portal_command") as portal, patch.object(b, "_spawn") as spawn:
         b.open_isolated()
-    assert spawn.call_count == 2
-    assert spawn.call_args.args[0] == ['/browser', '--app=' + b.URL]
+    browser.assert_called_once_with(pinned_chrome=True)
+    focus.assert_not_called()
+    portal.assert_not_called()
+    args = spawn.call_args.args[0]
+    assert "--profile-directory=Default" in args
+    assert f"--app-id={app_id}" in args
+    assert not any(arg.startswith(("--app=", "--user-data-dir=", "--disable-features=")) for arg in args)
 
 
 def test_rewritten_shortcut_still_launches_app_id(tmp_path, monkeypatch):
