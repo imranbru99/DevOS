@@ -981,7 +981,7 @@ def end_task(pid, proc_root, uid=None, euid=None, kill=None):
     return {"status": "ENDED", "pid": pid, "name": proc["name"]}
 
 
-def read_process(proc_root, pid, pagesz):
+def read_process(proc_root, pid, pagesz, pss_cache=None):
     base = os.path.join(proc_root, str(pid))
     stat = parse_stat(read_text(os.path.join(base, "stat")))
     if not stat:
@@ -991,7 +991,13 @@ def read_process(proc_root, pid, pagesz):
     if rss_kb is None:
         rss_kb = stat["rss_pages"] * pagesz / 1024.0
     # Prefer PSS (shared-aware) so multi-process apps match Windows numbers.
-    pss_kb = parse_pss_kb(read_text(os.path.join(base, "smaps_rollup")))
+    key = (pid, stat["starttime"])
+    if pss_cache is not None and key in pss_cache:
+        pss_kb = pss_cache[key]
+    else:
+        pss_kb = parse_pss_kb(read_text(os.path.join(base, "smaps_rollup")))
+        if pss_cache is not None:
+            pss_cache[key] = pss_kb
     mem_kb = pss_kb if pss_kb is not None else rss_kb
     comm = stat["comm"]
     try:
@@ -1037,7 +1043,7 @@ def read_process(proc_root, pid, pagesz):
     return proc
 
 
-def list_processes(proc_root, pagesz):
+def list_processes(proc_root, pagesz, pss_cache=None):
     found = []
     try:
         names = os.listdir(proc_root)
@@ -1046,7 +1052,7 @@ def list_processes(proc_root, pagesz):
     for name in names:
         if not name.isdigit():
             continue
-        proc = read_process(proc_root, int(name), pagesz)
+        proc = read_process(proc_root, int(name), pagesz, pss_cache)
         if proc:
             found.append(proc)
     return found
@@ -1274,14 +1280,19 @@ class Machine:
         self._services_at = 0.0
         self._history = None
         self._history_saved_at = None
+        self._pss_cache = {}
+        self._next_pss = 0.0
 
     def _path(self, name):
         return os.path.join(self.proc_root, name)
 
-    def poll(self, services=True):
+    def poll(self, services=True, startup_enabled=True, cache_memory=False):
         now = self.clock()
         seconds = None if self._prev_time is None else max(0.0, now - self._prev_time)
-        procs = list_processes(self.proc_root, self.pagesz)
+        if now >= self._next_pss:
+            self._pss_cache.clear()
+            self._next_pss = now + 5.0
+        procs = list_processes(self.proc_root, self.pagesz, self._pss_cache if cache_memory else None)
         cpu_stat = parse_cpu_stat(read_text(self._path("stat")))
         info = parse_cpuinfo(read_text(self._path("cpuinfo")))
         ncpu = (cpu_stat or {}).get("threads") or info.get("threads") or 1
@@ -1323,7 +1334,7 @@ class Machine:
             self.system_autostart if self.system_autostart is not None else "/etc/xdg/autostart",
             self.user_autostart if self.user_autostart is not None else os.path.join(
                 os.path.expanduser("~"), ".config", "autostart"),
-        )
+        ) if startup_enabled else []
         service_rows = self._service_rows(now) if services else []
         self._prev_time = now
         self._prev_cpu = cpu_stat
@@ -1860,7 +1871,7 @@ def run_gui():
             self.stack.addWidget(self.services_table)
             self.show_page(0)
             self.timer = QtCore.QTimer(self)
-            self.timer.timeout.connect(self.refresh)
+            self.timer.timeout.connect(self._tick)
             self.timer.start(1000)
             self.refresh()
 
@@ -2063,19 +2074,26 @@ def run_gui():
             self.stack.setCurrentIndex(index)
             for widget in (self.search, self.run_btn, self.end_btn, self.action_bar):
                 widget.setVisible(index != 1)
-            if index == 1:
-                self._show_device(self.devices.currentRow())
+            if self.snap is not None:
+                self.refresh()
             for i, button in enumerate(self.nav):
                 button.setChecked(i == index)
             self._selection()
 
+        def _tick(self):
+            if self.isVisible() and not self.isMinimized():
+                self.refresh()
+            else:
+                self._series.clear()
+
         def refresh(self):
+            page = self.stack.currentIndex()
             try:
-                self.snap = self.machine.poll()
+                self.snap = self.machine.poll(services=page == 6, startup_enabled=page == 3, cache_memory=True)
             except Exception as exc:
                 self.statusBar().showMessage(str(exc))
                 return
-            for step in (
+            render = (
                 self._fill_processes,
                 self._fill_performance,
                 self._fill_history,
@@ -2083,8 +2101,9 @@ def run_gui():
                 self._fill_users,
                 self._fill_details,
                 self._fill_services,
-                self.apply_filter,
-            ):
+            )[page]
+            steps = (render,) if page == 1 else (self._fill_performance, render, self.apply_filter)
+            for step in steps:
                 try:
                     step()
                 except Exception as exc:
@@ -2195,6 +2214,11 @@ def run_gui():
                     meta.append(("GPU %d" % index, "gpu-%s" % gpu["card"], False, gpu["percent"]))
             else:
                 meta.append(("GPU", "gpu-none", False, None))
+            # Keep the chart history without updating offscreen widgets.
+            for _, key, _, value in meta:
+                self._series[key] = (self._series.get(key, []) + [value])[-60:]
+            if self.stack.currentIndex() != 1:
+                return
             previous = self.devices.currentItem()
             selected_key = previous.data(QtCore.Qt.UserRole) if previous else None
             previous_keys = [key for _label, key, _auto, _value in self._device_meta]
@@ -2209,8 +2233,6 @@ def run_gui():
                     item.setSizeHint(QtCore.QSize(0, 58))
                     self.devices.addItem(item)
             for index, (label, key, auto, value) in enumerate(meta):
-                history = self._series.get(key, [])
-                self._series[key] = (history + [value])[-60:]
                 metric = fmt_net(value) if auto else fmt_pct(value) or "—"
                 if key.startswith("disk-") and value is not None:
                     metric += " active"
@@ -2445,9 +2467,12 @@ def run_gui():
 
         def apply_filter(self):
             query = self.search.text().strip().lower()
-            self._filter_tree(query)
-            for table in (self.startup_table, self.users_table, self.details_table,
-                          self.services_table, self.history_table):
+            page = self.stack.currentIndex()
+            if page == 0:
+                self._filter_tree(query)
+            if page >= 2:
+                table = (self.history_table, self.startup_table, self.users_table,
+                         self.details_table, self.services_table)[page - 2]
                 for row in range(table.rowCount()):
                     text = " ".join(
                         (table.item(row, col).text() if table.item(row, col) else "")
