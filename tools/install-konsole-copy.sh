@@ -13,6 +13,9 @@ launcher_paths() {
 }
 [[ $EUID != 0 ]] || { echo "Run without sudo"; exit 1; }
 if [[ ${1:-} == --remove ]]; then
+    if [[ -L "$HOME/.local/bin/konsole" && "$(readlink "$HOME/.local/bin/konsole")" == "$dir/launch" ]]; then
+        rm -- "$HOME/.local/bin/konsole"
+    fi
     for id in "${launchers[@]}"; do
         launcher_paths "$id"
         if grep -qs '^X-DevOS-Copy=true' "$entry"; then
@@ -164,8 +167,12 @@ for id in "${launchers[@]}"; do
         cp "$entry" "$backup"
     fi
     if [[ -f "$backup" ]]; then base="$backup"; fi
+    if [[ "$id" == devos-terminal.desktop && -f /usr/share/applications/devos-terminal.desktop ]]; then
+        base=/usr/share/applications/devos-terminal.desktop
+    fi
     [[ -f "$base" ]] || continue
-    sed -E -e "s#^Exec=((/usr/bin/)?konsole|/usr/local/bin/devos-konsole)( |$)#Exec=\"$dir/launch\"\\3#" \
+    sed -E -e "s#^Exec=((/usr/(local/)?bin/)?konsole|/usr/local/bin/devos-konsole)( |$)#Exec=\"$dir/launch\"\\4#" \
+        -e '/^X-DBUS-(StartupType|ServiceName)=/d' \
         -e '/^\[Desktop Entry\]$/a X-DevOS-Copy=true' \
         -e 's/^DBusActivatable=true/DBusActivatable=false/' "$base" > "$dir/new.desktop"
     if ! grep -Fq "Exec=\"$dir/launch\"" "$dir/new.desktop"; then
@@ -175,5 +182,19 @@ for id in "${launchers[@]}"; do
     install -m644 "$dir/new.desktop" "$entry"
     echo "Updated $id"
 done
+mkdir -p "$HOME/.local/bin"
+if [[ ! -e "$HOME/.local/bin/konsole" && ! -L "$HOME/.local/bin/konsole" ]]; then
+    ln -s "$dir/launch" "$HOME/.local/bin/konsole"
+fi
 kbuildsycoca6 --noincremental
-echo "Launch with: $dir/launch"
+if [[ ${1:-} == --open ]]; then
+    grep -Fq "Exec=\"$dir/launch\"" "$apps/devos-terminal.desktop" || {
+        echo "DevOS Terminal launcher missing or unchanged" >&2
+        exit 1
+    }
+    if command -v gtk-launch >/dev/null; then
+        gtk-launch devos-terminal
+    else
+        kioclient6 exec applications:devos-terminal.desktop
+    fi
+fi
