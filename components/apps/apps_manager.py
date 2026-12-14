@@ -2231,19 +2231,30 @@ def run_gui(focus: Optional[str] = None, discovery: Optional[AppDiscovery] = Non
     QtCore.QCoreApplication.setAttribute(QtCore.Qt.AA_EnableHighDpiScaling, True)
     QtCore.QCoreApplication.setAttribute(QtCore.Qt.AA_UseHighDpiPixmaps, True)
     # Keep confirmation and input dialogs consistent across DevOS apps.
-    import sys as _dialog_sys
-    from pathlib import Path as _DialogPath
-    _dialog_sys.path.insert(0, str(_DialogPath(__file__).resolve().parent.parent))
-    from devos_dialogs import install as _install_dialog_style
-    from app_identity import prepare as prepare_identity
-    prepare_identity("devos-apps")
+    from pathlib import Path
+    # The standalone bin copy and the components/apps copy share helpers.
+    here = Path(__file__).resolve().parent
+    helpers = (here.parent / "share/devos/components" if here.name == "bin"
+               else here.parent)
+    sys.path.insert(0, str(helpers))
+    try:
+        from devos_dialogs import install as _install_dialog_style
+    except ImportError:
+        _install_dialog_style = None
+    try:
+        from app_identity import prepare as prepare_identity, apply as apply_identity, show_window
+    except ImportError:
+        prepare_identity = apply_identity = show_window = None
+    if prepare_identity:
+        prepare_identity("devos-apps")
     qapp = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
-    _install_dialog_style(qapp)
+    if _install_dialog_style:
+        _install_dialog_style(qapp)
     qapp.setApplicationName("devos-apps")
     qapp.setApplicationDisplayName("DevOS Apps")
     qapp.setDesktopFileName("devos-apps")
-    from app_identity import apply as apply_identity, show_window
-    apply_identity(qapp, "devos-apps")
+    if apply_identity:
+        apply_identity(qapp, "devos-apps")
     if QtGui.QIcon.themeName() in ("", "hicolor"):
         try:
             from devos_appearance import current_mode
@@ -2262,7 +2273,10 @@ def run_gui(focus: Optional[str] = None, discovery: Optional[AppDiscovery] = Non
     except Exception:
         qapp.setStyleSheet(STYLE)
     win = Window()
-    show_window(win, "devos-apps")
+    if show_window:
+        show_window(win, "devos-apps")
+    else:
+        win.show()
     if os.environ.get("DEVOS_APPS_SMOKE"):
         QtCore.QTimer.singleShot(int(os.environ.get("DEVOS_APPS_SMOKE")), qapp.quit)
     return qapp.exec_()
