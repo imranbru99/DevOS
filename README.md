@@ -1,32 +1,50 @@
+<a name="top"></a>
 <p align="center">
-  <img src="build/includes.chroot/etc/calamares/branding/devos/logo.png" width="76" alt="DevOS logo">
+  <img src="build/includes.chroot/etc/calamares/branding/devos/logo.png" width="72" alt="DevOS">
 </p>
-<h1 align="center">DevOS</h1>
-<p align="center"><strong>Your desktop. Your intelligence.</strong><br>
-A familiar Linux desktop with local AI, developer workflows, and thoughtful everyday tools.</p>
+<h1 align="center">DevOS 26.04 LTS</h1>
+<p align="center"><strong>A familiar desktop for everyday work, local AI and software development.</strong><br>
+Ubuntu 26.04 LTS · KDE Plasma · 64-bit Intel and AMD PCs</p>
+
 <p align="center">
-  <a href="https://github.com/imranbru99/DevOS/releases"><img src="https://img.shields.io/badge/Explore-Releases-2563eb?style=flat-square" alt="Explore releases"></a>
-  <img src="https://img.shields.io/badge/Base-Ubuntu_26.04_LTS-334155?style=flat-square&amp;logo=ubuntu&amp;logoColor=white" alt="Ubuntu 26.04 LTS source target">
-  <img src="https://img.shields.io/badge/Desktop-KDE_Plasma-334155?style=flat-square&amp;logo=kde&amp;logoColor=white" alt="KDE Plasma">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/Code-MIT-10b981?style=flat-square" alt="MIT licensed project code"></a>
+  <a href="https://drive.google.com/drive/folders/1RHM8niXwkPsqzOkiMxxp4tpf41bnyJ01?usp=sharing"><img src="docs/images/showcase/download-iso.svg" width="356" alt="Download DevOS ISO from the Google Drive folder"></a>
 </p>
+
 <p align="center">
-  <a href="#try-devos">Download &amp; install</a> ·
+  <strong><a href="https://drive.google.com/drive/folders/1RHM8niXwkPsqzOkiMxxp4tpf41bnyJ01?usp=sharing">Open ISO downloads</a></strong> ·
+  <a href="#try-devos">USB &amp; installation guide</a> ·
+  <a href="#keep-an-existing-installation-current">Update an existing PC</a>
+</p>
+
+> **Looking for the installer?** Open the folder above, select a file ending in `.iso` and choose **Download**.
+> GitHub’s **Code → Download ZIP** gives you source code. The `devos-update.tar.gz` release asset updates an existing installation.
+> If the folder has no visible ISO, [report a missing download](https://github.com/imranbru99/DevOS/issues/new) or [build from source](#build-and-contribute).
+
+<p align="center">
   <a href="#a-closer-look">Screenshots</a> ·
-  <a href="#complete-feature-guide">All features</a> ·
-  <a href="#build-and-contribute">Build from source</a>
+  <a href="#complete-feature-guide">Feature guide</a> ·
+  <a href="#app-directory">120 app choices</a> ·
+  <a href="#first-day-with-devos">First steps</a> ·
+  <a href="#troubleshooting">Help</a> ·
+  <a href="#documentation">Docs</a>
 </p>
 
 ![DevOS — Your desktop. Your intelligence.](docs/images/showcase/hero.svg)
 
-**Start with a desktop you recognize. Make it your own with tools that work together.**
-DevOS brings a Windows-familiar workspace to KDE Plasma, adds an on-device assistant,
-and connects coding, files, voice, system care, and optional personal features in one place.
-Use it for everyday browsing, building your next project, or exploring local AI on your own hardware.
+**DevOS is a Linux desktop built around the way you work.** Open This PC to manage drives, dictate a note in Bangla or English, ask a local model to explain a log, or run the same development workflow across several projects. Choose optional apps during setup and change them later in DevOS Features.
 
-> **Source updated: 2 December 2026.** This page describes the current repository.
-> Published ISOs and stable update bundles may contain an earlier feature set;
-> check the release notes for the version you install.
+| I want to… | Start here | What to expect |
+| --- | --- | --- |
+| Move from Windows | [Migration guide](docs/COMING_FROM_WINDOWS.md) | Familiar menus, shortcuts, file management and alternatives for common Windows apps |
+| Try it before installing | [Hardware and USB guide](#try-devos) | Check display, audio and networking before changing partitions |
+| Work offline | [Local AI](docs/LOCAL_AI.md) | Chat and a local API once the engine and model are available |
+| Build software | [Developer workstation](docs/DEVELOPER_WORKSTATION.md) | Editors, local services, browser profiles and repeatable [agent workflows](docs/AI_PIPELINE.md) |
+| Set up a shared PC | [Personal and family tools](#optional-islamic-features) | Optional reminders, reading, Kids Mode and browser filtering |
+| Find an app | [Browse by category](#app-directory) | Individual choices, setup methods and feature IDs |
+
+**Source guide · 15 December 2026** · [Release notes](https://github.com/imranbru99/DevOS/releases) · [Changelog](CHANGELOG.md) · [MIT project license](LICENSE)
+
+This guide describes the repository. An ISO or update bundle can contain an earlier set of features. Check the version and checksum supplied with your download.
 
 ## Built for your day
 
@@ -129,9 +147,9 @@ and speech setup may require internet; hourly timing is a personal reminder pref
 
 ## Complete feature guide
 
-The sections below restore the detailed feature coverage alongside the product overview.
+Expand a section to see the tools available for that workflow.
 Features can be built in, enabled by a preset, or installed on demand. The
-[complete app and feature catalog](docs/APP_CATALOG.md) lists **all 121 catalog entries**
+[complete app and feature catalog](docs/APP_CATALOG.md) lists **all 120 catalog entries**
 with their delivery method, rather than assuming every optional app ships installed.
 
 <details open>
@@ -367,7 +385,266 @@ with their delivery method, rather than assuming every optional app ships instal
 
 </details>
 
+## App directory
+
+**120 selectable entries across 13 categories.** Open **DevOS Features → Apps & features**, choose a preset or search for a single app, then review the changes before applying them. A preset can change several selections at once.
+
+These groups show the choices in the [source catalog](components/features/feature_catalog.py). A setup entry may provide several programs. A web app opens an online service. An offline installer cached on the USB does not mean the app is already installed.
+
+| Category | Choices | Examples |
+| --- | ---: | --- |
+| Office & documents | 11 | ONLYOFFICE, LibreOffice, Calibre |
+| Internet & email | 10 | Chrome, Firefox, Outlook |
+| Calls & messaging | 7 | Zoom, Signal, Telegram |
+| Music & video | 7 | VLC, Spotify, Mixxx |
+| Photo, design & video editing | 13 | Krita, Blender, OBS Studio |
+| Games | 5 | Steam, Heroic, Lutris |
+| Developer tools | 17 | Antigravity, Cursor, VS Code |
+| Everyday tools | 20 | File Explorer, Terminal, Timeshift |
+| Security & privacy | 6 | KeePassXC, Bitwarden, firewall |
+| Language & fonts | 2 | Bangla input, Noto fonts |
+| Windows & Android apps | 4 | Bottles, Windows VM, Android |
+| DevOS tools | 14 | Voice Typing, Phone Link, Vault |
+| Islamic & family | 4 | Islamic, Kids Mode, Family Safety |
+
+Expand any category for its full list, or [open the searchable catalog on one page](docs/APP_CATALOG.md).
+
+<details>
+<summary><strong>Office &amp; documents</strong> · 11 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| ONLYOFFICE (Word, Excel, PowerPoint look-alike) | `onlyoffice` | Flatpak |
+| LibreOffice Writer, Calc, Impress | `libreoffice` | Distribution packages |
+| WPS Office | `wps` | Flatpak |
+| Office-compatible fonts | `officefonts` | Distribution packages |
+| Microsoft core fonts (Arial, Times New Roman, Verdana…) | `msfonts` | Distribution packages |
+| PDF tools: merge, split, sign, annotate | `pdftools` | Distribution packages |
+| Joplin notes | `notes` | Flatpak |
+| Obsidian | `obsidian` | Flatpak |
+| Calendar & reminders | `calendar` | Distribution packages |
+| XMind mind maps | `mindmap` | Flatpak |
+| Calibre | `calibre` | Distribution packages |
+
+</details>
+
+<details>
+<summary><strong>Internet &amp; email</strong> · 10 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| Google Chrome | `chrome` | DevOS handler, Setup script |
+| Microsoft Edge | `edge` | Flatpak |
+| Firefox | `firefox` | Flatpak |
+| Brave | `brave` | Flatpak |
+| Thunderbird email | `thunderbird` | Flatpak |
+| Windows App (Microsoft) | `winapp` | Web app |
+| Microsoft 365 (Word, Excel, PowerPoint online) | `m365web` | Web app |
+| Outlook (Microsoft) | `outlookweb` | Web app |
+| qBittorrent | `torrent` | Distribution packages |
+| File Transfer (FileZilla) | `filezilla` | Distribution packages |
+
+</details>
+
+<details>
+<summary><strong>Calls &amp; messaging</strong> · 7 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| WhatsApp | `whatsapp` | Flatpak |
+| Zoom | `zoom` | Flatpak |
+| Microsoft Teams | `teams` | Flatpak |
+| Telegram | `telegram` | Flatpak |
+| Discord | `discord` | Flatpak |
+| Slack | `slack` | Flatpak |
+| Signal | `signal` | Flatpak |
+
+</details>
+
+<details>
+<summary><strong>Music &amp; video</strong> · 7 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| VLC media player | `vlc` | Distribution packages |
+| Spotify | `spotify` | Flatpak |
+| Camera | `webcam` | Base-image flag, Distribution packages |
+| Voice Recorder | `recorder` | Distribution packages |
+| mpv | `mpv` | Distribution packages |
+| Mixxx | `mixxx` | Distribution packages |
+| Kid3 | `kid3` | Distribution packages |
+
+</details>
+
+<details>
+<summary><strong>Photo, design &amp; video editing</strong> · 13 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| Paint (KolourPaint) | `paint` | Distribution packages |
+| Photoshop Alternative (Photopea) | `photopea` | Web app |
+| Adobe Photoshop Web | `photoshop_web` | Web app |
+| GIMP | `gimp` | Distribution packages |
+| Krita | `krita` | Flatpak |
+| Inkscape | `inkscape` | Distribution packages |
+| Kdenlive video editor | `kdenlive` | Flatpak |
+| OBS Studio | `obs` | Flatpak |
+| Audacity | `audacity` | Flatpak |
+| Blender | `blender` | Flatpak |
+| HandBrake | `handbrake` | Flatpak |
+| Scribus | `scribus` | Distribution packages |
+| Darktable | `darktable` | Distribution packages |
+
+</details>
+
+<details>
+<summary><strong>Games</strong> · 5 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| Steam | `steam` | Flatpak |
+| Heroic (Epic Games, GOG, Amazon) | `heroic` | Flatpak |
+| Lutris | `lutris` | Flatpak |
+| ProtonUp-Qt | `protonup` | Flatpak |
+| Xbox | `xbox` | Web app |
+
+</details>
+
+<details>
+<summary><strong>Developer tools</strong> · 17 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| Google Antigravity | `antigravity` | DevOS handler, Setup script |
+| Antigravity IDE | `antigravity-kde` | DevOS handler, Setup script |
+| Cursor AI Code Editor | `cursor` | Setup script |
+| Cursor Agent | `cursor-agent` | DevOS handler, Setup script |
+| ChatGPT Desktop & Coding Agent | `chatgpt` | Flatpak |
+| Claude Desktop | `claude` | Flatpak |
+| OpenAI Codex CLI | `codex` | Setup script |
+| PuTTY SSH & Telnet Client | `putty` | Distribution packages |
+| Visual Studio Code | `vscode` | DevOS handler, Setup script |
+| Web servers & databases | `devservers` | Distribution packages |
+| Postman | `postman` | Flatpak |
+| DBeaver | `dbeaver` | Flatpak |
+| GitHub Desktop | `githubdesktop` | Flatpak |
+| Android Studio | `androidstudio` | Flatpak |
+| KiCad | `kicad` | Distribution packages |
+| Geany | `geany` | Distribution packages |
+| Meld | `meld` | Distribution packages |
+
+</details>
+
+<details>
+<summary><strong>Everyday tools</strong> · 20 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| Calculator | `calculator` | Distribution packages |
+| Notepad | `notepad` | Base-image flag, DevOS handler |
+| Snipping Tool | `snip` | Distribution packages |
+| Photos | `photos` | Base-image flag, DevOS handler |
+| File Explorer | `explorer` | Base-image flag, DevOS handler |
+| Terminal | `terminal` | Base-image flag, DevOS handler |
+| Character Map | `charmap` | Distribution packages |
+| Clock & alarms | `alarms` | Flatpak |
+| Weather | `weather` | Web app |
+| Maps | `maps` | Web app |
+| OneDrive | `onedrive` | Web app |
+| Storage Sense (disk usage map) | `diskusage` | Distribution packages |
+| Remote desktop (AnyDesk + RustDesk) | `remote` | Flatpak |
+| Remote Desktop (Remmina) | `remmina` | Distribution packages |
+| Scanner app | `scanner` | Distribution packages |
+| System restore points (Timeshift) | `timeshift` | Distribution packages |
+| Accessibility (screen reader, magnifier, on-screen keyboard) | `access` | Distribution packages |
+| Flatpak app manager (Warehouse) | `appstore` | Flatpak |
+| Nextcloud Desktop | `nextcloud` | Distribution packages |
+| Stellarium | `stellarium` | Distribution packages |
+
+</details>
+
+<details>
+<summary><strong>Security &amp; privacy</strong> · 6 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| Firewall (on) | `firewall` | Base-image flag, Distribution packages |
+| ClamTk virus scanner window | `antivirus` | Distribution packages |
+| Password Manager (KeePassXC) | `passwords` | Distribution packages |
+| Bitwarden | `bitwarden` | Flatpak |
+| Fingerprint sign-in | `fingerprint` | Distribution packages |
+| Company network (Active Directory) | `domain` | Distribution packages |
+
+</details>
+
+<details>
+<summary><strong>Language &amp; fonts</strong> · 2 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| Bangla typing (Avro phonetic) | `bangla` | Distribution packages |
+| Fonts for all languages | `notofonts` | Base-image flag, Distribution packages |
+
+</details>
+
+<details>
+<summary><strong>Windows &amp; Android apps</strong> · 4 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| Windows apps (.exe, .msi) | `winapps` | Distribution packages |
+| Windows virtual machine | `winvm` | Distribution packages |
+| Bottles | `bottles` | Flatpak |
+| Android apps (.apk) | `android` | Distribution packages |
+
+</details>
+
+<details>
+<summary><strong>DevOS tools</strong> · 14 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| Task Manager | `taskman` | Base-image flag, DevOS handler |
+| Network Usage | `netusage` | Base-image flag, DevOS handler |
+| DevOS Security | `security` | Base-image flag, DevOS handler |
+| DevOS Notes | `devosnotes` | Base-image flag, DevOS handler |
+| Voice Typing (Win+Alt+A / H) | `voicetype` | Base-image flag, DevOS handler |
+| AI on selected text (Win+Alt+Shift+A) | `aiactions` | Base-image flag, DevOS handler |
+| Clipboard history (Win+V) | `clipboard` | Base-image flag, DevOS handler |
+| Emoji panel (Win+.) | `emoji` | Base-image flag, DevOS handler |
+| DevOS AI Code Agent | `codeagent` | Base-image flag, DevOS handler |
+| Phone Link | `phonelink` | Base-image flag, DevOS handler |
+| DevOS Share | `share` | Base-image flag, DevOS handler |
+| Cloud Backup | `backup` | Base-image flag, DevOS handler |
+| DevOS Vault | `vault` | Base-image flag, DevOS handler |
+| Restore points | `restore` | Base-image flag, DevOS handler |
+
+</details>
+
+<details>
+<summary><strong>Islamic &amp; family</strong> · 4 choices</summary>
+
+| App or feature | Feature ID | Delivery |
+| --- | --- | --- |
+| Islamic DevOS: prayer times, Quran & Hadith | `islamic` | Base-image flag, DevOS handler |
+| Kids Mode (parent PIN exit) | `kids` | Base-image flag, DevOS handler |
+| Family Safety: block adult content | `familysafe` | Base-image flag, DevOS handler |
+| Modesty filter: blur adult women body regions | `modesty` | Base-image flag, DevOS handler |
+
+</details>
+
+[Back to downloads](#try-devos) · [Everyday commands](#everyday-commands)
+
 ## A closer look
+
+| Installation | Local AI |
+| --- | --- |
+| ![DevOS installer welcome page](docs/images/gallery_installer_welcome.png) | ![DevOS AI model choices](docs/images/devos_ai_models.png) |
+| **Developer workflows** | **Performance** |
+| ![AI Command Pipeline project view](docs/images/real_ai_pipeline_gui.png) | ![Task Manager memory usage](docs/images/real_task_manager_memory_zram.png) |
+
+Open a screenshot to inspect it at full size. These captures span multiple builds. [Browse the full gallery](docs/SCREENSHOTS.md).
+
 
 ### Your files, clearly arranged
 
@@ -413,15 +690,48 @@ they do not certify every device or the current release.*
 
 ## Try DevOS
 
-**[Browse releases](https://github.com/imranbru99/DevOS/releases)** ·
-**[Browse published ISO files](https://drive.google.com/drive/folders/1RHM8niXwkPsqzOkiMxxp4tpf41bnyJ01?usp=sharing)**
+<p align="center">
+  <a href="https://drive.google.com/drive/folders/1RHM8niXwkPsqzOkiMxxp4tpf41bnyJ01?usp=sharing"><img src="docs/images/showcase/download-iso.svg" width="356" alt="Download DevOS ISO from the Google Drive folder"></a>
+</p>
 
-1. **Choose an image.** Read its release notes and verify its checksum when provided.
-2. **Create a bootable USB.** Use Rufus, balenaEtcher, or an equivalent image writer.
-   Choose a USB large enough for the downloaded ISO; writing it erases that USB.
-3. **Boot and try the live desktop.** Check Wi-Fi/Ethernet, display, sound, and your peripherals.
-4. **Install when ready.** Back up your files and review the installer’s target disk and partition
-   summary carefully. Erase-disk installation deletes the selected disk’s contents.
+**[Open the ISO folder in Google Drive](https://drive.google.com/drive/folders/1RHM8niXwkPsqzOkiMxxp4tpf41bnyJ01?usp=sharing)** · [Check release notes](https://github.com/imranbru99/DevOS/releases)
+
+### From download to first boot
+
+1. **Get the image.** Choose a DevOS `.iso` for an amd64 PC. In Drive, use the file’s **⋮ → Download** menu. If a matching `.sha256` file is available, download it alongside the ISO. A large disk image does not need to open in Drive’s preview.
+2. **Check the file.** Compare its SHA-256 with the published value for that exact image. Stop if the values differ. A checksum for the update archive cannot verify an ISO.
+3. **Write a USB drive.** Back up the USB first. Use an **8 GB or larger** drive and an image writer such as [Rufus](https://rufus.ie/) or [balenaEtcher](https://etcher.balena.io/). Select the ISO, confirm the USB device by size and name, then write the image. **This erases the USB.**
+4. **Boot the USB.** Restart and select the USB in your PC’s boot menu. The key varies by manufacturer. Prefer the UEFI entry for a modern UEFI installation. If the display stays blank, try the compatibility graphics option when offered.
+5. **Check the live session.** Test Wi-Fi or Ethernet, speakers, keyboard, touchpad and screen scaling. Connect a laptop to power. Back up the destination PC before partitioning.
+6. **Choose the target carefully.** Erase disk removes everything on the selected disk. To keep another OS, review the manual partition choices and existing EFI partition before continuing. Leave additional drives untouched unless you intend to change them.
+7. **Review the summary.** Confirm the disk, account, time zone, AI model and app choices. Proceed only when the planned changes match your selections. Remove the USB when prompted and boot from the internal disk.
+
+<details>
+<summary><strong>Verify the ISO on Windows, Linux or macOS</strong></summary>
+
+Open a terminal in the download folder. Replace the example filename if your image has a different name.
+
+**Windows PowerShell**
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\devos-26.04-amd64.iso
+```
+
+**Linux**
+
+```bash
+sha256sum devos-26.04-amd64.iso
+```
+
+**macOS**
+
+```bash
+shasum -a 256 devos-26.04-amd64.iso
+```
+
+Compare all 64 hexadecimal characters. Without an independently published checksum, computing a hash only gives you a local reference.
+
+</details>
 
 ### Hardware planning
 
@@ -450,6 +760,67 @@ Stable releases and source commits are different update channels. A source chang
 appearing here does not mean it is already in the latest stable bundle or ISO.
 If `devos` is unavailable on an older installation, follow its matching update
 instructions rather than replacing unrelated components. [Update guide](docs/UPDATES.md).
+
+## First day with DevOS
+
+### Choose what runs on your PC
+
+| Task | Where to go | What to check |
+| --- | --- | --- |
+| Change the software selection | **DevOS Features → Apps & features** | Inspect selected items and pending downloads before **Apply changes** |
+| Remove an installed app | **Apps → Installed apps → ⋯ → Uninstall** | Check the publisher and location. Some system components are protected. |
+| Change the browser or PDF reader | **DevOS Features → Default apps** | Pick an installed application for each file type |
+| Reduce background activity | **Task Manager → Startup apps** | Disable optional launchers you recognize. Check **Processes** again after signing in. |
+| Understand memory use | **Task Manager → Performance → Memory** | Compare available memory and the largest processes while running your usual apps |
+| Save a terminal transcript | **Terminal → Copy All** | Use **Copy** for a selection. Review the transcript for passwords, tokens and private paths before sharing. |
+| Prepare for recovery | **Backup** and **Restore** | Keep an independent copy of important files and test restoring a sample |
+
+**Installed apps, menu shortcuts and feature selections answer different questions.** A menu result can be a website or a profile shortcut. A selected feature can still be waiting for a download. For example, Cursor and Cursor Agent are separate choices, as are Google Antigravity and Antigravity IDE. Check the exact entry before removing either one.
+
+### Try a local AI workflow
+
+1. Open **DevOS AI** and check the active model. Start small on a machine with limited memory.
+2. Ask *“What hardware does this PC have?”* Then attach a short document and ask for a summary. Review answers before using them for important decisions.
+3. For dictation, select the microphone in system settings and test a sentence in Voice Typing. Check the language and speech provider if recognition is inaccurate.
+4. For development, try the local endpoint below after starting the AI service. Leave network sharing off if only this PC needs access.
+
+```bash
+curl -fsS http://127.0.0.1:11434/health
+```
+
+<details>
+<summary><strong>Send a chat request from a terminal</strong></summary>
+
+```bash
+curl -fsS http://127.0.0.1:11434/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"devos-ai","stream":false,"messages":[{"role":"user","content":"Explain this Linux command in one sentence: df -h"}]}'
+```
+
+See the [API guide](docs/LOCAL_AI.md) for streaming, client configuration and network access. The loopback address refers to the machine running the command.
+
+</details>
+
+### Pick the right way to run an app
+
+| What you have | Start with | Before you rely on it |
+| --- | --- | --- |
+| A Linux app or Flatpak | DevOS Features or the app store | Check its package source and permissions |
+| A Microsoft 365 or Outlook account | Web app | Confirm your account, connectivity and subscription |
+| A Windows installer | [Windows compatibility guide](docs/WINDOWS_COMPAT.md) | Test your exact version and plugins. Some drivers and anti-cheat systems need Windows. |
+| A remote Windows desktop | [Microsoft Windows App](docs/WINDOWS_APP.md) | You need access to a compatible remote service or workspace |
+| An Android app | [Android setup](docs/ANDROID_COMPAT.md) | Check kernel, graphics and app service requirements |
+| A PC game | Steam, Heroic or Lutris | Check the game, graphics driver and compatibility layer together |
+
+### Know what goes online
+
+| Activity | Network and privacy considerations |
+| --- | --- |
+| Local chat | Inference can run on the PC after setup. Downloads, web searches and cloud agents can contact external services. |
+| Voice | The configured speech provider determines whether audio stays local. Check it before dictating sensitive information. |
+| Browser profiles | Separate profiles help organize sessions. Account sync is controlled by the browser. |
+| Phone Link and sharing | Review the paired device. A public share can expose your local service to people outside your network. Stop sharing after the demo. |
+| Backup | Review the destination account and selected folders. Keep recovery credentials separate from the computer. |
 
 ## Connect the apps you need
 
@@ -506,6 +877,38 @@ For available options, use that command's `--help`.
 | `devos modesty status` | Browser-filter status |
 | `devos update --check` | Stable update check |
 
+## Troubleshooting
+
+| Symptom | First check |
+| --- | --- |
+| I see only a ZIP or a small update archive | Use the [ISO folder](https://drive.google.com/drive/folders/1RHM8niXwkPsqzOkiMxxp4tpf41bnyJ01?usp=sharing) and look for the `.iso` extension. If it is missing, report the folder and build you expected. |
+| The PC returns to the installer | Remove the USB after setup and choose the internal boot entry. The USB menu is separate from the installed system’s GRUB menu. |
+| The screen goes black during startup | Try the USB graphics fallback and note the GPU model and the last visible screen. See [hardware and drivers](docs/HARDWARE_DRIVERS_AND_NETWORKING.md). |
+| A selected app is missing | Check pending or failed tasks in Features, network access and available space. The installer may need to fetch optional packages. |
+| An app still appears after removal | Refresh Installed apps and check whether the menu item is a web app, another profile or a separate agent. |
+| Chrome shows “Aw, Snap!” | Record the error code, affected site and whether other programs crash too. Follow [Chrome diagnostics](docs/CHROME_TROUBLESHOOTING.md). |
+| My system slows down | Compare CPU, available memory and disk activity over time in Task Manager. Review [heavy workloads](docs/HEAVY_LOAD_AND_STORAGE_OPTIMIZATION.md). |
+| A drive or snapshot will not mount | Record the device and filesystem first. Avoid formatting or repair attempts until you have a backup. See [Btrfs recovery](docs/BTRFS_RECOVERY.md). |
+
+<details>
+<summary><strong>Collect a small diagnostic report</strong></summary>
+
+Run the relevant read-only commands on the affected PC. Review the output and redact personal information before posting it.
+
+```bash
+cat /etc/os-release
+uname -r
+df -h /
+free -h
+systemctl --failed --no-pager
+systemctl --user --failed --no-pager
+journalctl -b -p err --no-pager | tail -40
+```
+
+For an issue from the previous boot, replace `-b` with `-b -1` if the journal retained that boot.
+
+</details>
+
 ## Build and contribute
 
 DevOS’s source targets **Ubuntu 26.04 LTS (Resolute), amd64**. Build with a compatible
@@ -521,6 +924,21 @@ make iso-docker
 Output: `out/devos-26.04-amd64.iso` (unless overridden). See the
 [build script](build/build-iso.sh), [Makefile](Makefile), and
 [developer guide](docs/DEVELOPER_WORKSTATION.md) for configuration.
+
+### What the ISO build checks
+
+The [image verifier](build/verify-image.py) checks the [required source inventory](build/required-sources.txt), records the build inputs and compares the application files with the prepared filesystem and the compressed image. The [boot checks](tests/boot/verify-iso-bootability.sh) inspect the boot layout. These checks help catch missing files and stale launchers before publication.
+
+For release testing, boot both BIOS and UEFI virtual machines, install to a disposable disk, remove the ISO and reboot. Check the installed boot menu, sign-in, terminal toolbar, optional app selection and removal. Repeat on the hardware you plan to support.
+
+| Repository area | Purpose |
+| --- | --- |
+| [components](components/) | Applications, services and the feature catalog |
+| [build/includes.chroot](build/includes.chroot/) | Files staged into the operating system |
+| [build/hooks](build/hooks/) | Changes applied during image assembly |
+| [tools](tools/) | Packaging, diagnostics and maintenance scripts |
+| [tests](tests/) | Unit checks and boot validation |
+| [docs](docs/) | User guides, screenshots and engineering notes |
 
 For a change, run the relevant tests on its supported platform. For example:
 
@@ -542,7 +960,7 @@ excerpt. Review logs for private information before sharing them.
 
 | Start here | Go deeper |
 | --- | --- |
-| [Complete app catalog — 121 entries](docs/APP_CATALOG.md) | [Local AI](docs/LOCAL_AI.md) |
+| [Complete app catalog — 120 entries](docs/APP_CATALOG.md) | [Local AI](docs/LOCAL_AI.md) |
 | [Coming from Windows](docs/COMING_FROM_WINDOWS.md) | [AI Pipeline](docs/AI_PIPELINE.md) |
 | [Updates](docs/UPDATES.md) | [Storage & recovery](docs/STORAGE_MANAGEMENT.md) |
 | [Hardware & networking](docs/HARDWARE_DRIVERS_AND_NETWORKING.md) | [Maintenance](docs/LONG_TERM_MAINTENANCE.md) |
@@ -564,3 +982,11 @@ DevOS project code is available under the [MIT License](LICENSE).
 Bundled operating-system packages, models, media, and third-party tools retain
 their respective licenses. See component notices such as the
 [Modesty Filter credits](components/modesty/THIRD_PARTY.txt).
+
+---
+
+<p align="center">
+  <a href="https://drive.google.com/drive/folders/1RHM8niXwkPsqzOkiMxxp4tpf41bnyJ01?usp=sharing"><img src="docs/images/showcase/download-iso.svg" width="356" alt="Download DevOS ISO from the Google Drive folder"></a>
+</p>
+
+<p align="center"><a href="#top">Back to top</a> · <a href="#try-devos">Installation guide</a> · <a href="https://github.com/imranbru99/DevOS/issues">Get help</a></p>

@@ -1,8 +1,8 @@
 # Complete DevOS app and feature catalog
 
-Generated from [`components/features/feature_catalog.py`](../components/features/feature_catalog.py) on **2 December 2026**.
+Generated from [`components/features/feature_catalog.py`](../components/features/feature_catalog.py) on **15 December 2026**.
 
-All **121 selectable entries** are listed below. This is the catalog, not a list of applications installed on every PC. Presets, hardware filters, accounts, licenses, and package availability affect installation.
+All **120 selectable entries** are listed below. This is the catalog, not a list of applications installed on every PC. Presets, hardware filters, accounts, licenses, and package availability affect installation.
 
 Delivery labels describe the configured source: base-image flag, DevOS handler, distribution package, Flatpak, web app, or setup script. A base-image flag can still be changed by installer selection. Optional packages may need downloads even on images with an offline archive.
 
@@ -35,7 +35,7 @@ Delivery labels describe the configured source: base-image flag, DevOS handler, 
 | Microsoft 365 (Word, Excel, PowerPoint online) | `m365web` | Web app |
 | Outlook (Microsoft) | `outlookweb` | Web app |
 | qBittorrent | `torrent` | Distribution packages |
-| FileZilla | `filezilla` | Distribution packages |
+| File Transfer (FileZilla) | `filezilla` | Distribution packages |
 
 ## Calls & messaging
 
@@ -126,7 +126,7 @@ Delivery labels describe the configured source: base-image flag, DevOS handler, 
 | Weather | `weather` | Web app |
 | Maps | `maps` | Web app |
 | OneDrive | `onedrive` | Web app |
-| Disk usage map | `diskusage` | Distribution packages |
+| Storage Sense (disk usage map) | `diskusage` | Distribution packages |
 | Remote desktop (AnyDesk + RustDesk) | `remote` | Flatpak |
 | Remote Desktop (Remmina) | `remmina` | Distribution packages |
 | Scanner app | `scanner` | Distribution packages |
@@ -142,11 +142,10 @@ Delivery labels describe the configured source: base-image flag, DevOS handler, 
 | --- | --- | --- |
 | Firewall (on) | `firewall` | Base-image flag, Distribution packages |
 | ClamTk virus scanner window | `antivirus` | Distribution packages |
-| KeePassXC password manager | `passwords` | Distribution packages |
+| Password Manager (KeePassXC) | `passwords` | Distribution packages |
 | Bitwarden | `bitwarden` | Flatpak |
 | Fingerprint sign-in | `fingerprint` | Distribution packages |
 | Company network (Active Directory) | `domain` | Distribution packages |
-| KeePassXC | `keepassxc` | Distribution packages |
 
 ## Language & fonts
 
