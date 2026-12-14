@@ -747,6 +747,34 @@ These are planning guidelines, not performance benchmarks. Larger AI models need
 more memory and may respond slowly on CPU-only systems. The amd64 image is intended
 for x86-64 PCs; ARM devices and Apple Silicon need a different build.
 
+### If Bash says devos command not found
+
+The examples below use the `devos` launcher. Check whether your shell can find it.
+
+```bash
+command -v devos
+ls -l /usr/local/bin/devos /usr/local/share/devos/components/devos_cli.py
+```
+
+If the launcher exists and is executable, try `/usr/local/bin/devos features list`.
+If that works, run `export PATH="/usr/local/bin:$PATH"` in the current terminal.
+If the launcher is missing, these commands access the installed components directly without changing the system.
+
+```bash
+/usr/bin/python3 /usr/local/share/devos/components/features/features_cli.py list
+/usr/bin/python3 /usr/local/share/devos/components/ai-core/models_cli.py list
+```
+
+If `devos_cli.py` exists, you can also use a temporary Bash function for the rest of this terminal session.
+
+```bash
+if [ -r /usr/local/share/devos/components/devos_cli.py ]; then
+  devos() { /usr/bin/python3 /usr/local/share/devos/components/devos_cli.py "$@"; }
+fi
+```
+
+If the Python files are missing too, check the [update guide](docs/UPDATES.md) for your installed version.
+
 ### Keep an existing installation current
 
 Use the stable updater included with your installed image:
