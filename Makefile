@@ -41,6 +41,7 @@ iso-docker:
 		$(IMAGE_NAME) bash -c 'bash ./build/build-iso.sh && bash ./tests/boot/verify-iso-bootability.sh out/devos-26.04-amd64.iso'
 
 verify-iso:
+	python3 -B build/verify-image.py iso "$(ISO_OUTPUT)"
 	@echo "==> Verifying ISO real-hardware boot layout..."
 	@./tests/boot/verify-iso-bootability.sh "$(ISO_OUTPUT)"
 
@@ -71,7 +72,8 @@ check-size:
 
 lint:
 	@echo "==> Running script validation..."
-	@which shellcheck >/dev/null 2>&1 && shellcheck build/*.sh build/hooks/*.hook.chroot tests/qemu/*.sh tests/boot/*.sh || echo "shellcheck not installed, skipping."
+	@command -v shellcheck >/dev/null || { echo "Install shellcheck to run lint."; exit 1; }
+	@shellcheck build/*.sh build/hooks/*.hook.chroot tests/qemu/*.sh tests/boot/*.sh
 
 clean:
 	@echo "==> Cleaning work directory..."

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Name=DevOS Code
+GenericName=Code Editor
+Comment=Modern code editor with DevOS AI
+Exec=/usr/local/bin/devos-code %F
+TryExec=/usr/bin/code
+Icon=devos-code
+Terminal=false
+Type=Application
+StartupWMClass=code
+Categories=Development;TextEditor;IDE;
+MimeType=text/plain;text/x-python;text/x-csrc;application/javascript;
+StartupNotify=true

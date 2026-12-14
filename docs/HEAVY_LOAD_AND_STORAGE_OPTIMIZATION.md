@@ -6,6 +6,53 @@ operation or unlimited throughput. Power loss, thermal limits, driver faults,
 full disks and hardware failures remain possible. No before/after performance
 improvement is claimed without measurements on the target hardware.
 
+## Performance preview
+
+Right-click PC Optimizer and open **System health** or run `devos optimizer --health`.
+The tray report includes recent memory growth for visible applications. The command
+shows a fresh snapshot without starting a persistent watcher.
+
+Under **Monitoring mode**, Automatic samples every minute, every two minutes
+below 15% available RAM, or every three minutes on battery or machines with
+4 GiB RAM or less. Standard stays at one minute. Lightweight uses three minutes
+and changes Task Manager to a three-second refresh the next time it opens.
+The first optimizer scan waits 30 seconds after launch. Longer intervals can
+delay idle suggestions. Choose **Desktop motion** and then **Off** for fewer
+KDE effects where the motion settings tool is installed.
+
+The tray keeps at most 32 samples per detected app in memory. It flags growth
+of at least 512 MiB and 50% over 15–30 minutes with at least five increases.
+Shared pages and normal workload changes can raise these totals. Check the
+app before closing it. The monitor never closes it automatically.
+
+Below 768 MiB available RAM, idle AI models can unload after 60 seconds.
+The next request may take longer. Endurance sessions retain their longer timeout.
+
+Run `devos optimizer --recovery on` as the desktop user to limit Optimizer,
+Quick Selection and Agent Endurance to three starts per five minutes with
+15 seconds between crash retries. This does not enable stopped services.
+Use `devos optimizer --recovery off` to remove the overrides before rollback.
+
+### Offline preview installation
+
+Build with `python3 tools/performance_update.py` from a checkout containing the
+base commit named in the script. On Linux, run `python3 tools/test-performance-update.py`
+to exercise the archive in a temporary directory. Transfer the trusted
+`out/devos-performance.pyz` to the other PC and compare its SHA-256 before installation.
+From the directory containing the archive, run
+
+```sh
+python3 -I devos-performance.pyz check && sudo python3 -I devos-performance.pyz install
+```
+
+Save work and restart DevOS. The preview checks the installed component source
+on Ubuntu 24.04 and 26.04 bases. It skips unrelated edits and refuses mismatched
+patches. It only updates the installed copies under /usr/local/share/devos.
+If Optimizer runs from a developer checkout, that copy stays unchanged.
+The preview keeps its own backup. Use `sudo python3 -I devos-performance.pyz rollback`
+and restart. A subsequent change to a patched file blocks restoration to protect
+the newer work.
+
 ## Resource policy
 
 - One boot-time hardware policy selects supported CPU governors, keeps an

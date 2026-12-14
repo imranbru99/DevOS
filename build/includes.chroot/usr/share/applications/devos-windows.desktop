@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+StartupWMClass=devos-windows
+
+Name=Windows
+Comment=Show open windows
+Exec=/bin/bash /usr/local/bin/devos-show-windows
+Icon=devos-windows
+Terminal=false
+Categories=System;
+StartupNotify=false
+Keywords=windows;tasks;taskbar;

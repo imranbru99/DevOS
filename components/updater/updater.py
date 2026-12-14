@@ -256,10 +256,11 @@ def ensure_desktop_refresh_action(root, files):
     files[name] = (patched.encode("utf-8"), mode)
 
 
-def install(root, manifest, files):
+def install(root, manifest, files, *, refresh_desktop=True):
     root = Path(root).resolve()
     files = dict(files)
-    ensure_desktop_refresh_action(root, files)
+    if refresh_desktop:
+        ensure_desktop_refresh_action(root, files)
     # The chat window and its engine must come from the same release bundle.
     assistant = "components/assistant/assistant.py"
     if assistant in files and "components/assistant/engine.py" not in files:
@@ -304,17 +305,28 @@ def install(root, manifest, files):
             atomic_write(backup / "record.json", json.dumps(record).encode(), 0o600)
             atomic_write(backup / "ubuntu-series", ubuntu_series(root).encode(), 0o600)
             previous = state / "rollback"
+            retired = state / "rollback-previous"
             if previous.exists():
-                shutil.rmtree(previous)
-            os.replace(backup, previous)
+                if retired.exists():
+                    shutil.rmtree(retired)
+                os.replace(previous, retired)
+            try:
+                os.replace(backup, previous)
+            except BaseException:
+                if retired.exists() and not previous.exists():
+                    os.replace(retired, previous)
+                raise
         except BaseException:
             restore(root, backup, record)
             raise
+        shutil.rmtree(retired, ignore_errors=True)
 
 
 def rollback(root):
     root = Path(root).resolve()
     backup = root / STATE / "rollback"
+    if not backup.exists() and (backup.parent / "rollback-previous").is_dir():
+        os.replace(backup.parent / "rollback-previous", backup)
     safe_target(root, STATE + "/rollback")
     if not (backup / "record.json").exists():
         raise ValueError("No previous component update is available to restore.")
@@ -391,7 +403,13 @@ def update(version=None, check=False):
     installed = json.loads((state / "installed.json").read_text()) if (state / "installed.json").exists() else {}
     tag = info["tag_name"]
     print(f"Latest release: {tag}. Installed component release: {installed.get('version', 'not recorded')}.")
-    if check or installed.get("version") == tag:
+    pending_refresh = state / "refresh-pending"
+    if check:
+        return
+    if installed.get("version") == tag:
+        if pending_refresh.exists():
+            refresh_enabled_features()
+            pending_refresh.unlink()
         return
     words = fetch(assets[ASSET + ".sha256"], 4096).decode().split()
     checksum = words[0] if words else ""
@@ -414,9 +432,11 @@ def update(version=None, check=False):
     if ubuntu_series(Path("/")) not in manifest.get("ubuntu_series", []):
         raise ValueError("This release needs a different Ubuntu base. Use devos update --os-upgrade first.")
     prepare_dependencies(files)
+    pending_refresh.touch()
     install(Path("/"), manifest, files)
     try:
         refresh_enabled_features()
+        pending_refresh.unlink()
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"Component files were updated, but feature refresh needs attention: {exc}", file=sys.stderr)
         print("Rerun sudo devos-modesty enable with your saved mode to refresh the browser filter.", file=sys.stderr)

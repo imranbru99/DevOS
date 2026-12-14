@@ -1,0 +1,8 @@
+#!/bin/bash
+# One boot-time performance pass: CPU/disk + Chrome Memory Saver ceiling.
+set -u
+/usr/local/sbin/devos-tune-hardware || true
+if [ -x /usr/local/sbin/devos-chrome-tune ]; then
+    /usr/local/sbin/devos-chrome-tune || true
+fi
+exit 0

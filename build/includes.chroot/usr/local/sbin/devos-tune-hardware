@@ -1,0 +1,87 @@
+#!/bin/bash
+# Apply CPU and disk settings for best responsiveness under heavy Chrome / AI load.
+# Respect the active power-profile manager. Without one, use adaptive clocks
+# so sustained work can boost without forcing maximum idle power and heat.
+set -u
+
+on_battery=0
+for supply in /sys/class/power_supply/*; do
+    [ -d "$supply" ] || continue
+    type="$(cat "$supply/type" 2>/dev/null || true)"
+    case "$type" in
+        Battery)
+            status="$(cat "$supply/status" 2>/dev/null || true)"
+            # Discharging / Not charging with capacity = on battery.
+            if [ "$status" = "Discharging" ]; then
+                on_battery=1
+                break
+            fi
+            ;;
+    esac
+done
+
+# Do not fight the user-selected power mode managed by the desktop.
+if ! systemctl is-active --quiet power-profiles-daemon.service 2>/dev/null; then
+    for gov_path in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        [ -e "$gov_path" ] || continue
+        available="$(cat "${gov_path%/*}/scaling_available_governors" 2>/dev/null || true)"
+        driver="$(cat "${gov_path%/*}/scaling_driver" 2>/dev/null || true)"
+        choices="schedutil ondemand"
+        # Active pstate powersave is adaptive, not a fixed low frequency.
+        case "$driver" in intel_pstate|amd-pstate-epp) choices="powersave $choices" ;; esac
+        for candidate in $choices; do
+            if printf '%s' "$available" | grep -qw "$candidate"; then
+                echo "$candidate" > "$gov_path" 2>/dev/null || true
+                break
+            fi
+        done
+    done
+    epp_value=balance_performance
+    [ "$on_battery" -eq 1 ] && epp_value=balance_power
+    for pref in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
+        [ -e "$pref" ] || continue
+        supported="$(cat "${pref%/*}/energy_performance_available_preferences" 2>/dev/null || true)"
+        if printf '%s' "$supported" | grep -qw "$epp_value"; then
+            echo "$epp_value" > "$pref" 2>/dev/null || true
+        fi
+    done
+fi
+
+if [ -f /sys/kernel/mm/transparent_hugepage/defrag ]; then
+    echo defer+madvise > /sys/kernel/mm/transparent_hugepage/defrag 2>/dev/null || true
+fi
+
+if [ -f /sys/kernel/mm/transparent_hugepage/enabled ]; then
+    echo madvise > /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null || true
+fi
+
+# Keep driver-selected PCIe power management; do not force an always-on policy.
+for dev in /sys/block/*; do
+    name="$(basename "$dev")"
+    case "$name" in
+        loop*|ram*|dm-*|sr*|fd*|zram*|nbd*) continue ;;
+    esac
+    sched="$dev/queue/scheduler"
+    [ -f "$sched" ] || continue
+    rot="$(cat "$dev/queue/rotational" 2>/dev/null || echo 1)"
+    available="$(tr -d '[]' < "$sched" 2>/dev/null || true)"
+    choices="mq-deadline bfq"
+    ahead=128
+    if [[ "$name" == nvme* ]]; then
+        choices="none mq-deadline"
+        ahead=256
+    elif [ "$rot" != "0" ]; then
+        choices="bfq mq-deadline"
+        ahead=1024
+        # Preserve user/drive spindown settings; tuning must not park disks globally.
+    fi
+    for candidate in $choices; do
+        if printf '%s' "$available" | grep -qw "$candidate"; then
+            echo "$candidate" > "$sched" 2>/dev/null || true
+            break
+        fi
+    done
+    echo "$ahead" > "$dev/queue/read_ahead_kb" 2>/dev/null || true
+done
+
+exit 0

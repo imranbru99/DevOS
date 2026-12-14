@@ -10,6 +10,14 @@ sys.path.insert(0, str(ROOT / "components" / "features"))
 import feature_catalog as catalog  # noqa: E402
 
 
+def test_installer_does_not_apply_presets_on_activation():
+    page = (ROOT / "build/includes.chroot/etc/calamares/branding/devos/featuresq.qml").read_text(encoding="utf-8")
+    activate = page.split("function applyUserType()", 1)[1].split("function onActivate", 1)[0]
+    assert "picked = []" in activate and "picked = saved" in activate
+    assert "Cat.userTypeIds" not in activate and "usePreset(" not in activate
+    assert catalog.optin(catalog.feature("codeagent"))
+
+
 def test_expanded_catalog_exposes_native_apps_without_preselecting_them():
     js = (ROOT / "build/includes.chroot/etc/calamares/branding/devos/features-catalog.js").read_text(
         encoding="utf-8"
@@ -21,9 +29,11 @@ def test_expanded_catalog_exposes_native_apps_without_preselecting_them():
     assert choices.keys() == {entry["id"] for entry in catalog.FEATURES} - catalog.BASE_FEATURE_IDS
     new_apps = {
         "calibre", "scribus", "mpv", "mixxx", "kid3", "darktable",
-        "kicad", "geany", "meld", "nextcloud", "keepassxc", "stellarium",
+        "kicad", "geany", "meld", "nextcloud", "stellarium",
     }
     assert new_apps.isdisjoint(catalog.recommended_ids(32, 1000))
+    assert "keepassxc" not in choices
+    assert catalog.parse_selection("keepassxc,passwords") == ["passwords"]
     for app in new_apps:
         assert catalog.feature(app)["apt"]
         assert choices[app]["windows"]

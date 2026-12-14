@@ -51,14 +51,18 @@ class TestInstalledSystemBoot(unittest.TestCase):
                 expected_theme = "plymouth.theme=custom" if "plymouth.theme=custom" in defaults else "plymouth.theme=devos"
                 self.assertEqual([arg for arg in args if arg.startswith("plymouth.theme=")], [expected_theme])
 
-    def test_pre_sign_in_theme_has_brand_motion_and_wait_message(self):
+    def test_pre_sign_in_theme_has_brand_motion_without_generic_wait_message(self):
         theme_dir = Path(ROOT) / "build/includes.chroot/usr/share/plymouth/themes/devos"
         theme = (theme_dir / "devos.plymouth").read_text(encoding="utf-8")
         boot_theme = theme.split("[boot-up]", 1)[1].split("[shutdown]", 1)[0]
         self.assertIn("ModuleName=two-step", theme)
         self.assertIn("UseAnimation=true", boot_theme)
         self.assertIn("Title=DevOS", boot_theme.splitlines())
-        self.assertIn("SubTitle=Just a moment", boot_theme.splitlines())
+        self.assertNotIn("Just a moment", boot_theme)
+        intro = read("build/includes.chroot/usr/share/sddm/themes/devos/BootIntro.qml")
+        self.assertIn('text: "DevOS"', intro)
+        self.assertNotIn("Just a moment", intro)
+        self.assertIn("BootIntro {", read("build/includes.chroot/usr/share/sddm/themes/devos/Main.qml"))
         for name in ("background.png", "watermark.png", *(f"throbber-{i:04d}.png" for i in range(30))):
             with self.subTest(asset=name):
                 self.assertGreater((theme_dir / name).stat().st_size, 0)
@@ -399,7 +403,7 @@ class TestInstalledSystemBoot(unittest.TestCase):
         studio = read("build/includes.chroot/usr/share/applications/devos-antigravity-studio.desktop")
         self.assertIn("Name=Antigravity IDE", studio)
         self.assertIn("NoDisplay=true", studio)
-        self.assertIn("TryExec=/opt/antigravity/antigravity", studio)
+        self.assertIn("TryExec=/usr/local/lib/antigravity-ide/antigravity-ide", studio)
         ag = read("build/includes.chroot/usr/share/applications/antigravity.desktop")
         self.assertIn("NoDisplay=true", ag)
         self.assertIn("TryExec=/opt/antigravity/antigravity", ag)
@@ -436,7 +440,7 @@ class TestInstalledSystemBoot(unittest.TestCase):
         self.assertIn("udisks2", desktop)
         self.assertIn("DisplayServer=x11", session)
         self.assertIn("Current=devos", session)
-        self.assertIn("NOPASSWD:SETENV:", read("build/hooks/02-disable-services.hook.chroot"))
+        self.assertIn("NOPASSWD:SETENV:", read("build/includes.chroot/etc/sudoers.d/devos"))
         self.assertIn("sudo -E -n", install_gui)
         self.assertNotIn("DevOS is not installed yet", install_gui)
         self.assertIn("QT_QPA_PLATFORM=", install_gui)
@@ -824,7 +828,8 @@ class TestDevOSIdentity(unittest.TestCase):
         self.assertIn(r'\bKCalc\b', debrand)
         self.assertIn(r'\bDolphin\b', debrand)
         self.assertIn(r'\bKate\b', debrand)
-        self.assertIn("Engine=none", debrand)
+        self.assertIn("Engine=KSplashQML", debrand)
+        self.assertIn("Theme=org.devos.desktop", debrand)
         self.assertIn("devos-debrand-desktop", read("build/includes.chroot/usr/local/sbin/devos-apply-branding"))
         for desk in (
             "devos-calculator.desktop",
@@ -904,8 +909,10 @@ class TestDevOSIdentity(unittest.TestCase):
         self.assertIn("loglevel=3", installed)
         self.assertIn("ShowStatus=auto", read(
             "build/includes.chroot/etc/systemd/system.conf.d/devos-quiet.conf"))
-        self.assertTrue(os.path.islink(os.path.join(
-            ROOT, "build/includes.chroot/etc/systemd/system/poweroff.target.wants/plymouth-poweroff.service")))
+        link = Path(ROOT) / "build/includes.chroot/etc/systemd/system/poweroff.target.wants/plymouth-poweroff.service"
+        # Windows Git can check out links as text. verify-image checks the actual ISO link.
+        self.assertEqual(os.readlink(link) if link.is_symlink() else link.read_text(),
+                         "/usr/lib/systemd/system/plymouth-poweroff.service")
         self.assertIn('OS="${GRUB_DISTRIBUTOR}"', read("build/hooks/04-branding.hook.chroot"))
 
     def test_assistant_is_devos_ai(self):

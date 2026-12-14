@@ -1115,7 +1115,10 @@ def build_groups(procs):
 
 
 def build_users(procs, passwd_text):
-    names = parse_passwd(passwd_text)
+    return _user_rows(procs, parse_passwd(passwd_text))
+
+
+def _user_rows(procs, names):
     buckets = {}
     for proc in procs:
         if proc["kind"] == "kernel" or proc["uid"] is None:
@@ -1286,7 +1289,8 @@ class Machine:
     def _path(self, name):
         return os.path.join(self.proc_root, name)
 
-    def poll(self, services=True, startup_enabled=True, cache_memory=False):
+    def poll(self, services=True, startup_enabled=True, cache_memory=False, view=None):
+        """Collect shared metrics and the requested table. CLI callers get all tables."""
         now = self.clock()
         seconds = None if self._prev_time is None else max(0.0, now - self._prev_time)
         if now >= self._next_pss:
@@ -1305,14 +1309,21 @@ class Machine:
         cpu_pct = cpu_percent(self._prev_cpu, cpu_stat) if seconds else None
         disks = _disk_rows(disks_raw, self._prev_disks, seconds or 0, mounts, self.sys_block)
         nets = _net_rows(net_raw, self._prev_net, seconds or 0)
-        groups = build_groups(procs)
+        groups = build_groups(procs if view in (None, "processes") else [])
+        totals = {}
+        if view == "performance":
+            for proc in procs:
+                key = (proc["kind"], proc["name"])
+                mb, count = totals.get(key, (0, 0))
+                totals[key] = (mb + proc["memory_mb"], count + 1)
+        names = parse_passwd(read_text(self.passwd)) if view in (None, "users", "details") else {}
         details = []
-        for proc in procs:
+        for proc in (procs if view in (None, "details") else ()):
             details.append({
                 "name": proc["description"] or proc["name"],
                 "pid": proc["pid"],
                 "status": proc["status"],
-                "user": user_name(proc["uid"], parse_passwd(read_text(self.passwd))),
+                "user": user_name(proc["uid"], names),
                 "cpu": proc["cpu"],
                 "memory_mb": proc["memory_mb"],
                 "arch": proc["arch"],
@@ -1334,8 +1345,8 @@ class Machine:
             self.system_autostart if self.system_autostart is not None else "/etc/xdg/autostart",
             self.user_autostart if self.user_autostart is not None else os.path.join(
                 os.path.expanduser("~"), ".config", "autostart"),
-        ) if startup_enabled else []
-        service_rows = self._service_rows(now) if services else []
+        ) if startup_enabled and view in (None, "startup") else []
+        service_rows = self._service_rows(now) if services and view in (None, "services") else []
         self._prev_time = now
         self._prev_cpu = cpu_stat
         self._prev_disks = disks_raw
@@ -1375,13 +1386,18 @@ class Machine:
             "net_bps": net_bps,
             "gpus": _gpus(self.sys_drm),
             "processes": groups,
+            "memory_leaders": [
+                {"label": f"{name} ({count})" if count > 1 else name, "memory_mb": mb}
+                for (_, name), (mb, count) in sorted(totals.items(), key=lambda pair: -pair[1][0])[:5]
+                if mb >= 50
+            ],
             "details": details,
-            "users": build_users(procs, read_text(self.passwd)),
+            "users": _user_rows(procs, names) if view in (None, "users") else [],
             "startup": startup,
             "services": service_rows,
             "history": {
                 "since": (history or {}).get("since") or "",
-                "apps": history_rows(history or {"apps": {}}),
+                "apps": history_rows(history or {"apps": {}}) if view in (None, "history") else [],
             },
             "counts": {
                 "apps": len(groups["apps"]),
@@ -1404,6 +1420,17 @@ class Machine:
         self._services = parse_systemctl_show(out) if code == 0 else []
         self._services_at = now
         return self._services
+
+
+def refresh_seconds():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    try:
+        with open(os.path.join(base, "devos", "optimizer.json"), encoding="utf-8") as stream:
+            if json.load(stream).get("monitor_mode") == "Lightweight":
+                return 3
+    except (OSError, ValueError, AttributeError):
+        pass
+    return 1
 
 
 def history_path():
@@ -1649,7 +1676,7 @@ def run_gui():
             font = painter.font()
             font.setPointSize(9)
             painter.setFont(font)
-            painter.drawText(QtCore.QRectF(18, h - 23, 125, 16), QtCore.Qt.AlignLeft, "60 seconds ago")
+            painter.drawText(QtCore.QRectF(18, h - 23, 125, 16), QtCore.Qt.AlignLeft, self.time_label)
             painter.drawText(QtCore.QRectF(w - 105, h - 23, 52, 16), QtCore.Qt.AlignRight, "Now")
             if self.auto:
                 painter.drawText(QtCore.QRectF(w - 100, 4, 83, 16), QtCore.Qt.AlignRight, fmt_net(peak))
@@ -1767,6 +1794,7 @@ def run_gui():
                 ("details", "Details"),
                 ("services", "Services"),
             )
+            self.page_keys = [key for key, _ in pages]
             self.stack = QtWidgets.QStackedWidget()
             for index, (key, label) in enumerate(pages):
                 button = QtWidgets.QPushButton(label)
@@ -1872,7 +1900,9 @@ def run_gui():
             self.show_page(0)
             self.timer = QtCore.QTimer(self)
             self.timer.timeout.connect(self._tick)
-            self.timer.start(1000)
+            interval = refresh_seconds()
+            self.perf_graph.time_label = "3 minutes ago" if interval == 3 else "60 seconds ago"
+            self.timer.start(interval * 1000)
             self.refresh()
 
         def friendly_net_name(self, iface):
@@ -2089,7 +2119,22 @@ def run_gui():
         def refresh(self):
             page = self.stack.currentIndex()
             try:
-                self.snap = self.machine.poll(services=page == 6, startup_enabled=page == 3, cache_memory=True)
+                self.snap = self.machine.poll(view=self.page_keys[page], cache_memory=True, services=False)
+                if self.page_keys[page] == "services":
+                    pending = getattr(self, "_service_query", None)
+                    if pending is None or pending.done():
+                        if pending is not None:
+                            self._service_query = None
+                            pending.result()
+                        if self.machine.clock() - self.machine._services_at >= 5:
+                            self._service_query = Future()
+                            def query(future, machine):
+                                try:
+                                    future.set_result(machine._service_rows(machine.clock()))
+                                except Exception as exc:
+                                    future.set_exception(exc)
+                            threading.Thread(target=query, args=(self._service_query, self.machine), daemon=True).start()
+                    self.snap["services"] = self.machine._services
             except Exception as exc:
                 self.statusBar().showMessage(str(exc))
                 return
@@ -2215,6 +2260,9 @@ def run_gui():
             else:
                 meta.append(("GPU", "gpu-none", False, None))
             # Keep the chart history without updating offscreen widgets.
+            active_keys = {key for _, key, _, _ in meta}
+            for key in self._series.keys() - active_keys:
+                del self._series[key]
             for _, key, _, value in meta:
                 self._series[key] = (self._series.get(key, []) + [value])[-60:]
             if self.stack.currentIndex() != 1:
@@ -2293,12 +2341,7 @@ def run_gui():
                     ("Cached", "cached_mb"), ("Total RAM", "total_mb"),
                 ))
                 detail_title = "Largest memory users"
-                groups = snap.get("processes") or {}
-                top = sorted(
-                    [app for section in ("apps", "background") for app in groups.get(section, [])
-                     if (app.get("memory_mb") or 0) >= 50],
-                    key=lambda app: app["memory_mb"], reverse=True,
-                )
+                top = snap.get("memory_leaders", [])
                 for app in top[:5]:
                     label = app.get("label") or app.get("name") or "App"
                     label = " ".join(label.split())

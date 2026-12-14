@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=DevOS Dashboard
+GenericName=Dashboard
+Comment=DevOS status and setup
+Exec=/usr/local/bin/devos dashboard
+Icon=devos-dashboard
+Terminal=false
+StartupNotify=true
+StartupWMClass=devos-dashboard
+Categories=System;

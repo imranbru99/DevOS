@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+exec -a "$(basename "$0")" /usr/bin/python3 /usr/local/share/devos/components/ai-agent/pipeline_gui.py "$@"

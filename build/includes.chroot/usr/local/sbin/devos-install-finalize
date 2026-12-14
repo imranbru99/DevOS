@@ -1,0 +1,342 @@
+#!/bin/bash
+# Calamares runs this inside the new installation, not on the live USB.
+# The live image must keep casper. The installed disk must not.
+set -u
+# Do not use set -e: a non-critical mid-step failure must never abort Calamares
+# before GRUB/initramfs (that was the ~63% / ~89% "Installation Failed" class).
+set +e
+
+export DEBIAN_FRONTEND=noninteractive
+export PYTHONUNBUFFERED=1
+
+# Calamares pipes our stdout. Without line buffering it looks like "no output"
+# when the 5?30 minute step is killed mid-branding / swap create.
+if command -v stdbuf >/dev/null 2>&1 && [ -z "${DEVOS_FINALIZE_BUFFERED:-}" ]; then
+    export DEVOS_FINALIZE_BUFFERED=1
+    exec stdbuf -oL -eL /bin/bash "$0" "$@"
+fi
+
+echo "==> DevOS install finalize starting"
+
+# Calamares bind-mounts the live system's /run into this new install.
+# Removing casper runs "systemctl daemon-reload", which then waits on the
+# live system. While /run/devos-chroot-install exists, systemctl in this
+# install does nothing. The file is on the live /run, so a reboot of the
+# new system does not keep that behaviour.
+# /run/devos-skip-initramfs does the same for the boot-image rebuild, and
+# only for this script. The initramfs step later does that rebuild once.
+install_wrapper() {
+    bin="$1"
+    real="${bin}.devos-real"
+    flag="$2"
+    if [ -x "$real" ] || [ ! -x "$bin" ]; then
+        return 0
+    fi
+    mv "$bin" "$real"
+    cat > "$bin" << EOF
+#!/bin/sh
+if [ -f "$flag" ]; then
+    exit 0
+fi
+exec "$real" "\$@"
+EOF
+    chmod 755 "$bin"
+}
+install_wrapper /usr/bin/systemctl /run/devos-chroot-install
+install_wrapper /usr/sbin/update-initramfs /run/devos-skip-initramfs
+touch /run/devos-chroot-install /run/devos-skip-initramfs
+
+echo "==> Removing the live-session boot hooks from the installed system"
+# --no-triggers: do not rebuild the boot image or run shim/grub from here.
+# timeout: a stuck package script must not use up the whole install step.
+timeout -k 5 25 dpkg --purge --no-triggers --force-depends casper >/dev/null 2>&1 || true
+timeout -k 5 15 dpkg --purge --no-triggers --force-depends discover laptop-detect >/dev/null 2>&1 || true
+echo "==> Live packages removed"
+
+rm -rf \
+    /usr/share/initramfs-tools/scripts/casper \
+    /usr/share/initramfs-tools/scripts/casper-bottom \
+    /usr/share/initramfs-tools/scripts/casper-premount \
+    /usr/share/initramfs-tools/hooks/casper
+
+echo "==> Removing live-only login, installer autostart, and passwordless sudo"
+rm -f \
+    /etc/sddm.conf.d/autologin.conf \
+    /etc/xdg/autostart/calamares-welcome.desktop \
+    /etc/sudoers.d/devos \
+    /etc/skel/Desktop/calamares.desktop
+
+rm -f /home/*/Desktop/calamares.desktop /root/Desktop/calamares.desktop 2>/dev/null || true
+
+echo "==> Pinning DevOS Start favorites and scrubbing dead taskbar pins"
+# Kickoff otherwise keeps Plasma defaults (Dolphin/Kate/Konsole). The Install
+# pin is deleted above, so leaving it in appletsrc leaves blank taskbar icons.
+# Cap at 20s so a huge appletsrc cannot freeze the 64% shell step.
+timeout -k 5 20 python3 - << 'PY'
+from pathlib import Path
+import re
+
+LAUNCHERS = (
+    "applications:devos-search.desktop,applications:devos-taskman.desktop,"
+    "applications:devos-windows.desktop,applications:google-chrome.desktop,"
+    "applications:devos-thispc.desktop,applications:devos-chat.desktop,"
+    "applications:devos-code.desktop,applications:devos-settings.desktop"
+)
+FAVORITES = (
+    "applications:devos-browser.desktop,applications:devos-thispc.desktop,"
+    "applications:devos-notepad.desktop,applications:devos-code.desktop,"
+    "applications:devos-chat.desktop,applications:devos-dashboard.desktop,"
+    "applications:devos-apps.desktop,applications:devos-settings.desktop"
+)
+DEAD = (
+    "devos-install.desktop",
+    "org.kde.dolphin.desktop",
+    "org.kde.kate.desktop",
+    "org.kde.konsole.desktop",
+    "preferred://filemanager",
+)
+
+def scrub_launchers(value: str) -> str:
+    keep = []
+    for part in value.split(","):
+        entry = part.strip()
+        if not entry:
+            continue
+        if any(dead in entry for dead in DEAD):
+            continue
+        keep.append(entry)
+    return ",".join(keep) if keep else LAUNCHERS
+
+def patch(path: Path) -> None:
+    if not path.is_file():
+        return
+    text = path.read_text(encoding="utf-8", errors="replace")
+    original = text
+    text = re.sub(
+        r"(?m)^(launchers=).*$",
+        lambda m: m.group(1) + scrub_launchers(m.group(0).split("=", 1)[1]),
+        text,
+    )
+    if re.search(r"(?m)^plugin=org\.kde\.plasma\.kickoff$", text):
+        if re.search(r"(?ms)\[Containments\]\[\d+\]\[Applets\]\[\d+\]\[Configuration\]\[General\]\n(?:.*\n)*?icon=devos-logo", text):
+            if "favorites=" not in text:
+                text = text.replace(
+                    "icon=devos-logo",
+                    "icon=devos-logo\n"
+                    f"favorites={FAVORITES}\n"
+                    "favoritesDisplay=0\n"
+                    "favoritesPortedToKAstats=false\n"
+                    "systemFavorites=hibernate,reboot,shutdown",
+                    1,
+                )
+            else:
+                text = re.sub(r"(?m)^(favorites=).*$", r"\1" + FAVORITES, text)
+                if "favoritesPortedToKAstats=" not in text:
+                    text = re.sub(
+                        r"(?m)^(favorites=.*)$",
+                        r"\1\nfavoritesDisplay=0\nfavoritesPortedToKAstats=false",
+                        text,
+                        count=1,
+                    )
+                else:
+                    text = re.sub(
+                        r"(?m)^(favoritesPortedToKAstats=).*$",
+                        r"\1false",
+                        text,
+                    )
+    if text != original:
+        path.write_text(text, encoding="utf-8")
+
+homes = [Path("/etc/skel")]
+homes.extend(sorted(Path("/home").glob("*")))
+homes.append(Path("/root"))
+for home in homes:
+    patch(home / ".config" / "plasma-org.kde.plasma.desktop-appletsrc")
+    # Force first-login UI script to rewrite Kickoff even if an older stamp exists.
+    stamp = home / ".config" / "devos-ui.stamp"
+    stamp.unlink(missing_ok=True)
+    for dead in (
+        home / "Desktop" / "calamares.desktop",
+        home / "Desktop" / "org.kde.dolphin.desktop",
+        home / "Desktop" / "org.kde.konsole.desktop",
+        home / "Desktop" / "org.kde.kate.desktop",
+    ):
+        dead.unlink(missing_ok=True)
+PY
+
+echo "==> Removing the installer login session"
+# SDDM lists sessions by name and "Install DevOS" sorts before Plasma, so a
+# first login after the reboot would reopen the installer instead of Try→desktop.
+# "Try DevOS" is the live chooser — it must never remain as an installed session.
+rm -f \
+    /usr/share/xsessions/devos-install.desktop \
+    /usr/share/wayland-sessions/devos-install.desktop \
+    /usr/share/applications/devos-install.desktop \
+    /usr/local/bin/devos-live-session \
+    /usr/local/share/devos/boot_ui.py \
+    /etc/sddm.conf.d/zz-devos-install.conf \
+    /etc/sddm.conf.d/autologin.conf
+rm -f /etc/systemd/system/sddm.service.wants/devos-force-installer.service
+rm -f /etc/systemd/system/multi-user.target.wants/devos-force-installer.service
+rm -f /etc/systemd/system/devos-force-installer.service
+for f in /etc/sddm.conf.d/*.conf; do
+    [ -f "$f" ] || continue
+    if grep -qE 'devos-install|User=devos' "$f" 2>/dev/null; then
+        case "$(basename "$f")" in
+            zz-devos-autologin.conf|devos-theme.conf) ;;
+            *) rm -f "$f" ;;
+        esac
+    fi
+done
+mkdir -p /var/lib/DevOS
+printf 'ok\n' > /var/lib/DevOS/install-finalize.ok
+plasma_session=""
+for s in /usr/share/wayland-sessions/plasma.desktop /usr/share/wayland-sessions/plasmawayland.desktop \
+         /usr/share/xsessions/plasma.desktop /usr/share/xsessions/plasmax11.desktop; do
+    if [ -f "$s" ]; then plasma_session="$s"; break; fi
+done
+if [ -n "$plasma_session" ]; then
+    mkdir -p /var/lib/sddm
+    printf '[Last]\nSession=%s\n' "$plasma_session" > /var/lib/sddm/state.conf
+    chown sddm:sddm /var/lib/sddm/state.conf 2>/dev/null || true
+fi
+
+# Ensure SDDM loads the DevOS Modern login theme on the installed system
+mkdir -p /etc/sddm.conf.d
+cat > /etc/sddm.conf.d/devos-theme.conf << 'EOF'
+[General]
+DisplayServer=x11
+
+[Theme]
+Current=devos
+EOF
+chmod 644 /etc/sddm.conf.d/devos-theme.conf
+
+# The live account "devos" does not exist on the disk. Run the dashboard as
+# the account the installer just created (uid 1000).
+# Never abort Calamares here: GRUB/initramfs still need to run. Warn + stamp
+# instead so first boot can surface the issue (same class as the old ~63% abort).
+owner="$(getent passwd 1000 | cut -d: -f1)"
+mkdir -p /var/lib/DevOS
+if [ -n "$owner" ]; then
+    if ! runuser -u "$owner" -- /usr/local/bin/devos-storage-check; then
+        echo "WARNING: ${owner} cannot write home/settings; continuing so bootloader can finish." >&2
+        printf 'storage-check-failed owner=%s\n' "$owner" >> /var/lib/DevOS/install-warnings
+    fi
+else
+    echo "WARNING: no uid 1000 desktop account yet; continuing so bootloader can finish." >&2
+    printf 'missing-uid-1000\n' >> /var/lib/DevOS/install-warnings
+fi
+
+if [ -n "$owner" ] && [ -f /etc/systemd/system/devos-dashboard.service ]; then
+    mkdir -p /etc/systemd/system/devos-dashboard.service.d
+    printf '[Service]\nUser=%s\n' "$owner" > /etc/systemd/system/devos-dashboard.service.d/user.conf
+fi
+
+# Calamares's displaymanager job sets [Autologin] User in the target main
+# config only when automatic sign-in was selected. The live-only overrides
+# have been removed above. Accept the choice only for the installed account.
+auto_user=""
+if [ -f /etc/sddm.conf ]; then
+    auto_user="$(awk '
+        /^[[:space:]]*\[/ { autologin = ($0 ~ /^[[:space:]]*\[Autologin\][[:space:]]*$/) }
+        autologin && /^[[:space:]]*User[[:space:]]*=/ {
+            sub(/^[[:space:]]*User[[:space:]]*=[[:space:]]*/, "")
+            sub(/[[:space:]]+$/, "")
+            user = $0
+        }
+        END { print user }
+    ' /etc/sddm.conf)"
+fi
+rm -f /etc/sddm.conf.d/zz-devos-autologin.conf
+session_name="${plasma_session##*/}"
+[ -n "$session_name" ] || session_name="plasma.desktop"
+if [ -n "$owner" ] && [ "$auto_user" = "$owner" ]; then
+    hash="$(getent shadow "$owner" | cut -d: -f2)"
+    if python3 - "$hash" << 'PY'
+import sys, warnings
+warnings.filterwarnings("ignore")
+h = sys.argv[1]
+if h in ("", "!", "*", "!*", "!!"):
+    sys.exit(0)
+try:
+    try:
+        import crypt
+    except ImportError:
+        import legacycrypt as crypt
+    sys.exit(0 if crypt.crypt("", h) == h else 1)
+except Exception:
+    sys.exit(1)
+PY
+    then
+        echo "==> ${owner} has no password: clearing lock for automatic sign-in"
+        passwd -d "$owner" >/dev/null 2>&1 || true
+    fi
+    echo "==> Enabling Windows-style automatic sign-in for ${owner}"
+    printf '[Autologin]\nUser=%s\nSession=%s\nRelogin=false\n' "$owner" "$session_name" \
+        > /etc/sddm.conf.d/zz-devos-autologin.conf
+else
+    auto_user=""
+    echo "==> Keeping the DevOS sign-in screen enabled"
+fi
+
+# The main file takes precedence over drop-ins. Clear User explicitly when
+# disabled so any remaining vendor defaults cannot enable automatic sign-in.
+cat > /etc/sddm.conf << EOF
+[Autologin]
+User=${auto_user}
+Session=${session_name}
+Relogin=false
+
+[General]
+DisplayServer=x11
+EOF
+
+# Ensure /vmlinuz and /initrd.img root symlinks exist for the installed kernel
+latest_vmlinuz=$(ls -1 /boot/vmlinuz-* 2>/dev/null | sort -V | tail -n 1)
+latest_initrd=$(ls -1 /boot/initrd.img-* 2>/dev/null | sort -V | tail -n 1)
+if [ -n "$latest_vmlinuz" ]; then
+    ln -sfn "$latest_vmlinuz" /vmlinuz
+fi
+if [ -n "$latest_initrd" ]; then
+    ln -sfn "$latest_initrd" /initrd.img
+fi
+
+# Ensure btrfs driver is guaranteed in target initramfs configuration
+mkdir -p /etc/initramfs-tools
+if ! grep -q '^btrfs' /etc/initramfs-tools/modules 2>/dev/null; then
+    echo "btrfs" >> /etc/initramfs-tools/modules
+fi
+
+# The image carries a Btrfs Snapper template. Remove only that root template
+# when the installed root uses ext4, so scheduled snapshot jobs do not fail.
+if [ "$(stat -f -c %T /)" != "btrfs" ]; then
+    rm -f /etc/snapper/configs/root
+    if [ -f /etc/default/snapper ]; then
+        sed -i 's/^SNAPPER_CONFIGS="root"$/SNAPPER_CONFIGS=""/' /etc/default/snapper
+    fi
+fi
+
+# Slow polish (branding / swap / chrome / full english) used to pin the
+# installer at ~64% "Running shell processes?" for 10+ minutes on HDDs.
+# Image already ships branded; defer the rest to first boot.
+echo "==> Deferring branding/swap/chrome polish to first boot (keeps 64% fast)"
+mkdir -p /var/lib/DevOS
+printf 'deferred-from-finalize\n' > /var/lib/DevOS/need-postinstall-deferred
+# Enable the oneshot if present (systemctl may be wrapped during chroot).
+if [ -f /etc/systemd/system/devos-postinstall.service ]; then
+    mkdir -p /etc/systemd/system/multi-user.target.wants
+    ln -sfn /etc/systemd/system/devos-postinstall.service \
+        /etc/systemd/system/multi-user.target.wants/devos-postinstall.service
+fi
+
+echo "==> DevOS install finalize finished (fast path)"
+
+# Keep initramfs skip on so the next Calamares step can do a short try;
+# if that times out, first-boot deferred job rebuilds.
+# Leave /run/devos-skip-initramfs in place only when we want skip ? remove
+# so a quick rebuild can run, but mark need-rebuild if the quick step skips.
+rm -f /run/devos-skip-initramfs
+printf '1\n' > /var/lib/DevOS/need-initramfs-rebuild
+
+exit 0

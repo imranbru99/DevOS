@@ -27,6 +27,11 @@ CALAMARES = os.path.join(ROOT, "build", "includes.chroot", "etc", "calamares")
 
 
 def write(rel, text):
+    if "--check" in sys.argv:
+        with open(os.path.join(CALAMARES, rel), encoding="utf-8") as current:
+            if current.read() != text:
+                raise SystemExit(f"Stale {rel}. Run python3 tools/gen-installer-data.py")
+        return
     with open(os.path.join(CALAMARES, rel), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
 
@@ -132,4 +137,4 @@ function userTypeIds(kind, ramGb, diskGb) {
 if __name__ == "__main__":
     aimodel_files()
     features_file()
-    print("Installer data regenerated.")
+    print("Installer data verified." if "--check" in sys.argv else "Installer data regenerated.")

@@ -1,0 +1,17 @@
+[connection]
+id=Wired Connection
+uuid=8f3c1a2e-6b47-4d9a-9e21-0c5d7a8b4e16
+type=ethernet
+autoconnect=true
+autoconnect-priority=100
+
+[ethernet]
+
+[ipv4]
+method=auto
+dns=1.1.1.1;8.8.8.8;
+
+[ipv6]
+method=auto
+addr-gen-mode=stable-privacy
+ignore-auto-dns=true

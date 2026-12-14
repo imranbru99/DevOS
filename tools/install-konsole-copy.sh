@@ -11,7 +11,13 @@ launcher_paths() {
     base="/usr/share/applications/$1"
     if [[ -f /usr/local/share/applications/$1 ]]; then base="/usr/local/share/applications/$1"; fi
 }
-[[ $EUID != 0 ]] || { echo "Run without sudo"; exit 1; }
+if [[ ${1:-} == --image ]]; then
+    [[ $EUID == 0 ]]
+    dir=/usr/local/lib/devos-konsole
+    apps=/usr/local/share/applications
+else
+    [[ $EUID != 0 ]] || { echo "Run without sudo"; exit 1; }
+fi
 if [[ ${1:-} == --remove ]]; then
     if [[ -L "$HOME/.local/bin/konsole" && "$(readlink "$HOME/.local/bin/konsole")" == "$dir/launch" ]]; then
         rm -- "$HOME/.local/bin/konsole"
@@ -156,6 +162,21 @@ void start() {
 Q_COREAPP_STARTUP_FUNCTION(start)
 CPP
 mv "$dir/copy.new" "$dir/copy.so"
+if [[ ${1:-} == --image ]]; then
+    cat > /usr/local/bin/devos-konsole <<'SH'
+#!/bin/sh
+exec env LD_PRELOAD=/usr/local/lib/devos-konsole/copy.so /usr/bin/konsole --separate -p InvertSelectionColors=true "$@"
+SH
+    chmod 755 /usr/local/bin/devos-konsole
+    for id in "${launchers[@]}"; do
+        launcher_paths "$id"
+        sed -E -e 's#^Exec=(/usr/bin/)?konsole( |$)#Exec=/usr/local/bin/devos-konsole\2#' \
+            -e 's/^DBusActivatable=.*/DBusActivatable=false/' "$base" > "$entry.new"
+        grep -q '^Exec=/usr/local/bin/devos-konsole' "$entry.new"
+        mv "$entry.new" "$entry"
+    done
+    exit 0
+fi
 cat > "$dir/launch" <<'SH'
 #!/bin/sh
 exec env LD_PRELOAD="$HOME/.local/lib/devos-konsole/copy.so" /usr/bin/konsole --separate -p InvertSelectionColors=true "$@"

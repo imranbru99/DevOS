@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Keep native menus, shortcuts, sessions, unsaved-file recovery and credits.
+plugin=/usr/local/lib/devos/editor-plugins
+args=(--desktopfile devos-editor --qwindowicon devos-code-editor)
+if [ -f "$plugin/generic/libdevoseditor.so" ]; then
+    export QT_PLUGIN_PATH="$plugin${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+    args+=(--plugin devoseditor)
+fi
+exec /usr/bin/kate "${args[@]}" "$@"

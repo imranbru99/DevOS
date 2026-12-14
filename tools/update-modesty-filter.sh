@@ -41,7 +41,7 @@ expected = {
     "extension/vendor/mediapipe/wasm/vision_wasm_internal.js": "33a4125f825b343d2d9773951a73692f40bee368c9b591af8ff652fd501af90b",
     "extension/vendor/mediapipe/wasm/vision_wasm_internal.wasm": "c88cf472dd5cab0a3954b071e5f442102ded3701dcccc987a7a02ee8f54aae85",
     "extension/vision-host.html": "8d9fa8af767b9dffed7c533654f3d6281767a6c7cdff109ab479118b2a2cd08c",
-    "modesty.py": "c9db5fdee5d38e7f35f3064c3bc9c43b177a9cd1b0ded4699caf89136763f5a5"
+    "modesty.py": "89282a19b71329b76d09fd1747d7383975f6e8978b2de7cf37d67ba79b4d4c23"
 }
 for relative, digest in expected.items():
     dest = work / relative

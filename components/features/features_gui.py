@@ -76,6 +76,18 @@ def apply_command(selected, cli: str = CLI, here: str = HERE):
     return ["pkexec"] + cli_command(["set", "--only=" + ",".join(ids)], cli, here)
 
 
+def change_command(selected, chosen, installed):
+    wanted = set(selected) - catalog.BASE_FEATURE_IDS
+    add = wanted - (set(installed) & set(chosen))
+    remove = set(chosen) - wanted - catalog.BASE_FEATURE_IDS
+    args = ["set"]
+    if add:
+        args.append("--add=" + ",".join(sorted(add)))
+    if remove:
+        args.append("--remove=" + ",".join(sorted(remove)))
+    return ["pkexec"] + cli_command(args) if add or remove else None
+
+
 def list_command(cli: str = CLI, here: str = HERE):
     return cli_command(["list", "--json"], cli, here)
 
@@ -639,8 +651,10 @@ def build_window(QtCore, QtWidgets):
             if not self.loaded:
                 return
             text = summary_text(self.selected, self.installed)
+            if text == "No changes" and set(self.selected) != set(self.chosen):
+                text = "Cancel pending installation"
             self.summary.setText(text)
-            nothing = text == "No changes"
+            nothing = text == "No changes" and set(self.selected) == set(self.chosen)
             self.apply_button.setEnabled(not nothing and not self.busy())
             self.reset.setEnabled(set(self.selected) != set(self.chosen))
 
@@ -676,10 +690,10 @@ def build_window(QtCore, QtWidgets):
                 self.summary.setText("Could not check which apps are installed.")
                 return
             first = not self.loaded
+            chosen = sorted((set(chosen) | set(installed)) - catalog.BASE_FEATURE_IDS)
             self.installed, self.chosen, self.loaded = installed, chosen, True
             for fid, badge in self.badges.items():
-                # "Installed" means chosen for this PC — not merely sitting on the ISO.
-                badge.setVisible(fid in chosen)
+                badge.setVisible(fid in installed)
             if first or self.proc is None:
                 self.set_ticks(chosen)
             self.update_summary()
@@ -690,7 +704,9 @@ def build_window(QtCore, QtWidgets):
         def apply_changes(self):
             if self.busy():
                 return
-            cmd = apply_command(self.selected)
+            cmd = change_command(self.selected, self.chosen, self.installed)
+            if not cmd:
+                return
             self.apply_button.setEnabled(False)
             self.retry.setEnabled(False)
             self.fail_label.setText("")

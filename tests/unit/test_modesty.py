@@ -25,7 +25,7 @@ class ModestyPackageTests(unittest.TestCase):
             first = modesty.enable(temp, mode="women")
             key = root / modesty.DEVICE_KEY
             self.assertEqual(key.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(first["version"], "1.3.8")
+            self.assertEqual(first["version"], "1.3.9")
             policy = json.loads((root / "etc/opt/chrome/policies/managed" / modesty.POLICY_FILE).read_text(encoding="utf-8"))
             blocked = policy["ExtensionSettings"][first["extension_id"]]["runtime_blocked_hosts"]
             self.assertIn("*://windows.cloud.microsoft/*", blocked)
@@ -41,7 +41,7 @@ class ModestyPackageTests(unittest.TestCase):
                 self.assertIn("vendor/mediapipe/wasm/vision_wasm_internal.wasm", names)
                 self.assertNotIn("vendor/body-pix/body-pix.js", names)
                 manifest = json.loads(archive.read("manifest.json"))
-                self.assertEqual(manifest["version"], "1.3.8")
+                self.assertEqual(manifest["version"], first["version"])
                 self.assertIn("*://windows.cloud.microsoft/*", manifest["content_scripts"][0]["exclude_matches"])
                 self.assertIn("*://login.microsoftonline.com/*", manifest["content_scripts"][0]["exclude_matches"])
                 rules = archive.read("rules.js").decode("utf-8")

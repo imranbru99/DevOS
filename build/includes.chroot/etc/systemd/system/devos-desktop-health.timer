@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the DevOS desktop Qt runtime after boot and daily
+
+[Timer]
+OnActiveSec=2min
+OnUnitActiveSec=1d
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

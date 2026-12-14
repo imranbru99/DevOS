@@ -1,0 +1,51 @@
+[Plymouth Theme]
+Name=DevOS
+Description=DevOS animated boot splash
+ModuleName=two-step
+
+[two-step]
+Font=DejaVu Sans 12
+TitleFont=DejaVu Sans Bold 36
+ImageDir=/usr/share/plymouth/themes/devos
+ScaleBackgroundImage=true
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=.382
+TitleHorizontalAlignment=.5
+TitleVerticalAlignment=.72
+HorizontalAlignment=.5
+VerticalAlignment=.405
+WatermarkHorizontalAlignment=.5
+WatermarkVerticalAlignment=.38
+Transition=none
+TransitionDuration=0.0
+BackgroundStartColor=0x070a12
+BackgroundEndColor=0x070a12
+ProgressBarBackgroundColor=0x26324d
+ProgressBarForegroundColor=0x38bdf8
+MessageBelowAnimation=true
+
+[boot-up]
+UseFirmwareBackground=false
+UseAnimation=true
+UseEndAnimation=false
+Title=DevOS
+
+[shutdown]
+UseFirmwareBackground=false
+UseEndAnimation=false
+Title=DevOS
+SubTitle=Shutting down
+
+[reboot]
+UseFirmwareBackground=false
+UseEndAnimation=false
+Title=DevOS
+SubTitle=Restarting
+
+[updates]
+UseFirmwareBackground=false
+SuppressMessages=true
+ProgressBarShowPercentComplete=true
+UseProgressBar=true
+Title=Installing Updates...
+SubTitle=Do not turn off your computer

@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "components" / "taskman"))
@@ -39,10 +40,11 @@ def test_pss_prefers_shared_aware_memory_like_windows():
     assert tm.parse_pss_kb("Rss:                200000 kB\n") is None
 
 
-def test_disk_capacity_uses_df_accounting_for_reserved_space(monkeypatch):
+def test_disk_capacity_uses_df_accounting_for_reserved_space():
     stats = SimpleNamespace(f_frsize=4096, f_blocks=457, f_bfree=412, f_bavail=408)
-    monkeypatch.setattr(tm.os, "statvfs", lambda _mount: stats, raising=False)
-    assert tm.volume_usage("/") == {
+    with patch.object(tm.os, "statvfs", return_value=stats, create=True):
+        usage = tm.volume_usage("/")
+    assert usage == {
         "total": 457 * 4096,
         "used": 45 * 4096,
         "available": 408 * 4096,
@@ -149,3 +151,29 @@ def test_end_task_refuses_desktop_core():
     # Smoke: protected set includes window manager / session.
     assert "kwin_x11" in tm.PROTECTED
     assert "plasmashell" in tm.PROTECTED
+
+
+def test_poll_only_builds_requested_tables_and_reads_accounts_once():
+    machine = tm.Machine(clk=100, pagesz=4096, clock=lambda: 1)
+    procs = [dict(pid=i, uid=1000, name=str(i), description="", status="Running",
+                  cpu=None, memory_mb=1, arch="64", kind="app", comm="app",
+                  ticks=1, io=None, starttime=1, disk_bps=None, state="R")
+             for i in range(1, 501)]
+    reads = []
+
+    def read(path):
+        if path == machine.passwd:
+            reads.append(path)
+            return "dev:x:1000:1000::/home/dev:/bin/bash"
+        return ""
+
+    with patch.object(tm, "list_processes", return_value=procs), patch.object(tm, "read_text", read):
+        perf = machine.poll(view="performance")
+        assert not reads and not perf["details"] and not perf["users"]
+        assert not perf["processes"]["apps"]
+        details = machine.poll(view="details")
+        assert len(reads) == 1 and len(details["details"]) == 500
+        assert all(row["user"] == "dev" for row in details["details"])
+        full = machine.poll(services=False, startup_enabled=False)
+        assert len(reads) == 2 and full["details"] == details["details"]
+        assert full["users"][0]["processes"] == full["counts"]["apps"] == 500

@@ -687,6 +687,11 @@ def generate_badged_icon(name, output_48, output_128=None, base_icon=None, avata
                 break
             except Exception:
                 pass
+    if font is None:
+        try:
+            font = ImageFont.load_default(size=42)
+        except (TypeError, OSError):
+            font = ImageFont.load_default()
     draw.rounded_rectangle(
         [4, 76, 124, 124],
         radius=12,

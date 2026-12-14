@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DevOS Desktop Identity
+Comment=Apply DevOS desktop notification preferences
+Exec=/usr/bin/python3 /usr/local/share/devos/components/desktop/branding.py --apply-user
+NoDisplay=true
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=0

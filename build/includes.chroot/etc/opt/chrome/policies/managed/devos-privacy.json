@@ -1,0 +1,7 @@
+{
+  "MetricsReportingEnabled": false,
+  "PromotionalTabsEnabled": false,
+  "DefaultBrowserSettingEnabled": false,
+  "BrowserGuestModeEnabled": true,
+  "BrowserAddPersonEnabled": true
+}

@@ -1,0 +1,10 @@
+[Unit]
+Description=DevOS — watch Linux sound devices for USB audio reconnects
+
+[Path]
+# PipeWire's socket does not change when a USB device is plugged in.
+PathChanged=/dev/snd
+Unit=devos-audio-defaults.service
+
+[Install]
+WantedBy=default.target

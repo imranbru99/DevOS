@@ -22,6 +22,8 @@ display so it can be unit-tested. PyQt5 is imported lazily in the GUI path.
 """
 
 import argparse
+from collections import deque
+from pathlib import Path
 import configparser
 import functools
 import shlex
@@ -161,7 +163,8 @@ def clamp_idle_minutes(value):
 
 def load_config(path=None):
     path = path or config_path()
-    cfg = {"idle_minutes": DEFAULT_IDLE_MINUTES, "never_ask": [], "paused_until": 0, "auto_cleanup": True}
+    cfg = {"idle_minutes": DEFAULT_IDLE_MINUTES, "never_ask": [], "paused_until": 0,
+           "auto_cleanup": True, "monitor_mode": "Automatic"}
     try:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
@@ -170,6 +173,8 @@ def load_config(path=None):
     except (OSError, ValueError):
         pass
     cfg["auto_cleanup"] = cfg["auto_cleanup"] is True
+    if cfg["monitor_mode"] not in ("Automatic", "Lightweight", "Standard"):
+        cfg["monitor_mode"] = "Automatic"
     cfg["idle_minutes"] = clamp_idle_minutes(cfg["idle_minutes"])
     if not isinstance(cfg["never_ask"], list):
         cfg["never_ask"] = []
@@ -836,6 +841,110 @@ def read_meminfo(path="/proc/meminfo"):
     total = info.get("MemTotal", 0)
     avail = info.get("MemAvailable", info.get("MemFree", 0))
     return {"total": total, "available": avail, "used": max(0, total - avail)}
+
+
+def power_source(base=Path("/sys/class/power_supply")):
+    states = set()
+    for supply in base.glob("*"):
+        try:
+            if (supply / "type").read_text().strip() == "Battery":
+                states.add((supply / "status").read_text().strip())
+        except OSError:
+            continue
+    if "Discharging" in states:
+        return "Battery"
+    return "Plugged in" if states & {"Charging", "Full"} else "Unknown"
+
+
+def monitor_interval(mode, mem, power):
+    if mode == "Lightweight":
+        return 180
+    if mode == "Automatic":
+        if power == "Battery" or 0 < mem["total"] <= 4 * GB:
+            return 180
+        if mem["total"] and mem["available"] < mem["total"] * .15:
+            return 120
+    return SAMPLE_INTERVAL_S
+
+
+class GrowthWatch:
+    """Track sustained app-tree RSS growth, never infer a definite leak."""
+    def __init__(self):
+        self.samples = {}
+
+    def update(self, now, apps):
+        self.samples = {key: rows for key, rows in self.samples.items() if key in apps}
+        growing = []
+        for key, app in apps.items():
+            rows = self.samples.setdefault(key, deque(maxlen=32))
+            if rows and now - rows[-1][0] > 240:
+                rows.clear()
+            rows.append((now, app["rss"]))
+            while now - rows[0][0] > 1800:
+                rows.popleft()
+            gain = rows[-1][1] - rows[0][1]
+            if (now - rows[0][0] >= 900 and gain >= max(512 * MB, rows[0][1] / 2)
+                    and sum(b[1] > a[1] for a, b in zip(rows, list(rows)[1:])) >= 5):
+                growing.append((gain, app["name"]))
+        return sorted(growing, reverse=True)[:5]
+
+
+def health_report(mode, growing=()):
+    mem = read_meminfo()
+    power = power_source()
+    interval = monitor_interval(mode, mem, power)
+    lines = [f"{mode} monitoring · every {interval} seconds", f"Power source — {power}"]
+    if mem["total"]:
+        lines.append("RAM available — %.1f of %.1f GiB" % (mem["available"]/GB, mem["total"]/GB))
+        if mem["available"] < mem["total"] * .15:
+            lines.append("Low memory. Save your work and review unused apps in Task Manager.")
+    else:
+        lines.append("RAM information unavailable")
+    try:
+        swaps = Path("/proc/swaps").read_text().splitlines()[1:]
+        active = any(row.startswith("/dev/zram") for row in swaps)
+        lines.append("Compressed swap — " + ("active" if active else "inactive"))
+    except OSError:
+        lines.append("Compressed swap — unknown")
+    for gain, name in growing:
+        lines.append(f"{name} grew by {human_size(gain)}. Check its workload before closing it.")
+    return "\n".join(lines)
+
+
+RECOVERY_POLICY = """[Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=3
+[Service]
+Restart=on-failure
+RestartSec=15
+"""
+
+
+def recovery(enabled):
+    """Opt in to bounded crash recovery without starting stopped services."""
+    base = Path(config_path()).parents[1] / "systemd/user"
+    ctl = ["systemctl", "--user"]
+    changes = []
+    for unit in ("devos-optimizer.service", "devos-agent-endurance.service", "devos-quick-selection.service"):
+        target = base / (unit + ".d") / "80-devos-recovery.conf"
+        if target.is_symlink() or (target.exists() and target.read_text() != RECOVERY_POLICY):
+            raise ValueError(f"Preserving custom settings in {target}")
+        if enabled:
+            state = subprocess.run(ctl + ["show", unit, "-p", "LoadState", "--value"],
+                                   capture_output=True, text=True, check=True, timeout=5)
+            if state.stdout.strip() != "loaded":
+                continue
+        changes.append(target)
+    if enabled and not changes:
+        raise ValueError("No supported DevOS user services are installed.")
+    for target in changes:
+        if enabled and not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("x") as stream:
+                stream.write(RECOVERY_POLICY)
+        elif not enabled:
+            target.unlink(missing_ok=True)
+    subprocess.run(ctl + ["daemon-reload"], check=True, timeout=15)
 
 
 def disk_status(paths=None):
@@ -2014,6 +2123,9 @@ def run_gui(open_cleanup=False):
             self.tracker = IdleTracker(self.cfg["idle_minutes"], never_ask=self.cfg["never_ask"])
             self.limiter = SuggestionLimiter(paused_until=self.cfg["paused_until"])
             self.last_apps = {}
+            self.watch = GrowthWatch()
+            self.growing = []
+            self.next_warning = 0
             self.last_disk_warn = 0
             self.dialog = None
             self.toast = None
@@ -2022,6 +2134,18 @@ def run_gui(open_cleanup=False):
             self.tray.setToolTip(APP_NAME)
             menu = QtWidgets.QMenu()
             menu.addAction("Clean up…", self.open_cleanup)
+            menu.addAction("System health…", self.show_health)
+            motion = Path(__file__).resolve().parents[1] / "settings/motion.py"
+            if motion.is_file():
+                menu.addAction("Desktop motion…", lambda: subprocess.Popen([sys.executable, str(motion), "--gui"]))
+            modes = menu.addMenu("Monitoring mode")
+            self.mode_group = QtWidgets.QActionGroup(modes)
+            for name in ("Automatic", "Lightweight", "Standard"):
+                action = modes.addAction(name)
+                action.setCheckable(True)
+                action.setChecked(name == self.cfg["monitor_mode"])
+                action.triggered.connect(lambda checked, value=name: self.set_mode(value))
+                self.mode_group.addAction(action)
             self.auto_action = menu.addAction("Automatic cache care")
             self.auto_action.setCheckable(True)
             self.auto_action.setChecked(self.cfg["auto_cleanup"])
@@ -2046,8 +2170,8 @@ def run_gui(open_cleanup=False):
 
             self.sample_timer = QtCore.QTimer(self)
             self.sample_timer.timeout.connect(self.sample)
-            self.sample_timer.start(SAMPLE_INTERVAL_S * 1000)
-            QtCore.QTimer.singleShot(5000, self.sample)
+            self.sample_timer.setSingleShot(True)
+            self.sample_timer.start(30000)
             self.disk_timer = QtCore.QTimer(self)
             self.disk_timer.timeout.connect(self.check_disk)
             self.disk_timer.start(30 * 60 * 1000)
@@ -2137,7 +2261,21 @@ def run_gui(open_cleanup=False):
             self.toast = Toast(title, text, actions)
             self.toast.show()
 
+        def show_health(self):
+            QtWidgets.QMessageBox.information(None, "System health",
+                                              health_report(self.cfg["monitor_mode"], self.growing))
+
+        def set_mode(self, mode):
+            self.cfg["monitor_mode"] = mode
+            self.save()
+            self.schedule_sample()
+
+        def schedule_sample(self):
+            interval = monitor_interval(self.cfg["monitor_mode"], read_meminfo(), power_source())
+            self.sample_timer.start(interval * 1000)
+
         def sample(self):
+            self.schedule_sample()
             try:
                 table = read_process_table()
                 apps = collect_apps(table=table)
@@ -2146,8 +2284,17 @@ def run_gui(open_cleanup=False):
                 return
             now = time.time()
             self.last_apps = apps
+            stamp = time.monotonic()
+            self.growing = self.watch.update(stamp, {k: a for k, a in apps.items()
+                                                     if a["comm"] not in self.tracker.never_ask})
             self.tracker.update(now, apps, focused, table=table)
             if not self.limiter.can_suggest(now):
+                return
+            if self.growing and stamp >= self.next_warning:
+                gain, name = self.growing[0]
+                self.notify_plain(f"{name} memory grew by {human_size(gain)}. Review System health.")
+                self.next_warning = stamp + 3600
+                self.limiter.record(now)
                 return
             cands = self.tracker.candidates(now)
             if not cands:
@@ -2232,10 +2379,23 @@ def main(argv=None):
     mode.add_argument("--auto-clean", action="store_true", help="bounded scheduled cleanup of stale disposable caches")
     mode.add_argument("--auto-scan", action="store_true", help="preview automatic cleanup without deleting files")
     mode.add_argument("--scan", action="store_true", help="print reclaimable sizes as JSON")
+    mode.add_argument("--health", action="store_true", help="show memory, power and monitoring status")
+    mode.add_argument("--recovery", choices=("on", "off"), help="limit crash retries for Optimizer, Agent Endurance and Quick Selection")
     mode.add_argument("--idle-report", action="store_true",
                       help="print tracked GUI apps as JSON after one sample")
     args = parser.parse_args(argv)
 
+    if args.recovery:
+        try:
+            recovery(args.recovery == "on")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"Recovery settings: {error}", file=sys.stderr)
+            return 1
+        print("DevOS user service recovery policy " + ("installed" if args.recovery == "on" else "removed"))
+        return 0
+    if args.health:
+        print(health_report(load_config()["monitor_mode"]))
+        return 0
     if args.auto_clean or args.auto_scan:
         if is_live_session():
             print(json.dumps({"skipped": "Live installer session"}))

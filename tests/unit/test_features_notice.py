@@ -15,10 +15,45 @@ sys.path.insert(0, os.path.join(ROOT, "components", "features"))
 
 import feature_catalog as catalog
 import features_cli as cli
+import features_gui as gui
 import first_boot_notice as notice
 
 
 class TestFeaturesAndNotice(unittest.TestCase):
+    def test_targeted_gui_changes_and_malformed_selection(self):
+        self.assertIsNone(cli.selection_from_gs({"devos_selected_features": "chrome,broken-id"}))
+        self.assertEqual(gui.change_command(["chrome"], ["chrome", "cursor"], ["chrome", "cursor"])[-1], "--remove=cursor")
+        self.assertEqual(gui.change_command(["passwords"], ["passwords"], [])[-1], "--add=passwords")
+
+    def test_invalid_installer_state_never_schedules_a_purge(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(cli, "log"), \
+                patch.object(cli, "write_choice") as save, patch.object(cli, "write_state") as queue:
+            path = Path(temp) / "choices.json"
+            for payload in ("{", "{}", '{"devos_selected_features": 2}',
+                            '{"devos_selected_features":"not-a-real-app"}'):
+                path.write_text(payload)
+                self.assertNotEqual(cli.installer_plan(str(path)), 0)
+            save.assert_not_called()
+            queue.assert_not_called()
+
+    def test_targeted_removal_skips_unrelated_packages_and_reports_failure(self):
+        with patch.object(cli, "installed_ids", return_value=["cursor", "passwords"]), \
+                patch.object(cli, "read_state", return_value={}), patch.object(cli, "write_state"), \
+                patch.object(cli, "add_feature") as add, patch.object(cli, "remove_feature", return_value=False) as remove, \
+                patch.object(cli, "disable_service"), patch.object(cli, "write_mimeapps"):
+            self.assertFalse(cli._apply(["vscode"], True, targets={"cursor"}))
+            remove.assert_called_once_with(catalog.feature("cursor"))
+            add.assert_not_called()
+
+    def test_first_boot_keeps_unrelated_apps_and_only_installs_pending_ticks(self):
+        with patch.object(cli, "installed_ids", side_effect=[["passwords"], ["passwords","chrome"]]), \
+                patch.object(cli, "read_state", return_value={"pending":["chrome"]}), patch.object(cli, "write_state"), \
+                patch.object(cli, "add_feature", return_value=True) as add, patch.object(cli, "remove_feature") as remove, \
+                patch.object(cli, "disable_service"), patch.object(cli, "write_mimeapps"):
+            self.assertTrue(cli._apply(["chrome"], False, targets={"chrome"}))
+            add.assert_called_once_with(catalog.feature("chrome"))
+            remove.assert_not_called()
+
     def test_feature_purge_stops_when_apt_cannot_check_removals(self):
         feature = {"id": "test-app", "name": "Test app", "remove": ["example"]}
         simulation = SimpleNamespace(returncode=100, stdout="", stderr="package database unavailable")
@@ -92,14 +127,13 @@ class TestFeaturesAndNotice(unittest.TestCase):
             service.assert_called_once()
             self.assertFalse(path.exists())
 
-    def test_empty_primary_falls_back_to_packagechooser_features(self):
-        # Calamares packageChoice sometimes survives when the DevOS GS key is empty.
+    def test_empty_primary_overrides_stale_packagechooser_features(self):
         self.assertEqual(
             cli.selection_from_gs({
                 "devos_selected_features": "",
                 "packagechooser_features": "chrome,vscode",
             }),
-            catalog.parse_selection("chrome,vscode"),
+            [],
         )
         self.assertEqual(
             cli.selection_from_gs({"devos_selected_features": "chrome"}),
@@ -162,7 +196,7 @@ class TestFeaturesAndNotice(unittest.TestCase):
         self.assertEqual(cli.selection_from_gs({
             "devos_selected_features": "", "packagechooser_features": "vscode",
             "features": "whatsapp"
-        }), ["vscode"])
+        }), [])
 
     def test_browser_policy_uses_only_chosen_active_web_apps(self):
         windows = catalog.feature("winapp")

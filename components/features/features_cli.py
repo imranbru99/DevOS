@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -114,9 +115,13 @@ def read_choice(path: str = CHOICE_FILE):
 
 def write_choice(ids, path: str = CHOICE_FILE) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
+    with tempfile.NamedTemporaryFile("w", dir=os.path.dirname(path), delete=False, encoding="utf-8") as handle:
         handle.write("# DevOS features, chosen in the installer or DevOS Features.\n")
         handle.write(",".join(catalog.parse_selection(",".join(ids))) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.chmod(handle.name, 0o644)
+    os.replace(handle.name, path)
 
 
 def read_state() -> dict:
@@ -624,7 +629,8 @@ def remove_feature(feature: dict, no_triggers: bool = False) -> bool:
             if run(["flatpak", "uninstall", "--system", "-y", "--noninteractive", app]) != 0:
                 return False
     if feature.get("builtin"):
-        set_builtin(feature, False)
+        if not set_builtin(feature, False):
+            return False
     elif catalog.feature_desktops(feature):
         set_feature_menu_visibility(feature, False)
     after_remove(feature)
@@ -724,29 +730,35 @@ def disable_service() -> None:
         pass
 
 
-def apply(selected, remove_unselected: bool) -> bool:
+def apply(selected, remove_unselected: bool, *, targets=None) -> bool:
     try:
-        return _apply(selected, remove_unselected)
+        return _apply(selected, remove_unselected, targets=targets)
     finally:
         # A crash or kill must not leave the Features window waiting forever.
         if read_state().get("running"):
             write_state(running=False, current="")
 
 
-def _apply(selected, remove_unselected: bool) -> bool:
+def _apply(selected, remove_unselected: bool, *, targets=None) -> bool:
     have = installed_ids()
     todo = catalog.plan(selected, have)
-    if remove_unselected:
-        queued = read_state().get("removing", [])
-        removing = set(todo["remove"]) | (set(queued) - set(selected))
-        todo["remove"] = [f["id"] for f in catalog.FEATURES if f["id"] in removing]
-    else:
+    previous = read_state()
+    if targets is not None:
+        for action in ("add", "remove"):
+            todo[action] = [fid for fid in todo[action] if fid in targets]
+    if not remove_unselected:
         todo["remove"] = []
     # DevOS's own tools switch on instantly and offline; doing them first means
     # Family Safety or prayer reminders don't wait behind gigabytes of downloads.
     todo["add"].sort(key=lambda fid: not (catalog.feature(fid).get("builtin") or catalog.feature(fid).get("webapp")))
-    write_state(running=True, pending=todo["add"], removing=todo["remove"], failed={}, current="")
-    failed = {}
+    deferred = [fid for fid in previous.get("removing", [])
+                if targets is not None and fid not in targets and fid not in selected
+                and fid in have and fid not in catalog.BASE_FEATURE_IDS]
+    failed = {fid: reason for fid, reason in previous.get("failed", {}).items()
+              if targets is not None and fid not in targets and (fid in selected or fid in deferred)}
+    waiting = [fid for fid in previous.get("pending", [])
+               if targets is not None and fid not in targets and fid in selected and fid not in have]
+    write_state(running=True, pending=todo["add"] + waiting, removing=todo["remove"] + deferred, failed=failed, current="")
     for fid in todo["remove"]:
         feature = catalog.feature(fid)
         write_state(current=feature["name"])
@@ -757,19 +769,28 @@ def _apply(selected, remove_unselected: bool) -> bool:
         write_state(current=feature["name"])
         if not add_feature(feature):
             failed[fid] = "download or install failed"
+            continue
         write_state(pending=[p for p in read_state().get("pending", []) if p != fid])
     installed = installed_ids()
     write_mimeapps(system_defaults(installed))
-    missing = [fid for fid in selected if fid not in installed]
+    active = set(selected) if targets is None else (set(targets) | set(previous.get("pending", [])))
+    missing = [fid for fid in selected if fid in active and fid not in installed]
+    for fid in todo["remove"]:
+        if fid in installed:
+            failed[fid] = "still installed after removal"
+    for fid in list(failed):
+        if fid in selected and fid in installed and targets is not None and fid not in targets:
+            del failed[fid]
     for fid in missing:
         if fid not in failed:
             failed[fid] = "download or install failed"
-    write_state(running=False, current="", failed=failed, pending=missing, removing=[], installed=installed)
-    if missing:
+    write_state(running=False, current="", failed=failed, pending=missing, removing=deferred, installed=installed)
+    if missing or deferred:
         enable_service()
     else:
         disable_service()
-    return not missing
+    unresolved = set(failed) | set(missing)
+    return not (unresolved if targets is None else unresolved & targets)
 
 
 def _selection_value(value):
@@ -782,6 +803,9 @@ def _parsed_feature_ids(data: dict, key: str):
     value = _selection_value(data.get(key))
     if not isinstance(value, str) or not value.strip():
         return None
+    if any(part.strip() and not catalog.feature(part.strip())
+           for part in value.replace("\n", ",").split(",")):
+        return None
     parsed = catalog.parse_selection(value)
     return parsed or None
 
@@ -789,23 +813,15 @@ def _parsed_feature_ids(data: dict, key: str):
 def selection_from_gs(data: dict):
     """Read the installer app ticks from preserved global storage.
 
-    featuresq.qml writes both ``devos_selected_features`` and Calamares'
-    ``packagechooser_features``. Prefer the DevOS key when it lists apps.
-    When it is missing or empty, fall back to Calamares' packageChoice so a
-    ticked Chrome (or other app) is not dropped if only one key survived.
-    The generic ``features`` key belongs to other installer state and must not
-    select optional apps.
+    An explicit empty selection overrides a stale package chooser value.
     """
     if INSTALLER_CHOICE_KEY in data:
         primary = _selection_value(data.get(INSTALLER_CHOICE_KEY))
-        if isinstance(primary, str) and primary.strip():
-            return catalog.parse_selection(primary)
-        for key in ("packagechooser_features",):
-            parsed = _parsed_feature_ids(data, key)
-            if parsed:
-                return parsed
-        # Explicit empty string → no optional apps. Wrong types → unknown.
-        return [] if isinstance(primary, str) else None
+        if primary is None:
+            return None
+        if not primary.strip():
+            return []
+        return _parsed_feature_ids(data, INSTALLER_CHOICE_KEY)
     for key in ("packagechooser_features",):
         parsed = _parsed_feature_ids(data, key)
         if parsed:
@@ -866,9 +882,8 @@ def installer_plan(path: str) -> int:
         except OSError:
             pass
     if selected is None:
-        log("No valid optional app choices were saved. Only the base system will be installed.")
-        selected = []
-        data = {}
+        log("Missing or invalid app choices. Return to Choose your apps and confirm the selection.")
+        return 1
     write_choice(selected)
     have = installed_ids()
     todo = catalog.plan(selected, have)
@@ -952,7 +967,25 @@ def main(argv=None) -> int:
         print("This needs administrator rights: run it with pkexec or sudo.", file=sys.stderr)
         return 1
 
+    if args.cmd in ("set", "apply", "installer-plan") and os.name == "posix":
+        import fcntl
+        os.makedirs(STATE_DIR, exist_ok=True)
+        lock = open(os.path.join(STATE_DIR, "features.lock"), "a")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.close()
+            print("Another feature operation is already running.", file=sys.stderr)
+            return 1
+
     if args.cmd == "set":
+        for value in (args.only, args.add, args.remove):
+            for raw in (value or "").replace("\n", ",").split(","):
+                if raw.strip() and not catalog.feature(raw.strip()):
+                    parser.error("Unknown feature: " + raw.strip())
+        if args.only is not None and (args.add or args.remove):
+            parser.error("--only cannot be combined with --add or --remove")
+        targets = None
         current = read_choice()
         if current is None:
             current = installed_ids()
@@ -961,9 +994,12 @@ def main(argv=None) -> int:
         else:
             add = catalog.parse_selection(args.add)
             drop = set(catalog.parse_selection(args.remove))
+            targets = set(add) | drop
+            if not targets or drop & (set(add) | catalog.BASE_FEATURE_IDS):
+                parser.error("Specify distinct optional features to add or remove")
             selected = [f for f in catalog.parse_selection(",".join(current + add)) if f not in drop]
         write_choice(selected)
-        return 0 if apply(selected, remove_unselected=True) else 1
+        return 0 if apply(selected, remove_unselected=True, targets=targets) else 1
 
     if args.cmd == "apply":
         selected = read_choice()
@@ -971,8 +1007,10 @@ def main(argv=None) -> int:
             return 0
         # First boot after install: also remove unticked apps queued by
         # installer-plan. Later boots (pending downloads only) skip removals.
-        queued_remove = bool(read_state().get("removing"))
-        return 0 if apply(selected, remove_unselected=queued_remove) else 1
+        state = read_state()
+        queued = set(state.get("removing", []))
+        pending = set(state.get("pending", selected)) & set(selected)
+        return 0 if apply(selected, remove_unselected=bool(queued), targets=pending | (queued - set(selected))) else 1
 
     if args.cmd == "installer-plan":
         return installer_plan(args.file)

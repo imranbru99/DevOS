@@ -69,8 +69,8 @@ On Linux Chrome, enabling registers the signed CRX through Chrome's documented
 system-wide external extension file (`/usr/share/google-chrome/extensions/`)
 and applies managed filter settings separately. Fully quit and reopen Chrome so
 the extension loads. A signing key is created per device in
-`/var/lib/devos-modesty/key.pem`, preserved across disable/re-enable. An existing
-local legacy key is reused so its extension ID does not change.
+`/var/lib/devos-modesty/key.pem`, preserved across disable/re-enable. New
+installations ignore legacy signing files bundled with older images.
 
 Chrome, Chromium, Edge and Brave policies are supported. Incognito and Guest
 modes are disabled unless `--keep-incognito` is requested. This covers browsers

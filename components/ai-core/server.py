@@ -950,7 +950,7 @@ class DevOSAIEngine:
             slot.llm = None
 
     def effective_idle_timeout(self) -> int:
-        """Extend idle keep-alive while a multi-day coding agent is running."""
+        """Prioritize endurance sessions, otherwise release idle models sooner on low RAM."""
         timeout = self.idle_timeout_seconds
         if agent_endurance_active():
             marker_timeout = 0
@@ -961,6 +961,8 @@ class DevOSAIEngine:
             except (OSError, ValueError, json.JSONDecodeError, TypeError, AttributeError):
                 marker_timeout = 0
             timeout = max(timeout, marker_timeout or AGENT_ENDURANCE_IDLE_SECONDS)
+        elif timeout > 60 and mem_available_mb() < 768:
+            timeout = 60
         return timeout
 
     def _release_models(self, reason: str) -> bool:

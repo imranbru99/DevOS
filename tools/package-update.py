@@ -16,6 +16,13 @@ def package(root, output, version):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", version):
         raise ValueError("Invalid release tag")
     root, output = Path(root), Path(output)
+    if (root / "Makefile").exists():
+        for required in ("components/features/features_cli.py",
+                         "build/includes.chroot/usr/local/bin/devos-features",
+                         "build/includes.chroot/usr/local/sbin/devos-install-cursor",
+                         "build/includes.chroot/etc/systemd/system/devos-features.service"):
+            if not (root / required).is_file():
+                raise ValueError(f"Incomplete DevOS release tree: missing {required}")
     files = {}
     tracked = None
     if (root / ".git").exists():
@@ -27,6 +34,8 @@ def package(root, output, version):
         sources.append((root / "build/includes.chroot/usr/local" / folder, "overlay/usr/local/" + folder))
     for source, prefix in sources:
         for path in sorted(source.rglob("*")):
+            if path.suffix in (".pem", ".key") or path.relative_to(source).as_posix().startswith("modesty/dist/"):
+                continue
             if tracked is not None and path.relative_to(root).as_posix() not in tracked:
                 continue
             if path.is_symlink():
@@ -71,6 +80,10 @@ def package(root, output, version):
     for path in assets:
         if path.is_file() and not path.is_symlink():
             files["overlay/" + path.relative_to(overlay).as_posix()] = path.read_bytes()
+    if (root / "Makefile").exists() and not {"overlay/usr/local/bin/devos-features",
+            "overlay/usr/local/sbin/devos-install-cursor", "components/features/features_cli.py",
+            "overlay/etc/systemd/system/devos-features.service"}.issubset(files):
+        raise ValueError("Incomplete feature integration in update bundle")
     manifest = {"format": 1, "version": version, "ubuntu_series": ["24.04", "26.04"],
                 "files": {name: hashlib.sha256(body).hexdigest() for name, body in files.items()}}
     files["manifest.json"] = json.dumps(manifest, sort_keys=True).encode()

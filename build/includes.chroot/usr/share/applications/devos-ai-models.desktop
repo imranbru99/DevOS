@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=AI Models
+GenericName=Choose your AI model
+Comment=Pick a bigger or smaller on-PC AI model and optional API access
+Exec=/usr/local/bin/devos-ai-models
+Icon=devos-ai-models
+Terminal=false
+Categories=System;Settings;
+Keywords=ai;model;llm;api;openai;qwen;download;
+StartupNotify=false
+StartupWMClass=devos-ai-models

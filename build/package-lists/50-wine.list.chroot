@@ -1,0 +1,27 @@
+# DevOS Windows Compatibility & Gaming Package List (Phase 3)
+# Wine Staging, Vulkan DXVK translation, and GameMode
+
+# Wine & 32-bit Architecture Support
+wine
+wine64
+# 32-bit Windows programs (most installers, e.g. AnyDesk). Needs the i386
+# architecture, which build-iso.sh enables before installing packages.
+wine32:i386
+winetricks
+
+# Vulkan & DirectX translation. DXVK DLLs are copied into each Wine prefix.
+libvulkan1
+mesa-vulkan-drivers
+vulkan-tools
+libvkd3d1
+
+# Performance & Process Boosters
+gamemode
+mangohud
+
+# Sandbox & Container Isolation
+bubblewrap
+firejail
+cabextract
+7zip
+unzip

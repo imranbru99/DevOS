@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Reminders
+GenericName=Timed Alerts & Voice Reminders
+Comment=Set quick 10–60 minute reminders with chime and voice announcements
+Exec=/usr/local/bin/devos-reminders
+Icon=devos-reminders
+Terminal=false
+Categories=Qt;Utility;Clock;
+Keywords=reminder;alert;alarm;timer;notify;voice;clock;schedule;
+StartupNotify=true
+StartupWMClass=devos-reminders

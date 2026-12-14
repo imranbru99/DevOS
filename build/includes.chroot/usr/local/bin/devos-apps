@@ -1,0 +1,4 @@
+#!/bin/bash
+# Installed apps manager. See components/apps/apps_manager.py.
+COMPONENTS_DIR="/usr/local/share/devos/components"
+exec -a "$(basename "$0")" /usr/bin/python3 "${COMPONENTS_DIR}/apps/apps_manager.py" "$@"

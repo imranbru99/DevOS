@@ -1,0 +1,154 @@
+#!/bin/bash
+# Apply DevOS app icons, desktop launchers, and OS branding (no Ubuntu/Plasma leaks).
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "Run: sudo devos-apply-branding" >&2
+    exit 1
+fi
+
+# Prefer the live checkout when present (host remaster). During ISO chroot
+# builds, includes.chroot is already installed under /, so fall back to that.
+SRC_ROOT="${DEVOS_SRC:-}"
+if [ -z "${SRC_ROOT}" ]; then
+    for candidate in /home/imran/project/dev-os /workspace; do
+        if [ -d "${candidate}/build/includes.chroot" ]; then
+            SRC_ROOT="${candidate}"
+            break
+        fi
+    done
+fi
+if [ -n "${SRC_ROOT}" ] && [ -d "${SRC_ROOT}/build/includes.chroot" ]; then
+    CHROOT_APPS="${SRC_ROOT}/build/includes.chroot/usr/share/applications"
+    CHROOT_ICONS="${SRC_ROOT}/build/includes.chroot/usr/share/icons/hicolor/scalable/apps"
+    CHROOT_BIN="${SRC_ROOT}/build/includes.chroot/usr/local/bin"
+    CHROOT_ABOUT="${SRC_ROOT}/build/includes.chroot/etc/xdg/kcm-about-distrorc"
+    CHROOT_OS="${SRC_ROOT}/build/includes.chroot/etc/os-release"
+    IDENTITY_PY="${SRC_ROOT}/components/app_identity.py"
+else
+    CHROOT_APPS="/usr/share/applications"
+    CHROOT_ICONS="/usr/share/icons/hicolor/scalable/apps"
+    CHROOT_BIN="/usr/local/bin"
+    CHROOT_ABOUT="/etc/xdg/kcm-about-distrorc"
+    CHROOT_OS="/etc/os-release"
+    IDENTITY_PY="/usr/local/share/devos/components/app_identity.py"
+fi
+
+# 1) Icons
+install -d /usr/share/icons/hicolor/scalable/apps
+if [ -d "${CHROOT_ICONS}" ] && [ "${CHROOT_ICONS}" != "/usr/share/icons/hicolor/scalable/apps" ]; then
+    cp -a "${CHROOT_ICONS}"/devos-*.svg /usr/share/icons/hicolor/scalable/apps/ 2>/dev/null || true
+fi
+gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+xdg-icon-resource forceupdate >/dev/null 2>&1 || true
+
+# 2) Desktop launchers from image tree
+if [ -d "${CHROOT_APPS}" ] && [ "${CHROOT_APPS}" != "/usr/share/applications" ]; then
+    install -d /usr/share/applications
+    for f in "${CHROOT_APPS}"/devos-*.desktop; do
+        [ -f "$f" ] || continue
+        install -m 644 "$f" "/usr/share/applications/$(basename "$f")"
+    done
+fi
+
+# 3) Launch helpers (skip when source path is already the live destination)
+if [ -f "${CHROOT_BIN}/devos-run" ] && [ "${CHROOT_BIN}/devos-run" != "/usr/local/bin/devos-run" ]; then
+    install -m 755 "${CHROOT_BIN}/devos-run" /usr/local/bin/devos-run
+elif [ ! -x /usr/local/bin/devos-run ]; then
+    echo "WARNING: /usr/local/bin/devos-run missing; ISO includes may be incomplete" >&2
+fi
+# Refresh wrappers that still exec python3 without -a
+for w in clipboard emoji features islamic familysafe; do
+    src="${CHROOT_BIN}/devos-${w}"
+    [ -f "$src" ] || continue
+    if [ "$src" = "/usr/local/bin/devos-${w}" ]; then
+        continue
+    fi
+    install -m 755 "$src" "/usr/local/bin/devos-${w}"
+done
+
+# 4) Identity module
+install -d /usr/local/share/devos/components
+if [ -f "${IDENTITY_PY}" ] && [ "${IDENTITY_PY}" != "/usr/local/share/devos/components/app_identity.py" ]; then
+    install -m 644 "${IDENTITY_PY}" /usr/local/share/devos/components/app_identity.py
+fi
+
+# 5) About System / os-release branding
+if [ -f "${CHROOT_ABOUT}" ] && [ "${CHROOT_ABOUT}" != "/etc/xdg/kcm-about-distrorc" ]; then
+    install -d /etc/xdg
+    install -m 644 "${CHROOT_ABOUT}" /etc/xdg/kcm-about-distrorc
+fi
+# Force current version string even if older image file was copied earlier.
+install -d /etc/xdg
+cat > /etc/xdg/kcm-about-distrorc <<'EOF'
+[General]
+Name=DevOS
+LogoPath=/usr/share/pixmaps/devos-logo.png
+Website=https://github.com/imranbru99/DevOS
+Version=26.04 LTS
+Variant=Desktop
+UseOSReleaseVersion=true
+EOF
+
+if [ -f "${CHROOT_OS}" ] && [ "${CHROOT_OS}" != "/etc/os-release" ]; then
+    install -m 644 "${CHROOT_OS}" /etc/os-release
+    install -m 644 "${CHROOT_OS}" /usr/lib/os-release
+fi
+cat > /etc/lsb-release <<'EOF'
+DISTRIB_ID=DevOS
+DISTRIB_RELEASE=26.04
+DISTRIB_CODENAME=resolute
+DISTRIB_DESCRIPTION="DevOS 26.04 LTS"
+EOF
+
+# GRUB distributor
+if [ -f /etc/default/grub ]; then
+    sed -i 's/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR="DevOS"/' /etc/default/grub || true
+fi
+
+# Hide stock Python interpreter from the app menu (devs can still run python3).
+for pydesk in /usr/share/applications/python3*.desktop; do
+    [ -f "$pydesk" ] || continue
+    install -d /usr/local/share/applications
+    cat > "/usr/local/share/applications/$(basename "$pydesk")" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Python
+Exec=python3
+NoDisplay=true
+Hidden=true
+EOF
+done
+
+# Drop stale user overrides that force generic icons / python3 Exec.
+for f in /home/*/.local/share/applications/devos-*.desktop; do
+    [ -f "$f" ] || continue
+    # Keep only intentional user customizations that aren't broken copies.
+    if grep -qE '^Icon=(edit-paste|preferences-|applications-|face-|view-|folder-|tools-|computer|fingerprint|smartphone|security-|audio-|code|backup)' "$f" \
+        || grep -qE '^Exec=(/usr/bin/)?python3 ' "$f"; then
+        rm -f "$f"
+    fi
+done
+
+# Hide / rename stock KDE menu entries (Dolphin, Kate, Konsole, …).
+if [ -x /usr/local/sbin/devos-debrand-desktop ]; then
+    /bin/bash /usr/local/sbin/devos-debrand-desktop || true
+fi
+
+# Recent Files: turn /usr/bin/spectacle and bare agent ids into desktop names
+# that resolve to clear labels (Snipping Tool, File Explorer, Search, …).
+if [ -x /usr/local/sbin/devos-normalize-recent-agents ]; then
+    /bin/bash /usr/local/sbin/devos-normalize-recent-agents || true
+fi
+
+# English UI/formats on the image (installer region must not leave bn_* in the clock).
+if [ -x /usr/local/sbin/devos-force-english-ui ]; then
+    /bin/bash /usr/local/sbin/devos-force-english-ui || true
+fi
+
+# Refresh desktop database
+update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+update-desktop-database /usr/local/share/applications >/dev/null 2>&1 || true
+
+echo "DevOS branding applied: icons, launchers, About System, os-release."
+echo "Reopen affected apps to refresh labels. Desktop shell changes appear on your next normal sign-in."

@@ -167,11 +167,8 @@ def enable(root="/", mode="women", lock_private_modes=True, locked=False,
     key_path = _p(root, DEVICE_KEY)
     if not os.path.exists(key_path):
         os.makedirs(os.path.dirname(key_path), mode=0o700, exist_ok=True)
-        if os.path.isfile(KEY_PATH):  # Keep the ID of an older local installation.
-            with open(KEY_PATH, "rb") as handle:
-                _write(key_path, handle.read(), mode=0o600)
-        else:
-            crx3.generate_key(key_path)
+        # Never inherit a signing key from the build machine or an old ISO.
+        crx3.generate_key(key_path)
     ext_id, version = pack(install, "/" + INSTALL_DIR, key_path=key_path)
     # Chrome on Linux supports installing a local signed CRX via its external
     # extension preferences file. A file:// update manifest in ExtensionSettings

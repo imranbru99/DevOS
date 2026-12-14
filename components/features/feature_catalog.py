@@ -277,7 +277,6 @@ FEATURES: List[Dict] = [
       win="Antigravity IDE", presets=("developer",), min_ram_gb=4,
       script="/usr/local/sbin/devos-install-antigravity-kde",
       detect=["/usr/local/lib/antigravity-ide/antigravity-ide",
-              "/opt/antigravity/antigravity",
               "~/.local/lib/antigravity-ide/antigravity-ide"],
       builtin={"optin": True, "desktop": ["devos-antigravity-studio.desktop"]}),
     F("cursor", "developer", "Cursor AI Code Editor",
@@ -286,7 +285,7 @@ FEATURES: List[Dict] = [
       # Official .deb — Flathub has no official Cursor Flatpak (com.cursor.Cursor 404).
       script="/usr/local/sbin/devos-install-cursor",
       detect=["/usr/bin/cursor", "/usr/share/cursor/cursor"],
-      remove=["cursor"]),
+      menu=["cursor.desktop", "cursor-url-handler.desktop"], remove=["cursor"]),
     F("cursor-agent", "developer", "Cursor Agent",
       "Cursor's autonomous coding agent CLI (agent / cursor-agent). Runs in the terminal or "
       "from the DevOS AI Pipeline alongside Antigravity and the local DevOS agent.", 80,
@@ -491,7 +490,7 @@ FEATURES += [
       presets=ESSENTIAL, builtin={"desktop": ["devos-emoji.desktop"]}),
     F("codeagent", "devos", "DevOS AI Code Agent", "A Cursor-style AI coding agent on your own PC. Appears when a "
       "Medium+ or Coding AI model is installed.", 1, win="GitHub Copilot", presets=EVERYONE, min_ram_gb=8,
-      builtin={"desktop": ["devos-ai-code-agent.desktop", "devos-code-agent.desktop"]}),
+      builtin={"optin": True, "desktop": ["devos-ai-code-agent.desktop", "devos-code-agent.desktop"]}),
     F("phonelink", "devos", "Phone Link", "Control the PC from your phone's browser: files, clipboard, "
       "volume, screen and DevOS AI.", 1, win="Phone Link", presets=EVERYONE,
       # Launcher ships Hidden (usr/local/share/applications override). Unticked at
