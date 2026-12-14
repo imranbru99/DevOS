@@ -63,6 +63,7 @@ PROTECTED_DESKTOP_IDS = {
 }
 PROTECTED_DESKTOP_PREFIXES = ("devos-",)
 EDITOR_IDS = {
+    "code": ("devos-code.desktop", "code.desktop", "code-url-handler.desktop"),
     "cursor": ("cursor.desktop", "cursor-url-handler.desktop", "devos-cursor.desktop"),
     "antigravity": ("antigravity.desktop", "devos-antigravity.desktop"),
     "antigravity-ide": ("devos-antigravity-studio.desktop", "antigravity-ide.desktop",
@@ -568,7 +569,7 @@ def parse_apt_simulation(output: str) -> List[str]:
     """`apt-get -s remove X` -> packages that would be removed."""
     pkgs = []
     for line in (output or "").splitlines():
-        m = re.match(r"^Remv\s+(\S+)", line)
+        m = re.match(r"^(?:Remv|Purg)\s+(\S+)", line)
         if m:
             pkgs.append(strip_arch(m.group(1)))
     return pkgs
@@ -750,6 +751,7 @@ class AppDiscovery:
 
     def editor_paths(self):
         return {
+            "code": ["/usr/share/code/code", "/usr/bin/code"],
             "cursor": ["/usr/share/cursor/cursor", "/usr/bin/cursor", "/opt/Cursor/cursor",
                        "/opt/cursor/cursor"],
             "antigravity": ["/opt/antigravity/antigravity"],
@@ -764,7 +766,7 @@ class AppDiscovery:
         # The IDE wrapper can download the program on first launch. A wrapper,
         # feature marker or hidden menu override is not evidence of installation.
         entries = {did.lower(): entry for did, _, entry in files}
-        names = {"cursor": "Cursor", "antigravity": "Google Antigravity",
+        names = {"code": "DevOS Code", "cursor": "Cursor", "antigravity": "Google Antigravity",
                  "antigravity-ide": "Antigravity IDE"}
         live = {}
         for key, paths in self.editor_paths().items():
@@ -781,16 +783,18 @@ class AppDiscovery:
         self.launcher_only = [names[key] for key, ids in EDITOR_IDS.items()
                               if key not in live and any(desktop_visible(entries.get(i, {}), self.which)
                                                          for i in ids)]
-        owners = self.dpkg_owners(list(live.values()))
+        owners = self.dpkg_owners(list(dict.fromkeys(
+            p for path in live.values() for p in (path, os.path.realpath(path)))))
         info = self.dpkg_info(list(set(owners.values())))
         apps = []
         for key, path in live.items():
             ids = EDITOR_IDS[key]
             entry = next((entries[i] for i in ids if entries.get(i, {}).get("Icon")), {})
-            pkg = owners.get(path, "")
+            pkg = owners.get(path) or owners.get(os.path.realpath(path), "")
             attrs = info.get(pkg, {})
             command = shlex.quote(path)
-            wrapper = {"antigravity": "/usr/local/bin/devos-antigravity",
+            wrapper = {"code": "/usr/local/bin/devos-code",
+                       "antigravity": "/usr/local/bin/devos-antigravity",
                        "antigravity-ide": "/usr/local/bin/antigravity-kde"}.get(key)
             if wrapper and os.access(wrapper, os.X_OK) and not (
                     key == "antigravity-ide" and path.startswith("/usr/local/lib/")):
@@ -801,9 +805,11 @@ class AppDiscovery:
                       desktop_ids=list(ids), version=attrs.get("version", ""))
             app.location = "Installed only for you" if path.startswith(self.home + os.sep) else "Installed for all users"
             if pkg:
-                app.uninstallable = (pkg in ("cursor", "antigravity", "antigravity-ide")
+                app.uninstallable = (pkg == key
                                      and bool(attrs) and not attrs.get("essential")
                                      and attrs.get("priority") not in PROTECTED_PRIORITIES)
+                if isinstance(attrs.get("size_kib"), int):
+                    app.size_bytes = attrs["size_kib"] * 1024
             else:
                 root = os.path.dirname(path)
                 app.uninstallable = (root in ("/opt/antigravity", "/opt/antigravity-ide",
@@ -1253,6 +1259,20 @@ class AppActions:
         if app.kind == "deb":
             plan["argv"] = ["pkexec", "apt-get", "remove", "-y", app.package]
             plan["precheck"] = ["apt-get", "-s", "remove", app.package]
+            feature = {"code": "vscode", "cursor": "cursor"}.get(app.package)
+            if feature:
+                # Older workers reconciled the entire catalog even for a single removal.
+                worker = "/usr/local/share/devos/components/features/features_cli.py"
+                cli = "/usr/local/bin/devos-features"
+                try:
+                    with open(worker, encoding="utf-8") as stream:
+                        scoped = "apply(selected, remove_unselected=True, targets=targets)" in stream.read()
+                except OSError:
+                    scoped = False
+                if scoped and os.access(cli, os.X_OK):
+                    plan["argv"] = ["pkexec", cli, "set", "--remove", feature]
+                    plan["precheck"] = ["apt-get", "-s", "purge", app.package]
+                plan["verify_removed"] = app.package
         elif app.kind == "flatpak":
             argv = ["flatpak", "uninstall", "-y", "--noninteractive"]
             if app.installation == "user":
@@ -1460,6 +1480,11 @@ class AppActions:
             if rc != 0:
                 result["message"] = self.friendly_failure(rc, out)
                 return result
+            if plan.get("verify_removed"):
+                rc, state = self.runner(["dpkg-query", "-W", "-f=${Status}", plan["verify_removed"]])
+                if rc not in (0, 1) or (rc == 0 and not state.strip().endswith(("config-files", "not-installed"))):
+                    result["message"] = f"Could not confirm removal of {name}. Refresh Apps and check again."
+                    return result
             result["ok"] = True
         elif plan["kind"] == "system_delete":
             helper = os.path.abspath(__file__)

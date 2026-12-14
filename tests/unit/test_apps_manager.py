@@ -167,6 +167,31 @@ class TestParsers(AppsManagerBase):
 
 class TestDiscovery(AppsManagerBase):
 
+    def test_editor_uninstall_uses_scoped_worker_and_checks_result(self):
+        from unittest.mock import patch, mock_open
+        for pkg, fid in (("code", "vscode"), ("cursor", "cursor")):
+            path = os.path.join(self.home, pkg)
+            write(path, "#!/bin/sh\n")
+            os.chmod(path, 0o755)
+            runner = FakeRunner({
+                ("dpkg-query", "-S"): (0, f"{pkg}: {path}\n"),
+                ("dpkg-query", "-W"): (0, f"100\t{pkg}\toptional\tno\t1\n"),
+                ("apt-get", "-s", "purge"): (0, f"Purg {pkg} [1]\n"),
+                ("pkexec",): (0, ""),
+                ("dpkg-query", "-W", "-f=${Status}"): (0, "install ok installed"),
+            })
+            disc = self.discovery(runner, which_all)
+            disc.editor_paths = lambda: {pkg: [path]}
+            app, = disc.discover_editors([])
+            self.assertTrue(app.uninstallable)
+            acts = am.AppActions(disc)
+            with patch("builtins.open", mock_open(read_data="apply(selected, remove_unselected=True, targets=targets)")), patch("os.access", return_value=True):
+                plan = acts.prepare_uninstall(app)
+            self.assertEqual(plan["argv"], ["pkexec", "/usr/local/bin/devos-features", "set", "--remove", fid])
+            self.assertFalse(acts.execute(plan)["ok"])
+            runner.responses[("dpkg-query", "-W", "-f=${Status}")] = (1, "")
+            self.assertTrue(acts.execute(plan)["ok"])
+
     def test_private_ide_removal_plan_only_targets_install_tree(self):
         disc = self.discovery()
         path = os.path.join(self.home, ".local/lib/antigravity-ide/antigravity-ide")
