@@ -3,18 +3,27 @@
 set -euo pipefail
 dir="$HOME/.local/lib/devos-konsole"
 apps="$HOME/.local/share/applications"
-entry="$apps/org.kde.konsole.desktop"
-base=/usr/share/applications/org.kde.konsole.desktop
+launchers=(org.kde.konsole.desktop devos-terminal.desktop)
+launcher_paths() {
+    entry="$apps/$1"
+    backup="$dir/original.desktop"
+    if [[ $1 == devos-terminal.desktop ]]; then backup="$dir/original-terminal.desktop"; fi
+    base="/usr/share/applications/$1"
+    if [[ -f /usr/local/share/applications/$1 ]]; then base="/usr/local/share/applications/$1"; fi
+}
 [[ $EUID != 0 ]] || { echo "Run without sudo"; exit 1; }
 if [[ ${1:-} == --remove ]]; then
-    if grep -qs '^X-DevOS-Copy=true' "$entry"; then
-        rm -- "$entry"
-        if [[ -f "$dir/original.desktop" ]]; then mv "$dir/original.desktop" "$entry"; fi
-    fi
+    for id in "${launchers[@]}"; do
+        launcher_paths "$id"
+        if grep -qs '^X-DevOS-Copy=true' "$entry"; then
+            rm -- "$entry"
+            if [[ -f "$backup" ]]; then mv "$backup" "$entry"; fi
+        fi
+    done
     kbuildsycoca6 --noincremental
     exit
 fi
-[[ -f "$base" && -x /usr/bin/konsole ]]
+[[ -x /usr/bin/konsole ]]
 ldd /usr/bin/konsole | grep 'libQt6Widgets' >/dev/null || { echo "Qt6 Konsole required"; exit 1; }
 if ! command -v g++ >/dev/null || ! pkg-config --exists Qt6Widgets; then
     sudo apt-get install --no-install-recommends g++ pkg-config qt6-base-dev
@@ -149,14 +158,22 @@ cat > "$dir/launch" <<'SH'
 exec env LD_PRELOAD="$HOME/.local/lib/devos-konsole/copy.so" /usr/bin/konsole --separate -p InvertSelectionColors=true "$@"
 SH
 chmod 755 "$dir/launch"
-if [[ -f "$entry" ]] && ! grep -q '^X-DevOS-Copy=true' "$entry"; then
-    cp "$entry" "$dir/original.desktop"
-fi
-if [[ -f "$dir/original.desktop" ]]; then base="$dir/original.desktop"; fi
-sed -E -e "s#^Exec=(/usr/bin/)?konsole( |$)#Exec=\"$dir/launch\"\\2#" \
-    -e '/^\[Desktop Entry\]$/a X-DevOS-Copy=true' \
-    -e 's/^DBusActivatable=true/DBusActivatable=false/' "$base" > "$dir/new.desktop"
-grep -Fq "Exec=\"$dir/launch\"" "$dir/new.desktop"
-install -m644 "$dir/new.desktop" "$entry"
+for id in "${launchers[@]}"; do
+    launcher_paths "$id"
+    if [[ -f "$entry" ]] && ! grep -q '^X-DevOS-Copy=true' "$entry"; then
+        cp "$entry" "$backup"
+    fi
+    if [[ -f "$backup" ]]; then base="$backup"; fi
+    [[ -f "$base" ]] || continue
+    sed -E -e "s#^Exec=((/usr/bin/)?konsole|/usr/local/bin/devos-konsole)( |$)#Exec=\"$dir/launch\"\\3#" \
+        -e '/^\[Desktop Entry\]$/a X-DevOS-Copy=true' \
+        -e 's/^DBusActivatable=true/DBusActivatable=false/' "$base" > "$dir/new.desktop"
+    if ! grep -Fq "Exec=\"$dir/launch\"" "$dir/new.desktop"; then
+        echo "Skipped custom launcher: $base" >&2
+        continue
+    fi
+    install -m644 "$dir/new.desktop" "$entry"
+    echo "Updated $id"
+done
 kbuildsycoca6 --noincremental
 echo "Launch with: $dir/launch"
