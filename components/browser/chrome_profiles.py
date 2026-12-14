@@ -3772,31 +3772,47 @@ def watch_chrome_windows(home_dir=None, poll_interval=None):
         pass
     last_ident = None
     last_icon = 0.0
+    last_windows = last_profiles = None
+    next_refresh = 0.0
+    winapp_ids = set()
     while True:
         try:
             wins = get_x11_windows()
-            winapp_ids = discover_windows_app_ids(home_dir)
+            now = time.monotonic()
+            windows = sorted((w["id"], w["wm_class"]) for w in wins)
+            if windows != last_windows or now >= next_refresh:
+                winapp_ids = discover_windows_app_ids(home_dir)
+            chrome_wins = [w for w in wins if _is_profile_browser_window(w, winapp_ids=winapp_ids)]
+            ident = _chrome_switch_identity(chrome_wins)
+            # Wayland windows may have no X11 id. Ignore tab title changes.
+            proc_keys = () if chrome_wins else tuple(sorted(_open_chrome_profile_keys()))
+            profiles = (ident, proc_keys)
+            sleep_for = poll_interval if chrome_wins else max(poll_interval, 15.0)
+            if windows == last_windows and profiles == last_profiles and now < next_refresh:
+                time.sleep(sleep_for)
+                continue
+            last_windows = windows
+            if now >= next_refresh:
+                next_refresh = now + 60.0
             try:
                 protect_windows_app_windows(home_dir, wins, winapp_ids=winapp_ids)
             except Exception:
                 pass
-            chrome_wins = [w for w in wins if _is_profile_browser_window(w, winapp_ids=winapp_ids)]
-            ident = _chrome_switch_identity(chrome_wins)
-            now = time.time()
 
             # The profile photo goes on the button as soon as the window is
             # open. Waiting here left Chrome's own logo on the footer.
             try:
                 # Correct only known profile instances; never recreate taskbar widgets.
                 refresh_open_profile_icons(home_dir, chrome_wins)
+                last_profiles = profiles
             except Exception:
-                pass
+                last_profiles = None
 
             # Repair legacy transient pins when windows change. Explicit user
             # pins remain stable; the watcher never synthesizes running pins.
             # Wayland Chrome has no X11 window. Publishing "closed" would
             # remove the button while the browser is still open.
-            if chrome_wins or not _open_chrome_profile_keys():
+            if chrome_wins or not proc_keys:
                 if ident != last_ident:
                     try:
                         if publish_chrome_task_launchers(home_dir, chrome_wins):
@@ -3809,8 +3825,6 @@ def watch_chrome_windows(home_dir=None, poll_interval=None):
             if chrome_wins and now - last_icon >= 15:
                 paint_chrome_icons(home_dir, chrome_wins)
                 last_icon = now
-            sleep_for = poll_interval if chrome_wins else max(poll_interval, 15.0)
-
         except Exception:
             sleep_for = poll_interval
 
