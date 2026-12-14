@@ -85,8 +85,11 @@ for unit in systemd-resolved.service NetworkManager.service; do
 done
 # The image build copies the builder DNS (often 127.0.0.11) over this file.
 # Leave the stub symlink so a connected cable can resolve names.
-rm -f /etc/resolv.conf
-ln -s ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+# build-iso.sh restores this link after the last network-dependent hook.
+if [ "${DEVOS_BUILDING_ISO:-0}" != 1 ]; then
+    rm -f /etc/resolv.conf
+    ln -s ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+fi
 chmod 755 /etc/NetworkManager/dispatcher.d/99-devos-dns || true
 systemctl enable bluetooth.service || true
 # Keep printer discovery off by default (masked above). Local printing via

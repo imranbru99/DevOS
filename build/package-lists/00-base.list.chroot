@@ -2,6 +2,7 @@
 linux-image-generic
 linux-generic
 casper
+locales
 systemd
 systemd-sysv
 systemd-oomd

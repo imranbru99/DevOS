@@ -102,7 +102,8 @@ mount --make-rslave "${CHROOT_DIR}/sys"
 mount -o remount,bind,ro "${CHROOT_DIR}/sys"
 
 # Configure DNS
-cp -L /etc/resolv.conf "${CHROOT_DIR}/etc/resolv.conf" 2>/dev/null || echo "nameserver 1.1.1.1" > "${CHROOT_DIR}/etc/resolv.conf"
+rm -f "${CHROOT_DIR}/etc/resolv.conf"
+cp -L /etc/resolv.conf "${CHROOT_DIR}/etc/resolv.conf"
 
 # 3. Configure APT inside chroot
 echo "==> Step 3: Configuring APT sources and preferences..."
@@ -285,12 +286,16 @@ for hook in "${ROOT_DIR}/build/hooks/"*.hook.chroot; do
         echo "  Executing hook: $(basename "$hook")"
         cp "$hook" "${CHROOT_DIR}/tmp/current_hook.sh"
         chmod +x "${CHROOT_DIR}/tmp/current_hook.sh"
-        chroot "${CHROOT_DIR}" /tmp/current_hook.sh
+        chroot "${CHROOT_DIR}" env DEVOS_BUILDING_ISO=1 /tmp/current_hook.sh
         rm -f "${CHROOT_DIR}/tmp/current_hook.sh"
     fi
 done
 
 # Use the same Qt toolbar implementation as the running-system update.
+chroot "${CHROOT_DIR}" locale -a | grep -ix 'en_US.utf8' || {
+    echo "ERROR: Missing DevOS English locale." >&2
+    exit 1
+}
 install -m755 "${ROOT_DIR}/tools/install-konsole-copy.sh" "${CHROOT_DIR}/tmp/devos-copy.sh"
 chroot "${CHROOT_DIR}" /bin/bash /tmp/devos-copy.sh --image
 rm -f "${CHROOT_DIR}/tmp/devos-copy.sh"
