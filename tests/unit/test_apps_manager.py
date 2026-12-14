@@ -167,6 +167,36 @@ class TestParsers(AppsManagerBase):
 
 class TestDiscovery(AppsManagerBase):
 
+    def test_private_ide_removal_plan_only_targets_install_tree(self):
+        disc = self.discovery()
+        path = os.path.join(self.home, ".local/lib/antigravity-ide/antigravity-ide")
+        write(path, "#!/bin/sh\n")
+        os.chmod(path, 0o755)
+        disc.editor_paths = lambda: {"antigravity-ide": [path]}
+        app, = disc.discover_all()
+        plan = am.AppActions(disc).uninstall_plan(app)
+        self.assertEqual(plan["kind"], "delete")
+        self.assertEqual(plan["paths"], [os.path.dirname(path)])
+
+    def test_editor_binaries_override_hidden_and_stale_shortcuts(self):
+        write(os.path.join(self.sys_apps, "cursor.desktop"), desktop("Cursor", "/usr/bin/cursor"))
+        write(os.path.join(self.sys_apps, "devos-antigravity-studio.desktop"), desktop("Antigravity IDE"))
+        write(os.path.join(self.sys_apps, "antigravity.desktop"), desktop("Google Antigravity", extra="Hidden=true\n"))
+        disc = self.discovery()
+        main = os.path.join(self.home, "antigravity")
+        ide = os.path.join(self.home, "antigravity-ide")
+        disc.editor_paths = lambda: {"antigravity": [main], "antigravity-ide": [ide], "cursor": [main + ".missing"]}
+        self.assertEqual(disc.discover_all(), [])
+        self.assertIn("Antigravity IDE", disc.launcher_only)
+        for path in (main, ide):
+            write(path, "#!/bin/sh\n")
+            os.chmod(path, 0o755)
+        apps = disc.discover_all()
+        self.assertEqual([a.name for a in apps], ["Antigravity IDE", "Google Antigravity"])
+        self.assertTrue(all(not a.uninstallable for a in apps))
+        os.unlink(ide)
+        self.assertEqual([a.name for a in disc.discover_all()], ["Google Antigravity"])
+
     def test_linux_filtering_and_packages(self):
         write(os.path.join(self.sys_apps, "vlc.desktop"), desktop("VLC media player", "vlc %U"))
         write(os.path.join(self.sys_apps, "hidden.desktop"), desktop("Hidden", extra="NoDisplay=true\n"))
@@ -187,7 +217,9 @@ class TestDiscovery(AppsManagerBase):
                                       "300000\tgoogle-chrome-stable\toptional\tno\t130\n"),
         })
         apps = {a.id: a for a in self.discovery(runner, which_all).discover_linux()}
-        self.assertEqual(set(apps), {"deb:vlc", "deb:kate", "deb:google-chrome-stable", "desktop:myscript"})
+        protected = {"desktop:org.kde.dolphin", "desktop:org.kde.konsole", "desktop:devos-apphub"}
+        self.assertEqual(set(apps), {"deb:vlc", "deb:kate", "deb:google-chrome-stable", "desktop:myscript"} | protected)
+        self.assertTrue(all(not apps[key].uninstallable for key in protected))
         self.assertEqual(apps["deb:vlc"].size_bytes, 70000 * 1024)
         self.assertEqual(apps["deb:vlc"].version, "3.0.20")
         self.assertTrue(apps["deb:google-chrome-stable"].uninstallable)
@@ -196,7 +228,7 @@ class TestDiscovery(AppsManagerBase):
         # dpkg-query -S was called once for all paths (batched)
         s_calls = [c for c in runner.calls if c[:2] == ["dpkg-query", "-S"]]
         self.assertEqual(len(s_calls), 1)
-        self.assertEqual(len(s_calls[0]) - 2, 4)
+        self.assertEqual(len(s_calls[0]) - 2, 7)
 
     def test_protected_package_becomes_system_app(self):
         write(os.path.join(self.sys_apps, "org.kde.ark.desktop"), desktop("Ark"))
@@ -235,7 +267,7 @@ class TestDiscovery(AppsManagerBase):
               desktop("Windows App", f'/opt/google/chrome/chrome --profile-directory="Profile 2" --app-id={pwa_id}',
                       f"StartupWMClass=crx_{pwa_id}\n"))
 
-        apps = self.discovery().discover_linux()
+        apps = self.discovery(which=which_all).discover_linux()
         win_apps = [a for a in apps if a.name == "Windows App"]
         self.assertEqual(len(win_apps), 1)
         self.assertEqual(win_apps[0].id, f"pwa:{pwa_id}")

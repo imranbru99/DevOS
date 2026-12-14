@@ -53,7 +53,7 @@ TYPE_SYSTEM = "System app"
 SYSTEM_APP_DIRS = ["/usr/share/applications", "/usr/local/share/applications"]
 
 # Desktop ids (file name without .desktop, compared lowercase) that are part
-# of DevOS itself or core system tools. They are not listed at all.
+# of DevOS itself or core system tools. List them without removal rights.
 PROTECTED_DESKTOP_IDS = {
     "org.kde.dolphin", "org.kde.konsole", "systemsettings",
     "org.kde.systemsettings", "kinfocenter", "org.kde.kinfocenter",
@@ -62,6 +62,13 @@ PROTECTED_DESKTOP_IDS = {
     "org.kde.khelpcenter", "org.kde.kscreen", "org.kde.polkit-kde-authentication-agent-1",
 }
 PROTECTED_DESKTOP_PREFIXES = ("devos-",)
+EDITOR_IDS = {
+    "cursor": ("cursor.desktop", "cursor-url-handler.desktop", "devos-cursor.desktop"),
+    "antigravity": ("antigravity.desktop", "devos-antigravity.desktop"),
+    "antigravity-ide": ("devos-antigravity-studio.desktop", "antigravity-ide.desktop",
+                        "antigravity-kde.desktop"),
+}
+EDITOR_LAUNCHERS = {item for ids in EDITOR_IDS.values() for item in ids}
 
 # Entries that belong to the compatibility layers / package tooling. Their
 # names would leak tool names and removing them breaks other apps.
@@ -645,6 +652,7 @@ class AppDiscovery:
         self.prefixes_root = os.path.join(self.home, ".local/share/winlayer/prefixes")
         self.runner = runner
         self.which = which
+        self.launcher_only = []
 
     # -- desktop files ------------------------------------------------------
 
@@ -740,15 +748,91 @@ class AppDiscovery:
                 return root, target
         return None
 
+    def editor_paths(self):
+        return {
+            "cursor": ["/usr/share/cursor/cursor", "/usr/bin/cursor", "/opt/Cursor/cursor",
+                       "/opt/cursor/cursor"],
+            "antigravity": ["/opt/antigravity/antigravity"],
+            "antigravity-ide": [os.path.join(self.home, ".local/lib/antigravity-ide/antigravity-ide"),
+                                "/usr/local/lib/antigravity-ide/antigravity-ide",
+                                "/opt/antigravity-ide/antigravity-ide",
+                                "/usr/local/share/devos/antigravity-ide/antigravity-ide",
+                                os.path.join(self.home, "Applications/antigravity-ide/antigravity-ide")],
+        }
+
+    def discover_editors(self, files):
+        # The IDE wrapper can download the program on first launch. A wrapper,
+        # feature marker or hidden menu override is not evidence of installation.
+        entries = {did.lower(): entry for did, _, entry in files}
+        names = {"cursor": "Cursor", "antigravity": "Google Antigravity",
+                 "antigravity-ide": "Antigravity IDE"}
+        live = {}
+        for key, paths in self.editor_paths().items():
+            if key == "cursor":
+                for did in EDITOR_IDS[key]:
+                    argv = exec_to_argv(entries.get(did, {}).get("Exec", ""))
+                    if (argv and os.path.isabs(argv[0])
+                            and re.fullmatch(r"cursor(?:[-.].*)?\.appimage", os.path.basename(argv[0]), re.I)):
+                        paths = [*paths, argv[0]]
+            for path in paths:
+                if os.path.isfile(path) and os.access(path, os.X_OK):
+                    live[key] = path
+                    break
+        self.launcher_only = [names[key] for key, ids in EDITOR_IDS.items()
+                              if key not in live and any(desktop_visible(entries.get(i, {}), self.which)
+                                                         for i in ids)]
+        owners = self.dpkg_owners(list(live.values()))
+        info = self.dpkg_info(list(set(owners.values())))
+        apps = []
+        for key, path in live.items():
+            ids = EDITOR_IDS[key]
+            entry = next((entries[i] for i in ids if entries.get(i, {}).get("Icon")), {})
+            pkg = owners.get(path, "")
+            attrs = info.get(pkg, {})
+            command = shlex.quote(path)
+            wrapper = {"antigravity": "/usr/local/bin/devos-antigravity",
+                       "antigravity-ide": "/usr/local/bin/antigravity-kde"}.get(key)
+            if wrapper and os.access(wrapper, os.X_OK) and not (
+                    key == "antigravity-ide" and path.startswith("/usr/local/lib/")):
+                command = wrapper
+            app = App(id="deb:" + pkg if pkg else "editor:" + key, name=names[key],
+                      platform=PLATFORM_LINUX, kind="deb" if pkg else "editor",
+                      package=pkg, exec=command, icon=entry.get("Icon", key),
+                      desktop_ids=list(ids), version=attrs.get("version", ""))
+            app.location = "Installed only for you" if path.startswith(self.home + os.sep) else "Installed for all users"
+            if pkg:
+                app.uninstallable = (pkg in ("cursor", "antigravity", "antigravity-ide")
+                                     and bool(attrs) and not attrs.get("essential")
+                                     and attrs.get("priority") not in PROTECTED_PRIORITIES)
+            else:
+                root = os.path.dirname(path)
+                app.uninstallable = (root in ("/opt/antigravity", "/opt/antigravity-ide",
+                                               "/usr/local/lib/antigravity-ide", "/opt/Cursor", "/opt/cursor")
+                                     and os.path.realpath(path) == path and bool(self.which("dpkg-query")))
+                if app.uninstallable:
+                    app.install_paths = [root]
+                elif (key == "antigravity-ide" and root == os.path.join(self.home, ".local/lib/antigravity-ide")
+                      and os.path.realpath(path) == path):
+                    app.kind = "user_ide"
+                    app.install_paths = [root]
+                    app.uninstallable = True
+            if not app.uninstallable:
+                app.lock_reason = "Cannot verify safe removal. Installed at " + path
+            apps.append(app)
+        return apps
+
     def discover_linux(self, desktop_files=None) -> List[App]:
         files = desktop_files if desktop_files is not None else self.iter_desktop_files()
         visible = []
         for did, path, entry in files:
             if self.is_windows_entry(did, entry) or self.is_android_entry(did, entry):
                 continue
-            if desktop_id_protected(did) or desktop_id_hidden(did):
+            if did.lower() in EDITOR_LAUNCHERS or desktop_id_hidden(did):
                 continue
             if not desktop_visible(entry, self.which):
+                continue
+            args = exec_to_argv(entry["Exec"])
+            if not args or (os.path.isabs(args[0]) and not self.which(args[0])):
                 continue
             visible.append((did, path, entry))
 
@@ -847,6 +931,11 @@ class AppDiscovery:
                     else:
                         app.uninstallable = False
                         app.lock_reason = "This app is part of DevOS and can't be uninstalled."
+            if any(desktop_id_protected(did) for did in app.desktop_ids):
+                app.system = True
+                app.uninstallable = False
+                app.lock_reason = "Protected DevOS launcher."
+                app.install_paths = []
             app.location = self.friendly_location(app)
         return list(groups.values())
 
@@ -993,12 +1082,13 @@ class AppDiscovery:
     def discover_all(self) -> List[App]:
         files = self.iter_desktop_files()
         apps: List[App] = []
-        for fn in (lambda: self.discover_linux(files), self.discover_flatpak,
+        for fn in (lambda: self.discover_editors(files), lambda: self.discover_linux(files), self.discover_flatpak,
                    lambda: self.discover_windows(files), lambda: self.discover_android(files)):
             try:
                 apps.extend(fn())
             except Exception as exc:  # one broken source must not hide the others
                 sys.stderr.write(f"apps: discovery error: {exc}\n")
+        apps = list({a.id: a for a in reversed(apps)}.values())
         apps.sort(key=lambda a: a.name.casefold())
         return apps
 
@@ -1183,6 +1273,10 @@ class AppActions:
                 [p for p in app.desktop_files if os.path.lexists(p)]
             if self.which("update-desktop-database"):
                 plan["post"] = [["update-desktop-database", self.d.user_app_dir]]
+        elif app.kind == "user_ide" and app.install_paths == [os.path.join(self.home, ".local/lib/antigravity-ide")]:
+            plan.update(kind="delete", paths=list(app.install_paths), roots=[os.path.join(self.home, ".local/lib")])
+        elif app.kind == "editor" and app.install_paths:
+            plan.update(kind="system_delete", paths=list(app.install_paths))
         elif app.kind == "desktop":
             plan["kind"] = "delete"
             system_desktop = any(
@@ -1212,8 +1306,14 @@ class AppActions:
         """Plan + dry-run checks that do not need a password."""
         plan = self.uninstall_plan(app)
         plan["also_removes"] = []
-        if plan["kind"] == "command" and plan.get("precheck") and self.which("apt-get"):
-            _rc, out = self.runner(plan["precheck"], timeout=120)
+        if plan["kind"] == "command" and plan.get("precheck"):
+            if not self.which("apt-get"):
+                plan.update(kind="refuse", message="APT is unavailable. No packages were removed.")
+                return plan
+            rc, out = self.runner(plan["precheck"], timeout=120)
+            if rc or app.package.split(":")[0] not in {p.split(":")[0] for p in parse_apt_simulation(out)}:
+                plan.update(kind="refuse", message="Could not verify the removal plan. No packages were removed.")
+                return plan
             removed = [p for p in parse_apt_simulation(out) if p != app.package]
             info = self.d.dpkg_info(removed) if removed else {}
             bad = [p for p in removed if p in PROTECTED_PACKAGES
@@ -1917,11 +2017,18 @@ def run_gui(focus: Optional[str] = None, discovery: Optional[AppDiscovery] = Non
                 shown += ok
             self.list.addStretch(1)
             self.count.setText(f"{shown} app{'s' if shown != 1 else ''} found")
+            shortcuts = [name for name in getattr(disc, "launcher_only", [])
+                         if text in name.casefold() and plat in (None, PLATFORM_LINUX)]
+            if shortcuts and text:
+                self.count.setText(f"{shown} installed · Shortcut only: " + ", ".join(shortcuts))
             windows_filter = plat == PLATFORM_WINDOWS
             if shown == 0 and windows_filter and not text:
                 self.empty.setText(
                     "No Windows apps yet. Click Install Windows app… to add a .exe or .msi."
                 )
+                self.empty.setVisible(True)
+            elif shown == 0 and shortcuts and text:
+                self.empty.setText("Only a menu shortcut was found. No installed executable was detected.")
                 self.empty.setVisible(True)
             elif shown == 0 and bool(self.apps or text):
                 self.empty.setText("No apps match your search.")
