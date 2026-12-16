@@ -79,7 +79,61 @@ QAction *copyAction(QToolBar *bar) {
     return nullptr;
 }
 
+bool singleCommand(const QMimeData *data) {
+    if (!data || !data->hasText() || data->hasUrls()) return false;
+    const QString text=data->text();
+    if (text.trimmed().isEmpty() || text.size()>4096) return false;
+    for (QChar c:text)
+        if (!c.isPrint() || c==QChar::LineSeparator || c==QChar::ParagraphSeparator) return false;
+    return true;
+}
+
+class PasteClick : public QObject {
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject *obj,QEvent *event) override {
+        if (event->type()!=QEvent::MouseButtonRelease) return false;
+        auto *mouse=static_cast<QMouseEvent*>(event);
+        auto *btn=qobject_cast<QToolButton*>(obj);
+        if (!btn || !btn->isDown() || mouse->button()!=Qt::LeftButton ||
+            mouse->modifiers()!=Qt::NoModifier || !btn->rect().contains(mouse->pos())) return false;
+        QPointer<QWidget> view=QApplication::focusWidget();
+        auto *action=btn->defaultAction();
+        if (!action || !action->isEnabled() || !view || view->window()!=btn->window() ||
+            !singleCommand(QApplication::clipboard()->mimeData())) return false;
+        // Only submit when Konsole actually emits input during this paste.
+        // A separate Return also works with Bash bracketed paste enabled.
+        int idx=view->metaObject()->indexOfSignal("keyPressedSignal(QKeyEvent*)");
+        if (idx<0) return false;
+        QTimer pasted;
+        pasted.setSingleShot(true);
+        pasted.setInterval(1000);
+        if (!QObject::connect(view,view->metaObject()->method(idx),&pasted,
+                pasted.metaObject()->method(pasted.metaObject()->indexOfSlot("start()")),
+                Qt::DirectConnection)) return false;
+        btn->setDown(false);
+        action->trigger();
+        if (pasted.isActive() && view && view==QApplication::focusWidget()) {
+            QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier,"\r");
+            QCoreApplication::sendEvent(view,&enter);
+        }
+        return true;
+    }
+};
+
 void setup(QToolBar *bar) {
+    for (auto *action:bar->actions()) {
+        if (action->objectName()!="edit_paste" && action->text().remove('&').trimmed()!="Paste" &&
+            !action->shortcuts().contains(QKeySequence("Ctrl+Shift+V"))) continue;
+        auto *paste=qobject_cast<QToolButton*>(bar->widgetForAction(action));
+        if (!paste || paste->property("devosPasteBound").toBool()) continue;
+        paste->setProperty("devosPasteBound",true);
+        paste->setFocusPolicy(Qt::NoFocus);
+        paste->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        paste->setText("Paste ↵");
+        paste->setToolTip("Paste and run one line. Shift+click or Ctrl+Shift+V to paste only.");
+        paste->installEventFilter(new PasteClick(paste));
+    }
     QAction *copy = nullptr;
     auto *extra = bar->findChild<QAction*>("devosCopyAll",Qt::FindDirectChildrenOnly);
     auto *clearButton = bar->findChild<QAction*>("devosClear",Qt::FindDirectChildrenOnly);
