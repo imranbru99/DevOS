@@ -82,13 +82,43 @@ QAction *copyAction(QToolBar *bar) {
 void setup(QToolBar *bar) {
     QAction *copy = nullptr;
     auto *extra = bar->findChild<QAction*>("devosCopyAll",Qt::FindDirectChildrenOnly);
+    auto *clearButton = bar->findChild<QAction*>("devosClear",Qt::FindDirectChildrenOnly);
     copy=copyAction(bar);
     if (!copy) {
+        if (clearButton && bar->actions().contains(clearButton)) bar->removeAction(clearButton);
         if (extra && bar->actions().contains(extra)) bar->removeAction(extra);
         return;
     }
     auto *btn = qobject_cast<QToolButton*>(bar->widgetForAction(copy));
     if (!btn) return;
+    if (!clearButton) {
+        clearButton = new QAction(QIcon::fromTheme("edit-clear-history"),"Clear",bar);
+        clearButton->setObjectName("devosClear");
+        clearButton->setToolTip("Clear the active terminal and its scrollback, and reset the display");
+        QObject::connect(clearButton,&QAction::triggered,bar,[bar] {
+            // Resolve the active session at click time. Never submit pending shell input.
+            auto *current=copyAction(bar);
+            auto *owner=current ? current->parent() : nullptr;
+            const QString name=QStringLiteral("clear-history-and-reset");
+            auto *reset=owner ? owner->findChild<QAction*>(name) : nullptr;
+            if (!reset) {
+                for (auto *menu:bar->window()->findChildren<QMenu*>()) {
+                    for (auto *action:menu->actions())
+                        if (action->objectName()==name) { reset=action; break; }
+                    if (reset) break;
+                }
+            }
+            if (reset && reset->isEnabled()) reset->trigger();
+            else QToolTip::showText(QCursor::pos(),"Clear unavailable in this session",bar);
+        });
+    }
+    if (bar->actions().indexOf(clearButton) != bar->actions().indexOf(copy)-1 ||
+        !bar->actions().contains(clearButton))
+        bar->insertAction(copy,clearButton);
+    if (auto *clear=qobject_cast<QToolButton*>(bar->widgetForAction(clearButton))) {
+        clear->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        clear->setFocusPolicy(Qt::NoFocus);
+    }
     if (!extra) {
         extra = new QAction(QIcon::fromTheme("edit-select-all"),"Copy All",bar);
         extra->setObjectName("devosCopyAll");
