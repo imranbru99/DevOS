@@ -72,6 +72,14 @@ def payload():
     for name in REQUIRED:
         if name not in result:
             raise SystemExit("Missing release source: " + name)
+    for name in ("usr/local/bin/devos-browser", "usr/local/lib/devos/chrome-app-windows"):
+        if name not in result:
+            raise SystemExit("Missing Chrome launcher: " + name)
+        for line in result[name].read_text().splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            if "--process-per-site" in line or "--renderer-process-limit" in line:
+                raise SystemExit("Unexpected Chrome renderer override in " + name)
     for key, value in (("GRUB_TIMEOUT", "0"), ("GRUB_TIMEOUT_STYLE", "hidden"),
                        ("GRUB_RECORDFAIL_TIMEOUT", "0")):
         for name in (REQUIRED[0], REQUIRED[2]):
