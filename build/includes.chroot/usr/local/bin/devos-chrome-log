@@ -1,0 +1,136 @@
+#!/usr/bin/python3 -I
+"""Local, bounded Chrome crash evidence. No browser automation or uploads."""
+from collections import Counter
+from datetime import datetime
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+STATE = Path("/var/lib/devos-chrome-log")
+POLICY = Path("/etc/opt/chrome/policies/managed/devos-performance.json")
+PATTERN = (r"segfault at|invalid opcode|GPU HANG|context reset due to GPU|"
+           r"preemption time out|out of memory|killed process|hardware error|"
+           r"machine check|hub_ext_port_status failed|soft lockup|hard lockup")
+FAULT = re.compile(r"([\w.-]+(?: [\w.-]+)?)\[(\d+)\]:? (?:trap )?(invalid opcode|segfault at)", re.I)
+MODULE = re.compile(r"\bin ([\w.+-]+)\[([0-9a-fA-F]+),")
+
+
+def classify(message):
+    fault = FAULT.search(message)
+    if fault:
+        name, tid, reason = fault.groups()
+        module = MODULE.search(message)
+        binary, offset = module.groups() if module else ("unknown", "?")
+        signal = "SIGILL (4)" if reason.lower() == "invalid opcode" else "SIGSEGV (11)"
+        # Kernel 'error 4' on a page fault is not the Chrome tab exit code.
+        known = name in ("chrome", "chromium") or binary in ("chrome", "chromium")
+        kind = "Chrome" if known else "Other/unknown"
+        return kind, f"{name[:24]} task={tid}", f"{signal} {binary[:60]}+{offset}"
+    for pattern, label in (
+        (r"GPU HANG|context reset due to GPU|preemption time out", "GPU hang/reset"),
+        (r"out of memory|killed process", "Memory/OOM"),
+        (r"hardware error|machine check", "Hardware event"),
+        (r"hub_ext_port_status failed", "USB hub error"),
+        (r"soft lockup|hard lockup", "Kernel lockup"),
+    ):
+        if re.search(pattern, message, re.I):
+            target = re.search(r"\b(chrome|chromium)\[(\d+)\]|Killed process (\d+) \((chrome|chromium)\)", message)
+            return label, target.group() if target else "-", ""
+    return None
+
+
+def snapshot():
+    data = {"kernel": os.uname().release}
+    try:
+        value = json.loads(POLICY.read_text()).get("HardwareAccelerationModeEnabled")
+        if isinstance(value, bool):
+            data["acceleration_policy"] = value
+    except (ValueError, OSError, AttributeError):
+        pass
+    try:
+        data["available_MiB"] = int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) // 1024
+        data["chrome_package"] = subprocess.check_output(
+            ["/usr/bin/dpkg-query", "-W", "-f=${Version}", "google-chrome-stable"],
+            text=True, timeout=3, stderr=subprocess.DEVNULL).strip()
+    except (OSError, TypeError, subprocess.SubprocessError):
+        pass
+    return data
+
+
+def record(entry, folder, boot, now):
+    fields = classify(entry.get("MESSAGE", ""))
+    if not fields:
+        return
+    usec = int(entry["__REALTIME_TIMESTAMP"])
+    key = entry["_BOOT_ID"]
+    filename = folder / f"{usec}-{key}-{entry['__MONOTONIC_TIMESTAMP']}.json"
+    if filename.exists():
+        return
+    kind, task, signature = fields
+    event = dict(us=usec, boot=key, mono=int(entry["__MONOTONIC_TIMESTAMP"]),
+                 kind=kind, task=task, signature=signature)
+    if kind == "Chrome" and key == boot and 0 <= now - usec/1e6 < 10:
+        event["near_event"] = snapshot()
+    temp = folder / ".next"
+    with temp.open("w") as handle:
+        json.dump(event, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    temp.replace(filename)
+    for stale in sorted(folder.glob("*.json"))[:-300]:
+        stale.unlink(missing_ok=True)
+
+
+def watch():
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip().replace("-", "")
+    # Replay across reboots, then follow the same journal stream without polling.
+    cmd = ["/usr/bin/journalctl", "_TRANSPORT=kernel", "--since=24 hours ago",
+           "--follow", "--no-tail", "--no-pager", "--output=json",
+           "--output-fields=MESSAGE,_BOOT_ID", "--case-sensitive=no", "--grep="+PATTERN]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as proc:
+        for line in proc.stdout:
+            entry = json.loads(line)
+            if isinstance(entry.get("MESSAGE"), str):
+                record(entry, STATE, boot, time.time())
+    raise SystemExit("Journal stream ended")
+
+
+def report(folder):
+    events = []
+    for path in sorted(folder.glob("*.json")):
+        try:
+            events.append(json.loads(path.read_text()))
+        except FileNotFoundError:
+            continue
+    print("DevOS Chrome | local time | last 300 matching kernel events")
+    print("Signals are kernel evidence. Events within 60s are clues only. Root cause unconfirmed.")
+    counts = Counter(e["signature"] for e in events if e["kind"] == "Chrome")
+    print("Chrome faults:", sum(counts.values()))
+    for event in events:
+        stamp = datetime.fromtimestamp(event["us"]/1e6).astimezone().isoformat(timespec="milliseconds")
+        print(stamp, event["boot"][:8], event["kind"], event["task"], event["signature"])
+        if event["kind"] == "Chrome":
+            nearby = sorted({e["kind"] for e in events if e["boot"] == event["boot"]
+                             and e["kind"] != "Chrome" and abs(e["mono"]-event["mono"]) <= 60_000_000})
+            print("  Nearby:", ", ".join(nearby) or "no matching kernel evidence")
+            if "near_event" in event:
+                print("  Sample:", json.dumps(event["near_event"]))
+    for signature, n in counts.most_common():
+        if n > 1 and not signature.endswith("+?"):
+            print("Repeated signal and module offset:", n, "x", signature)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=("watch", "report"), nargs="?", default="report")
+    args = parser.parse_args()
+    if not STATE.is_dir():
+        parser.error("Start devos-chrome-log.service first")
+    if args.command == "watch":
+        watch()
+    else:
+        report(STATE)

@@ -383,6 +383,8 @@ build/includes.chroot/usr/local/bin/devos-browser-profiles-daemon
 build/includes.chroot/usr/local/bin/devos-calculator
 build/includes.chroot/usr/local/bin/devos-camera-probe
 build/includes.chroot/usr/local/bin/devos-chat
+build/includes.chroot/etc/systemd/system/devos-chrome-log.service
+build/includes.chroot/usr/local/bin/devos-chrome-log
 build/includes.chroot/usr/local/bin/devos-chrome-graphics
 build/includes.chroot/usr/local/bin/devos-clipboard
 build/includes.chroot/usr/local/bin/devos-cloud-workspace
